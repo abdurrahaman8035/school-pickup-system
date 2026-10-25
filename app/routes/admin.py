@@ -1,48 +1,453 @@
-"""School administration route controllers."""
+"""School administration routes for student management, classes, and guardian authorization."""
 
-from typing import List
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from datetime import date
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import require_role, verify_school_access
-from app.models.user import User, UserRole
-from app.models.student import Student
+from app.models.user import User, UserRole, ParentProfile
+from app.models.student import Student, ClassGroup, GuardianRelationshipType
+from app.models.attendance import ArrivalRecord, ArrivalStatus
+from app.schemas.student import (
+    StudentCreateRequest,
+    StudentUpdateRequest,
+    StudentResponse,
+    GuardianLinkRequest,
+    GuardianLinkUpdateRequest,
+    ClassGroupCreateRequest
+)
+from app.services.student_service import StudentService
+from app.services.guardian_service import GuardianService
 
 router = APIRouter(prefix="/admin", tags=["School Administration"])
+templates = Jinja2Templates(directory="app/templates")
 
+
+# ==========================================
+# 1. School Admin Dashboard
+# ==========================================
 
 @router.get("/dashboard")
 async def admin_dashboard(
     request: Request,
+    db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
 ):
-    """School Administrator dashboard."""
+    """School Administrator dashboard overview."""
+    school_id = current_user.school_id
+    if not school_id:
+        raise HTTPException(status_code=400, detail="Administrator not associated with a school.")
+
+    total_students = db.query(Student).filter(Student.school_id == school_id).count()
+    total_classes = db.query(ClassGroup).filter(ClassGroup.school_id == school_id).count()
+    total_staff = db.query(User).filter(
+        User.school_id == school_id,
+        User.role.in_([UserRole.STAFF, UserRole.SCHOOL_ADMIN])
+    ).count()
+
+    today = date.today()
+    on_campus_count = db.query(ArrivalRecord).filter(
+        ArrivalRecord.school_id == school_id,
+        ArrivalRecord.arrival_date == today,
+        ArrivalRecord.status == ArrivalStatus.ON_CAMPUS
+    ).count()
+
+    recent_students = db.query(Student).filter(
+        Student.school_id == school_id
+    ).order_by(Student.id.desc()).limit(10).all()
+
     is_json = request.headers.get("accept", "").startswith("application/json")
     if is_json:
-        return JSONResponse({
-            "message": f"Welcome {current_user.full_name} to the School Admin Portal",
-            "role": current_user.role,
-            "school_id": current_user.school_id
-        })
-    return HTMLResponse(
-        f"<html><body><h1>Admin Dashboard</h1><p>Welcome, {current_user.full_name}!</p></body></html>"
+        return {
+            "school_id": school_id,
+            "school_name": current_user.school.name,
+            "total_students": total_students,
+            "total_classes": total_classes,
+            "total_staff": total_staff,
+            "on_campus_count": on_campus_count
+        }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/dashboard.html",
+        context={
+            "current_user": current_user,
+            "total_students": total_students,
+            "total_classes": total_classes,
+            "total_staff": total_staff,
+            "on_campus_count": on_campus_count,
+            "recent_students": recent_students
+        }
     )
 
 
+# ==========================================
+# 2. Student Directory & Search
+# ==========================================
+
+@router.get("/students")
+async def list_students(
+    request: Request,
+    search: Optional[str] = None,
+    class_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN, UserRole.STAFF))
+):
+    """List and filter enrolled students for the current school."""
+    school_id = current_user.school_id
+    students = StudentService.list_students(db, school_id, class_id=class_id, search=search)
+    classes = StudentService.list_classes(db, school_id)
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return [
+            StudentResponse(
+                id=s.id,
+                school_id=s.school_id,
+                admission_number=s.admission_number,
+                first_name=s.first_name,
+                last_name=s.last_name,
+                full_name=s.full_name,
+                gender=s.gender,
+                class_group_id=s.class_group_id,
+                class_group_name=s.class_group.name if s.class_group else None,
+                is_active=s.is_active
+            ).model_dump()
+            for s in students
+        ]
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/students_list.html",
+        context={
+            "current_user": current_user,
+            "students": students,
+            "classes": classes,
+            "search": search,
+            "selected_class_id": class_id
+        }
+    )
+
+
+# ==========================================
+# 3. Student Registration & Profile
+# ==========================================
+
+@router.get("/students/create", response_class=HTMLResponse)
+async def create_student_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Render student registration form."""
+    classes = StudentService.list_classes(db, current_user.school_id)
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/student_form.html",
+        context={"request": request, "current_user": current_user, "classes": classes, "student": None}
+    )
+
+
+@router.post("/students/create")
+async def create_student(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Handle student registration via Form or JSON."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json")
+
+    if is_json:
+        data_dict = await request.json()
+        req_data = StudentCreateRequest(**data_dict)
+    else:
+        form = await request.form()
+        class_id_raw = form.get("class_group_id")
+        class_id = int(class_id_raw) if class_id_raw and str(class_id_raw).isdigit() else None
+        req_data = StudentCreateRequest(
+            admission_number=str(form.get("admission_number", "")),
+            first_name=str(form.get("first_name", "")),
+            last_name=str(form.get("last_name", "")),
+            gender=str(form.get("gender", "")) or None,
+            class_group_id=class_id
+        )
+
+    try:
+        student = StudentService.create_student(
+            db=db,
+            school_id=current_user.school_id,
+            actor_user_id=current_user.id,
+            data=req_data,
+            client_ip=client_ip
+        )
+    except HTTPException as e:
+        if is_json:
+            raise e
+        classes = StudentService.list_classes(db, current_user.school_id)
+        return templates.TemplateResponse(
+            request=request,
+            name="admin/student_form.html",
+            context={"request": request, "current_user": current_user, "classes": classes, "student": None, "error": e.detail},
+            status_code=400
+        )
+
+    if is_json:
+        return StudentResponse(
+            id=student.id,
+            school_id=student.school_id,
+            admission_number=student.admission_number,
+            first_name=student.first_name,
+            last_name=student.last_name,
+            full_name=student.full_name,
+            gender=student.gender,
+            class_group_id=student.class_group_id,
+            class_group_name=student.class_group.name if student.class_group else None,
+            is_active=student.is_active
+        ).model_dump()
+
+    return RedirectResponse(url=f"/admin/students/{student.id}", status_code=303)
+
+
+@router.get("/students/{student_id}")
+async def get_student_detail(
+    student_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN, UserRole.STAFF))
+):
+    """View full student profile and authorized guardians."""
+    school_id = current_user.school_id
+    student = StudentService.get_student(db, school_id, student_id)
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found in your school.")
+
+    # Retrieve all parent profiles in the system to offer in the link modal
+    available_parents = db.query(ParentProfile).join(User).all()
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return {
+            "id": student.id,
+            "school_id": student.school_id,
+            "admission_number": student.admission_number,
+            "first_name": student.first_name,
+            "last_name": student.last_name,
+            "full_name": student.full_name,
+            "gender": student.gender,
+            "class_group": student.class_group.name if student.class_group else None,
+            "is_active": student.is_active,
+            "guardians": [
+                {
+                    "link_id": g.id,
+                    "parent_id": g.parent_id,
+                    "parent_name": g.parent.user.full_name,
+                    "relationship": g.relationship_type.value if hasattr(g.relationship_type, "value") else str(g.relationship_type),
+                    "can_dropoff": g.can_dropoff,
+                    "can_pickup": g.can_pickup,
+                    "is_active": g.is_active,
+                    "restrictions": g.restrictions_note
+                }
+                for g in student.guardian_links
+            ]
+        }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/student_detail.html",
+        context={
+            "current_user": current_user,
+            "student": student,
+            "available_parents": available_parents
+        }
+    )
+
+
+@router.get("/students/{student_id}/edit", response_class=HTMLResponse)
+async def edit_student_page(
+    student_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Render student edit form."""
+    student = StudentService.get_student(db, current_user.school_id, student_id)
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found.")
+
+    classes = StudentService.list_classes(db, current_user.school_id)
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/student_form.html",
+        context={"request": request, "current_user": current_user, "classes": classes, "student": student}
+    )
+
+
+@router.post("/students/{student_id}/edit")
+async def edit_student(
+    student_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Save updated student details."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json")
+
+    if is_json:
+        data_dict = await request.json()
+        req_data = StudentUpdateRequest(**data_dict)
+    else:
+        form = await request.form()
+        class_id_raw = form.get("class_group_id")
+        class_id = int(class_id_raw) if class_id_raw and str(class_id_raw).isdigit() else None
+        req_data = StudentUpdateRequest(
+            first_name=str(form.get("first_name", "")),
+            last_name=str(form.get("last_name", "")),
+            gender=str(form.get("gender", "")) or None,
+            class_group_id=class_id,
+            is_active=bool(form.get("is_active"))
+        )
+
+    student = StudentService.update_student(
+        db=db,
+        school_id=current_user.school_id,
+        student_id=student_id,
+        actor_user_id=current_user.id,
+        data=req_data,
+        client_ip=client_ip
+    )
+
+    if is_json:
+        return {"status": "success", "student_id": student.id}
+
+    return RedirectResponse(url=f"/admin/students/{student.id}", status_code=303)
+
+
+# ==========================================
+# 4. Guardian Linking & Explicit Permissions
+# ==========================================
+
+@router.post("/students/{student_id}/guardians")
+async def link_guardian(
+    student_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Link a parent/guardian to a student with explicit drop-off and pickup permissions."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json")
+
+    if is_json:
+        body = await request.json()
+        link_req = GuardianLinkRequest(**body)
+    else:
+        form = await request.form()
+        link_req = GuardianLinkRequest(
+            parent_id=int(form.get("parent_id", 0)),
+            relationship_type=GuardianRelationshipType(str(form.get("relationship_type", "MOTHER"))),
+            can_dropoff=bool(form.get("can_dropoff")),
+            can_pickup=bool(form.get("can_pickup")),
+            restrictions_note=str(form.get("restrictions_note", "")) or None
+        )
+
+    link = GuardianService.link_guardian(
+        db=db,
+        school_id=current_user.school_id,
+        student_id=student_id,
+        actor_user_id=current_user.id,
+        data=link_req,
+        client_ip=client_ip
+    )
+
+    if is_json:
+        return {"status": "success", "link_id": link.id}
+
+    return RedirectResponse(url=f"/admin/students/{student_id}", status_code=303)
+
+
+@router.post("/guardians/{link_id}/toggle-pickup")
+async def toggle_guardian_pickup(
+    link_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Toggle pickup authorization for a linked guardian."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    link = db.query(Student).join(Student.guardian_links).filter(
+        Student.school_id == current_user.school_id
+    ).first()
+
+    # Find the specific link
+    target_link = db.query(Student.guardian_links.property.mapper.class_).filter_by(
+        id=link_id,
+        school_id=current_user.school_id
+    ).first()
+
+    if not target_link:
+        raise HTTPException(status_code=404, detail="Guardian link not found in your school.")
+
+    new_pickup_state = not target_link.can_pickup
+    update_req = GuardianLinkUpdateRequest(
+        can_dropoff=target_link.can_dropoff,
+        can_pickup=new_pickup_state,
+        is_active=target_link.is_active,
+        restrictions_note="Pickup authorization revoked by admin" if not new_pickup_state else None
+    )
+
+    GuardianService.update_guardian_authorization(
+        db=db,
+        school_id=current_user.school_id,
+        link_id=link_id,
+        actor_user_id=current_user.id,
+        data=update_req,
+        client_ip=client_ip
+    )
+
+    return RedirectResponse(url=f"/admin/students/{target_link.student_id}", status_code=303)
+
+
+# ==========================================
+# 5. CSV Export with Formula Injection Protection
+# ==========================================
+
+@router.get("/students/export/csv")
+async def export_students_csv(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Export school student directory as CSV with formula injection sanitization."""
+    csv_content = StudentService.export_students_csv(db, current_user.school_id)
+    filename = f"students_school_{current_user.school_id}_{date.today().isoformat()}.csv"
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+# ==========================================
+# 6. Cross-School Tenant Verification API
+# ==========================================
+
 @router.get("/schools/{school_id}/students")
-async def get_school_students(
+async def get_school_students_api(
     school_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN, UserRole.STAFF))
 ):
     """
-    Protected tenant student retrieval endpoint.
-    Strictly verifies that current_user belongs to requested school_id.
+    Tenant-protected API returning students strictly for the authorized school.
+    Verifies that cross-tenant access is rejected with 403 Forbidden.
     """
     verify_school_access(school_id, current_user)
-    students = db.query(Student).filter(Student.school_id == school_id).all()
+    students = StudentService.list_students(db, school_id)
     return [
         {
             "id": s.id,

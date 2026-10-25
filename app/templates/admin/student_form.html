@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}{% if student %}Edit {{ student.full_name }}{% else %}Register Student{% endif %} - {{ current_user.school.name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-md-8 col-lg-6">
+        <div class="card card-custom p-4 bg-white">
+            <nav aria-label="breadcrumb">
+                <ol class="breadcrumb mb-2">
+                    <li class="breadcrumb-item"><a href="/admin/dashboard">Dashboard</a></li>
+                    <li class="breadcrumb-item"><a href="/admin/students">Students</a></li>
+                    <li class="breadcrumb-item active" aria-current="page">{% if student %}Edit Student{% else %}Register Student{% endif %}</li>
+                </ol>
+            </nav>
+            <h3 class="fw-bold mb-4">{% if student %}Edit Student{% else %}Register New Student{% endif %}</h3>
+
+            {% if error %}
+            <div class="alert alert-danger" role="alert">
+                {{ error }}
+            </div>
+            {% endif %}
+
+            <form method="POST" action="{% if student %}/admin/students/{{ student.id }}/edit{% else %}/admin/students/create{% endif %}">
+                <div class="mb-3">
+                    <label for="admission_number" class="form-label fw-semibold">Admission / Student ID Number</label>
+                    <input type="text" class="form-control" id="admission_number" name="admission_number" value="{{ student.admission_number if student else '' }}" placeholder="e.g. GWA/2026/045" required {% if student %}readonly{% endif %}>
+                    <div class="form-text">Must be unique within your school.</div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label for="first_name" class="form-label fw-semibold">First Name</label>
+                        <input type="text" class="form-control" id="first_name" name="first_name" value="{{ student.first_name if student else '' }}" placeholder="e.g. Chioma" required>
+                    </div>
+                    <div class="col-6">
+                        <label for="last_name" class="form-label fw-semibold">Last Name</label>
+                        <input type="text" class="form-control" id="last_name" name="last_name" value="{{ student.last_name if student else '' }}" placeholder="e.g. Adeyemi" required>
+                    </div>
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label for="gender" class="form-label fw-semibold">Gender</label>
+                        <select class="form-select" id="gender" name="gender">
+                            <option value="">-- Optional --</option>
+                            <option value="Female" {% if student and student.gender == "Female" %}selected{% endif %}>Female</option>
+                            <option value="Male" {% if student and student.gender == "Male" %}selected{% endif %}>Male</option>
+                        </select>
+                    </div>
+                    <div class="col-6">
+                        <label for="class_group_id" class="form-label fw-semibold">Class Group</label>
+                        <select class="form-select" id="class_group_id" name="class_group_id">
+                            <option value="">-- Select Class --</option>
+                            {% for c in classes %}
+                            <option value="{{ c.id }}" {% if student and student.class_group_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+
+                {% if student %}
+                <div class="mb-4 form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="is_active" name="is_active" {% if student.is_active %}checked{% endif %}>
+                    <label class="form-check-label fw-semibold" for="is_active">Student is Currently Enrolled (Active)</label>
+                </div>
+                {% endif %}
+
+                <div class="d-flex justify-content-between pt-2">
+                    <a href="{% if student %}/admin/students/{{ student.id }}{% else %}/admin/students{% endif %}" class="btn btn-outline-secondary">Cancel</a>
+                    <button type="submit" class="btn btn-primary px-4">
+                        {% if student %}Save Changes{% else %}Save & Register Student{% endif %}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

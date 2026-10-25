@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block title %}Student Directory - {{ current_user.school.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+    <div>
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb mb-1">
+                <li class="breadcrumb-item"><a href="/admin/dashboard">Dashboard</a></li>
+                <li class="breadcrumb-item active" aria-current="page">Students</li>
+            </ol>
+        </nav>
+        <h2 class="fw-bold mb-0">Student Directory</h2>
+    </div>
+    <div>
+        <a href="/admin/students/create" class="btn btn-primary btn-sm me-2">
+            <i class="bi bi-person-plus-fill me-1"></i> Register Student
+        </a>
+        <a href="/admin/students/export/csv" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export CSV
+        </a>
+    </div>
+</div>
+
+<!-- Search and Filtering Bar -->
+<div class="card card-custom p-3 bg-white mb-4">
+    <form method="GET" action="/admin/students" class="row g-2 align-items-center">
+        <div class="col-12 col-md-6">
+            <div class="input-group">
+                <span class="input-group-text bg-light"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control" name="search" placeholder="Search by name or admission number..." value="{{ search or '' }}">
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-md-4">
+            <select class="form-select" name="class_id">
+                <option value="">All Classes</option>
+                {% for c in classes %}
+                <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-12 col-sm-6 col-md-2 d-grid">
+            <button type="submit" class="btn btn-outline-primary">Filter</button>
+        </div>
+    </form>
+</div>
+
+<!-- Student Directory Table -->
+<div class="card card-custom p-4 bg-white">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th>Admission #</th>
+                    <th>Full Name</th>
+                    <th>Class</th>
+                    <th>Gender</th>
+                    <th>Linked Guardians</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for student in students %}
+                <tr>
+                    <td class="fw-semibold text-primary">{{ student.admission_number }}</td>
+                    <td>{{ student.full_name }}</td>
+                    <td><span class="badge bg-secondary">{{ student.class_group.name if student.class_group else "Unassigned" }}</span></td>
+                    <td>{{ student.gender or "-" }}</td>
+                    <td>
+                        <span class="badge bg-light text-dark border">
+                            <i class="bi bi-people me-1"></i>{{ student.guardian_links|length }} Guardian(s)
+                        </span>
+                    </td>
+                    <td>
+                        {% if student.is_active %}
+                            <span class="badge bg-success-subtle text-success">Active</span>
+                        {% else %}
+                            <span class="badge bg-danger-subtle text-danger">Inactive</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a href="/admin/students/{{ student.id }}" class="btn btn-sm btn-outline-primary">
+                            Manage Profile &rarr;
+                        </a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted py-4">No students found matching your criteria.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
