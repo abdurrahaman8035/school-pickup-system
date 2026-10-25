@@ -26,8 +26,8 @@ def test_security_headers_enforced(client: TestClient):
 
 
 def test_root_endpoint(client: TestClient):
-    """Verify root endpoint returns welcome metadata."""
-    response = client.get("/")
+    """Verify root endpoint returns welcome metadata when requesting JSON."""
+    response = client.get("/", headers={"Accept": "application/json"})
     assert response.status_code == 200
     data = response.json()
     assert "message" in data

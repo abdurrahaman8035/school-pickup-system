@@ -1,0 +1,106 @@
+"""Authentication and credential verification service with audit tracking."""
+
+import json
+from typing import Optional, Tuple
+from sqlalchemy.orm import Session
+
+from app.models.user import User
+from app.models.audit import AuditLog
+from app.security.hashing import verify_password
+
+
+class AuthService:
+    """Handles user authentication, security verification, and audit logging."""
+
+    @staticmethod
+    def authenticate(
+        db: Session,
+        email: str,
+        password: str,
+        client_ip: Optional[str] = "127.0.0.1"
+    ) -> Tuple[Optional[User], Optional[str]]:
+        """
+        Authenticate a user by email and password using Argon2id.
+        Returns (user, None) on success, or (None, error_message) on failure.
+        """
+        clean_email = email.strip().lower()
+        user = db.query(User).filter(User.email == clean_email).first()
+
+        if not user:
+            # Record failed login attempt for unmapped email
+            audit = AuditLog(
+                school_id=None,
+                actor_user_id=None,
+                event_type="AUTH_LOGIN_FAILED",
+                target_type="User",
+                target_id=clean_email,
+                ip_address=client_ip,
+                details_json=json.dumps({"reason": "User not found", "attempted_email": clean_email})
+            )
+            db.add(audit)
+            db.commit()
+            return None, "Invalid email or password."
+
+        # Verify password hash
+        if not verify_password(password, user.hashed_password):
+            audit = AuditLog(
+                school_id=user.school_id,
+                actor_user_id=user.id,
+                event_type="AUTH_LOGIN_FAILED",
+                target_type="User",
+                target_id=str(user.id),
+                ip_address=client_ip,
+                details_json=json.dumps({"reason": "Invalid password"})
+            )
+            db.add(audit)
+            db.commit()
+            return None, "Invalid email or password."
+
+        # Check account activation status
+        if not user.is_active:
+            audit = AuditLog(
+                school_id=user.school_id,
+                actor_user_id=user.id,
+                event_type="AUTH_LOGIN_DEACTIVATED",
+                target_type="User",
+                target_id=str(user.id),
+                ip_address=client_ip,
+                details_json=json.dumps({"reason": "Account deactivated"})
+            )
+            db.add(audit)
+            db.commit()
+            return None, "This account is inactive. Please contact school administration."
+
+        # Check school active status
+        if user.school_id and user.school and not user.school.is_active:
+            return None, "Your school account is currently inactive or suspended."
+
+        # Record successful login
+        audit = AuditLog(
+            school_id=user.school_id,
+            actor_user_id=user.id,
+            event_type="AUTH_LOGIN_SUCCESS",
+            target_type="User",
+            target_id=str(user.id),
+            ip_address=client_ip,
+            details_json=json.dumps({"role": user.role.value if hasattr(user.role, "value") else str(user.role)})
+        )
+        db.add(audit)
+        db.commit()
+
+        return user, None
+
+    @staticmethod
+    def record_logout(db: Session, user: User, client_ip: Optional[str] = "127.0.0.1") -> None:
+        """Record an explicit user logout in the audit trail."""
+        audit = AuditLog(
+            school_id=user.school_id,
+            actor_user_id=user.id,
+            event_type="AUTH_LOGOUT",
+            target_type="User",
+            target_id=str(user.id),
+            ip_address=client_ip,
+            details_json=json.dumps({"email": user.email})
+        )
+        db.add(audit)
+        db.commit()

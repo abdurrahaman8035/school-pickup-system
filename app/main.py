@@ -1,14 +1,18 @@
-"""FastAPI application entry point with security middleware and health check."""
+"""FastAPI application entry point with security middleware, authentication, and routers."""
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
+from typing import Optional
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.config import get_settings
+from app.dependencies import get_current_user_optional
+from app.models.user import User
+from app.routes import auth, parent, staff, admin, platform
 
 # Configure logging
 logging.basicConfig(
@@ -58,15 +62,34 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
+# Include Routers
+app.include_router(auth.router)
+app.include_router(parent.router)
+app.include_router(staff.router)
+app.include_router(admin.router)
+app.include_router(platform.router)
+
+
 @app.get("/", tags=["Root"])
-async def root():
-    """Root entry point providing basic API metadata."""
-    return {
-        "message": f"Welcome to {settings.APP_NAME}",
-        "version": settings.APP_VERSION,
-        "health_check": "/api/health",
-        "docs": "/docs" if settings.DEBUG else None
-    }
+async def root(
+    request: Request,
+    current_user: Optional[User] = Depends(get_current_user_optional)
+):
+    """Root entry point: redirects authenticated users to their dashboard, otherwise metadata."""
+    if current_user:
+        return RedirectResponse(url=auth.get_role_redirect_url(current_user.role), status_code=303)
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return {
+            "message": f"Welcome to {settings.APP_NAME}",
+            "version": settings.APP_VERSION,
+            "health_check": "/api/health",
+            "login": "/auth/login",
+            "docs": "/docs" if settings.DEBUG else None
+        }
+
+    return RedirectResponse(url="/auth/login", status_code=303)
 
 
 @app.get("/api/health", tags=["Monitoring"])

@@ -204,7 +204,7 @@ def test_duplicate_arrival_prevention(db_session: Session):
     student = db_session.query(Student).filter_by(school_id=school.id).first()
     staff = db_session.query(User).filter_by(school_id=school.id, role=UserRole.STAFF).first()
 
-    test_date = date(2026, 11, 15)
+    test_date = date.today() + timedelta(days=secrets.randbelow(10000) + 1000)
 
     arrival1 = ArrivalRecord(
         school_id=school.id,
@@ -231,6 +231,10 @@ def test_duplicate_arrival_prevention(db_session: Session):
         db_session.commit()
     db_session.rollback()
 
+    # Cleanup
+    db_session.delete(arrival1)
+    db_session.commit()
+
 
 def test_pickup_record_completes_arrival_session(db_session: Session):
     """Verify PickupRecord correctly links to and completes an ArrivalRecord."""
@@ -239,7 +243,7 @@ def test_pickup_record_completes_arrival_session(db_session: Session):
     staff = db_session.query(User).filter_by(school_id=school.id, role=UserRole.STAFF).first()
     parent = db_session.query(ParentProfile).first()
 
-    test_date = date(2026, 11, 20)
+    test_date = date.today() + timedelta(days=secrets.randbelow(10000) + 2000)
     arrival = ArrivalRecord(
         school_id=school.id,
         student_id=student.id,
@@ -282,6 +286,11 @@ def test_pickup_record_completes_arrival_session(db_session: Session):
     with pytest.raises(IntegrityError):
         db_session.commit()
     db_session.rollback()
+
+    # Cleanup
+    db_session.delete(pickup)
+    db_session.delete(arrival)
+    db_session.commit()
 
 
 def test_audit_log_persists_event(db_session: Session):
