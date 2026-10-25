@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+
+{% block title %}{{ child.full_name }} - Child Attendance History{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-8">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb mb-2">
+                <li class="breadcrumb-item"><a href="/parent/dashboard">Dashboard</a></li>
+                <li class="breadcrumb-item active" aria-current="page">{{ child.full_name }}</li>
+            </ol>
+        </nav>
+
+        <!-- Child Header Card -->
+        <div class="card card-custom p-4 bg-white mb-4">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div>
+                    <h3 class="fw-bold mb-0 text-dark">{{ child.full_name }}</h3>
+                    <div class="text-muted small">
+                        Admission: <strong>{{ child.admission_number }}</strong> &bull; Class: <strong>{{ child.class_name }}</strong>
+                    </div>
+                    <div class="text-muted small">{{ child.school_name }}</div>
+                </div>
+                <div>
+                    <span class="badge {{ child.attendance.badge_class }} px-3 py-2 fs-6 rounded-pill">
+                        {{ child.attendance.label }}
+                    </span>
+                </div>
+            </div>
+
+            <!-- Authorization Details -->
+            <div class="bg-light p-3 rounded-3 small">
+                <div class="row g-2">
+                    <div class="col-6">
+                        <span class="text-muted">Your Relationship:</span>
+                        <div class="fw-bold text-dark">{{ child.relationship }}</div>
+                    </div>
+                    <div class="col-6">
+                        <span class="text-muted">Pick-Up Authorized:</span>
+                        <div>
+                            {% if child.can_pickup %}
+                                <span class="badge bg-success-subtle text-success">Yes, Authorized</span>
+                            {% else %}
+                                <span class="badge bg-danger-subtle text-danger">No, Revoked</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% if child.restrictions_note %}
+                <div class="mt-2 text-danger">
+                    <i class="bi bi-info-circle me-1"></i><strong>Note:</strong> {{ child.restrictions_note }}
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Quick Pass Action Buttons -->
+            <div class="row g-2 mt-3">
+                <div class="col-6">
+                    <a href="/parent/qr/generate?student_id={{ child.student_id }}&purpose=DROP_OFF" class="btn btn-outline-success w-100 btn-touch">
+                        <i class="bi bi-box-arrow-in-right me-1"></i> Drop-Off QR
+                    </a>
+                </div>
+                <div class="col-6">
+                    {% if child.can_pickup %}
+                    <a href="/parent/qr/generate?student_id={{ child.student_id }}&purpose=PICKUP" class="btn btn-primary w-100 btn-touch">
+                        <i class="bi bi-qr-code me-1"></i> Pick-Up QR
+                    </a>
+                    {% else %}
+                    <button class="btn btn-light w-100 btn-touch text-danger border" disabled>
+                        Pick-Up Revoked
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Attendance History Table -->
+        <div class="card card-custom p-4 bg-white">
+            <h5 class="fw-bold mb-3"><i class="bi bi-clock-history text-primary me-2"></i>Attendance Log</h5>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Date</th>
+                            <th>Arrival</th>
+                            <th>Departure / Pick-Up</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for record in child.history %}
+                        <tr>
+                            <td class="fw-semibold">{{ record.date }}</td>
+                            <td>
+                                <div>{{ record.arrival_time }}</div>
+                                <div class="text-muted" style="font-size: 0.75rem;">Staff: {{ record.arrival_staff }}</div>
+                            </td>
+                            <td>
+                                <div>{{ record.pickup_time }}</div>
+                                <div class="text-muted" style="font-size: 0.75rem;">Staff: {{ record.pickup_staff }}</div>
+                            </td>
+                            <td>
+                                {% if record.status == 'ON_CAMPUS' %}
+                                    <span class="badge bg-success">On Campus</span>
+                                {% elif record.status == 'PICKED_UP' %}
+                                    <span class="badge bg-primary">Completed</span>
+                                {% else %}
+                                    <span class="badge bg-secondary">{{ record.status }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="4" class="text-center text-muted py-3">No historical records found for this student.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
