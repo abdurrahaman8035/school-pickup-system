@@ -1,0 +1,85 @@
+"""School and tenant settings models."""
+
+from typing import List, Optional, TYPE_CHECKING
+from sqlalchemy import String, Boolean, Text, ForeignKey, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.models.base import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.user import User
+    from app.models.student import Student, ClassGroup
+    from app.models.qr_pass import QRPass
+    from app.models.attendance import ArrivalRecord, PickupRecord
+    from app.models.audit import AuditLog
+    from app.models.subscription import SchoolSubscription
+
+
+class School(Base, TimestampMixin):
+    """Multi-tenant School entity representing an independent institution."""
+
+    __tablename__ = "schools"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    code: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    contact_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    contact_phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(100), default="Africa/Lagos", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    logo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+    # Relationships
+    users: Mapped[List["User"]] = relationship(
+        "User", back_populates="school", cascade="all, delete-orphan"
+    )
+    students: Mapped[List["Student"]] = relationship(
+        "Student", back_populates="school", cascade="all, delete-orphan"
+    )
+    class_groups: Mapped[List["ClassGroup"]] = relationship(
+        "ClassGroup", back_populates="school", cascade="all, delete-orphan"
+    )
+    qr_passes: Mapped[List["QRPass"]] = relationship(
+        "QRPass", back_populates="school", cascade="all, delete-orphan"
+    )
+    arrival_records: Mapped[List["ArrivalRecord"]] = relationship(
+        "ArrivalRecord", back_populates="school", cascade="all, delete-orphan"
+    )
+    pickup_records: Mapped[List["PickupRecord"]] = relationship(
+        "PickupRecord", back_populates="school", cascade="all, delete-orphan"
+    )
+    audit_logs: Mapped[List["AuditLog"]] = relationship(
+        "AuditLog", back_populates="school", cascade="all, delete-orphan"
+    )
+    settings: Mapped[List["SchoolSetting"]] = relationship(
+        "SchoolSetting", back_populates="school", cascade="all, delete-orphan"
+    )
+    subscription: Mapped[Optional["SchoolSubscription"]] = relationship(
+        "SchoolSubscription", back_populates="school", uselist=False, cascade="all, delete-orphan"
+    )
+
+    def __repr__(self) -> str:
+        return f"<School id={self.id} code='{self.code}' name='{self.name}'>"
+
+
+class SchoolSetting(Base, TimestampMixin):
+    """Configurable settings for each individual school tenant."""
+
+    __tablename__ = "school_settings"
+    __table_args__ = (
+        UniqueConstraint("school_id", "key", name="uq_school_setting_key"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    school_id: Mapped[int] = mapped_column(
+        ForeignKey("schools.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(100), nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    school: Mapped["School"] = relationship("School", back_populates="settings")
+
+    def __repr__(self) -> str:
+        return f"<SchoolSetting school_id={self.school_id} key='{self.key}'>"
