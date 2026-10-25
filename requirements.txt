@@ -1,0 +1,26 @@
+# Web Framework & ASGI Server
+fastapi==0.115.8
+uvicorn[standard]==0.34.0
+
+# Database & Migrations
+sqlalchemy==2.0.38
+alembic==1.14.1
+
+# Configuration & Validation
+pydantic==2.10.6
+pydantic-settings==2.8.0
+
+# Templating & Forms
+jinja2==3.1.5
+python-multipart==0.0.20
+
+# Security & Password Hashing
+argon2-cffi==23.1.0
+itsdangerous==2.2.0
+
+# QR Code Generation (Pure Python)
+segno==1.6.1
+
+# Automated Testing
+pytest==8.3.4
+httpx==0.28.1
