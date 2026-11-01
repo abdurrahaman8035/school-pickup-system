@@ -25,13 +25,31 @@
         </ul>
 
         <div class="card card-custom p-4 bg-white border">
-            <h5 class="fw-bold mb-3 text-dark d-flex align-items-center">
-                <i class="bi bi-clock-history text-primary me-2"></i>Arrival & Pick-Up Transaction History
-            </h5>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0 text-dark d-flex align-items-center">
+                    <i class="bi bi-clock-history text-primary me-2"></i>Arrival & Pick-Up Transaction History
+                </h5>
+                <span id="historyCountBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1.5 fs-7">
+                    {{ feed|length }} transaction{{ 's' if feed|length != 1 else '' }}
+                </span>
+            </div>
             {% if feed %}
-            <div class="list-group list-group-flush">
+            <div class="p-2 bg-light rounded-3 border mb-3">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                    <input type="text" id="historySearchInput" class="form-control border-start-0 ps-0 bg-white" placeholder="Filter history by child, event, or school as you type..." autocomplete="off">
+                    <button class="btn btn-white bg-white border border-start-0 text-muted d-none" type="button" id="clearHistorySearch" title="Clear search">
+                        <i class="bi bi-x-circle"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="list-group list-group-flush" id="historyListGroup">
                 {% for item in feed %}
-                <div class="list-group-item px-0 py-3">
+                <div class="list-group-item px-0 py-3 history-item-row"
+                    data-title="{{ (item.title or '')|lower }}"
+                    data-school="{{ (item.school_name or '')|lower }}"
+                    data-type="{{ (item.type or '')|lower }}"
+                    data-notes="{{ (item.notes or '')|lower }}">
                     <div class="d-flex justify-content-between align-items-center">
                         <div class="d-flex align-items-center">
                             {% if item.type == 'ARRIVAL' %}
@@ -61,6 +79,14 @@
                 </div>
                 {% endfor %}
             </div>
+            <div id="noLiveHistoryMatch" class="text-center py-5 text-muted d-none">
+                <i class="bi bi-search fs-1 mb-2 text-secondary opacity-50"></i>
+                <div class="fw-semibold text-dark">No transactions match your search</div>
+                <div class="small text-muted mt-1">Try typing a different keyword.</div>
+                <button type="button" class="btn btn-outline-primary btn-sm mt-3" onclick="resetHistoryFilter()">
+                    <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filter
+                </button>
+            </div>
             {% else %}
             <div class="text-center py-5 text-muted">
                 <i class="bi bi-clock-history fs-1 mb-2 text-secondary opacity-50"></i>
@@ -70,4 +96,76 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function() {
+        const searchInput = document.getElementById('historySearchInput');
+        const clearBtn = document.getElementById('clearHistorySearch');
+        const countBadge = document.getElementById('historyCountBadge');
+        const noMatchDiv = document.getElementById('noLiveHistoryMatch');
+        const rows = document.querySelectorAll('.history-item-row');
+        const totalCount = rows.length;
+
+        function filterHistoryLive() {
+            const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+            if (clearBtn) {
+                clearBtn.classList.toggle('d-none', query.length === 0);
+            }
+
+            let visibleCount = 0;
+
+            rows.forEach(function(row) {
+                const title = row.getAttribute('data-title') || '';
+                const school = row.getAttribute('data-school') || '';
+                const type = row.getAttribute('data-type') || '';
+                const notes = row.getAttribute('data-notes') || '';
+
+                const matches = !query || title.includes(query) || school.includes(query) || type.includes(query) || notes.includes(query);
+
+                if (matches) {
+                    row.classList.remove('d-none');
+                    visibleCount++;
+                } else {
+                    row.classList.add('d-none');
+                }
+            });
+
+            if (countBadge) {
+                if (query) {
+                    countBadge.textContent = visibleCount + ' of ' + totalCount + ' transactions';
+                } else {
+                    countBadge.textContent = totalCount + ' transaction' + (totalCount !== 1 ? 's' : '');
+                }
+            }
+
+            if (noMatchDiv) {
+                noMatchDiv.classList.toggle('d-none', visibleCount > 0);
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', filterHistoryLive);
+            searchInput.addEventListener('keyup', filterHistoryLive);
+            searchInput.addEventListener('search', filterHistoryLive);
+        }
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function() {
+                searchInput.value = '';
+                filterHistoryLive();
+                searchInput.focus();
+            });
+        }
+
+        window.resetHistoryFilter = function() {
+            if (searchInput) {
+                searchInput.value = '';
+                filterHistoryLive();
+            }
+        };
+    })();
+</script>
 {% endblock %}

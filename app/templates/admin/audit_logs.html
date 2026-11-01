@@ -35,10 +35,20 @@
     <!-- Filter Form -->
     <div class="col-12">
         <div class="card card-custom p-3 bg-white">
-            <form method="GET" action="/admin/audit-logs" class="row g-2 align-items-end">
-                <div class="col-8 col-md-6">
+            <form method="GET" action="/admin/audit-logs" class="row g-2 align-items-center">
+                <div class="col-12 col-md-5">
+                    <label class="form-label small fw-semibold text-muted text-uppercase mb-1">Search Audit Trail:</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                        <input type="text" id="auditSearchInput" class="form-control border-start-0 ps-0" placeholder="Filter by actor, target, IP, or details as you type..." autocomplete="off">
+                        <button class="btn btn-outline-secondary border-start-0 d-none" type="button" id="clearAuditSearch" title="Clear search">
+                            <i class="bi bi-x-circle"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="col-8 col-md-4">
                     <label class="form-label small fw-semibold text-muted text-uppercase mb-1">Filter by Event Type:</label>
-                    <select name="event_type" class="form-select form-select-sm">
+                    <select name="event_type" id="auditEventFilter" class="form-select">
                         <option value="">All Audit Events</option>
                         <option value="ARRIVAL_QR_CONFIRMED" {% if selected_event == 'ARRIVAL_QR_CONFIRMED' %}selected{% endif %}>ARRIVAL_QR_CONFIRMED</option>
                         <option value="ARRIVAL_MANUAL_CONFIRMED" {% if selected_event == 'ARRIVAL_MANUAL_CONFIRMED' %}selected{% endif %}>ARRIVAL_MANUAL_CONFIRMED</option>
@@ -52,16 +62,16 @@
                         <option value="AUTH_LOGIN_SUCCESS" {% if selected_event == 'AUTH_LOGIN_SUCCESS' %}selected{% endif %}>AUTH_LOGIN_SUCCESS</option>
                     </select>
                 </div>
-                <div class="col-4 col-md-3">
-                    <button type="submit" class="btn btn-primary btn-sm w-100">
-                        <i class="bi bi-funnel me-1"></i> Filter
+                <div class="col-4 col-md-3 text-md-end pt-md-3">
+                    <button type="submit" class="btn btn-secondary btn-sm me-1">
+                        <i class="bi bi-funnel me-1"></i> Apply
                     </button>
+                    {% if selected_event %}
+                    <a href="/admin/audit-logs" class="btn btn-outline-danger btn-sm" title="Clear Server Filter">
+                        <i class="bi bi-x-lg"></i>
+                    </a>
+                    {% endif %}
                 </div>
-                {% if selected_event %}
-                <div class="col-12 col-md-3 text-md-end">
-                    <a href="/admin/audit-logs" class="small text-danger text-decoration-none">Clear filter</a>
-                </div>
-                {% endif %}
             </form>
         </div>
     </div>
@@ -71,9 +81,11 @@
         <div class="card card-custom">
             <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
                 <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
-                    <i class="bi bi-journal-code text-primary me-2"></i>Audit Events ({{ logs|length }})
+                    <i class="bi bi-journal-code text-primary me-2"></i>Audit Events
                 </h5>
-                <span class="badge bg-light text-muted border">Security Feed</span>
+                <span id="auditCountBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1.5 fs-7">
+                    {{ logs|length }} event{{ 's' if logs|length != 1 else '' }}
+                </span>
             </div>
             {% if logs %}
                 <div class="table-responsive">
@@ -90,7 +102,12 @@
                         </thead>
                         <tbody>
                             {% for l in logs %}
-                            <tr>
+                            <tr class="audit-item-row"
+                                data-event="{{ (l.event_type or '')|lower }}"
+                                data-actor="{{ ((l.actor.full_name if l.actor else 'system') or '')|lower }}"
+                                data-target="{{ ((l.target_type ~ ':' ~ (l.target_id or '')) or '')|lower }}"
+                                data-ip="{{ (l.ip_address or '')|lower }}"
+                                data-details="{{ (l.details_json or '')|lower }}">
                                 <td class="text-muted">{{ l.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
                                 <td>
                                     {% if 'EMERGENCY' in l.event_type %}
@@ -113,6 +130,16 @@
                                 </td>
                             </tr>
                             {% endfor %}
+                            <tr id="noLiveAuditMatchRow" class="d-none">
+                                <td colspan="6" class="text-center py-5 text-muted font-sans-serif">
+                                    <i class="bi bi-journal-x fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                                    <div class="fw-semibold text-dark">No audit events match your filter criteria</div>
+                                    <div class="small text-muted mt-1">Try typing a different keyword or resetting filters.</div>
+                                    <button type="button" class="btn btn-outline-primary btn-sm mt-3" onclick="resetAuditFilters()">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filters
+                                    </button>
+                                </td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -163,6 +190,79 @@
                 jsonModal.show();
             });
         });
+
+        // Live audit trail filtering
+        const searchInput = document.getElementById('auditSearchInput');
+        const eventFilter = document.getElementById('auditEventFilter');
+        const clearBtn = document.getElementById('clearAuditSearch');
+        const countBadge = document.getElementById('auditCountBadge');
+        const noMatchRow = document.getElementById('noLiveAuditMatchRow');
+        const rows = document.querySelectorAll('.audit-item-row');
+        const totalCount = rows.length;
+
+        function filterAuditLive() {
+            const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+            const selectedEvent = (eventFilter ? eventFilter.value : '').trim().toLowerCase();
+
+            if (clearBtn) {
+                clearBtn.classList.toggle('d-none', query.length === 0);
+            }
+
+            let visibleCount = 0;
+
+            rows.forEach(function(row) {
+                const event = row.getAttribute('data-event') || '';
+                const actor = row.getAttribute('data-actor') || '';
+                const target = row.getAttribute('data-target') || '';
+                const ip = row.getAttribute('data-ip') || '';
+                const details = row.getAttribute('data-details') || '';
+
+                const matchesQuery = !query || actor.includes(query) || target.includes(query) || ip.includes(query) || details.includes(query) || event.includes(query);
+                const matchesEvent = !selectedEvent || event === selectedEvent;
+
+                if (matchesQuery && matchesEvent) {
+                    row.classList.remove('d-none');
+                    visibleCount++;
+                } else {
+                    row.classList.add('d-none');
+                }
+            });
+
+            if (countBadge) {
+                if (query || selectedEvent) {
+                    countBadge.textContent = visibleCount + ' of ' + totalCount + ' events';
+                } else {
+                    countBadge.textContent = totalCount + ' event' + (totalCount !== 1 ? 's' : '');
+                }
+            }
+
+            if (noMatchRow) {
+                noMatchRow.classList.toggle('d-none', visibleCount > 0);
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', filterAuditLive);
+            searchInput.addEventListener('keyup', filterAuditLive);
+            searchInput.addEventListener('search', filterAuditLive);
+        }
+        if (eventFilter) {
+            eventFilter.addEventListener('change', filterAuditLive);
+        }
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function() {
+                searchInput.value = '';
+                filterAuditLive();
+                searchInput.focus();
+            });
+        }
+
+        window.resetAuditFilters = function() {
+            if (searchInput) searchInput.value = '';
+            if (eventFilter) eventFilter.value = '';
+            filterAuditLive();
+        };
     })();
 </script>
 {% endblock %}

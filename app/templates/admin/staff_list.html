@@ -34,10 +34,44 @@
 
     <!-- Staff Table -->
     <div class="col-12">
+        <!-- Live Filter Bar -->
+        <div class="card card-custom p-3 bg-white mb-3">
+            <div class="row g-2 align-items-center">
+                <div class="col-12 col-md-5">
+                    <div class="input-group">
+                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                        <input type="text" id="staffSearchInput" class="form-control border-start-0 ps-0" placeholder="Filter staff by name, email, phone, or role as you type..." autocomplete="off">
+                        <button class="btn btn-outline-secondary border-start-0 d-none" type="button" id="clearStaffSearch" title="Clear search">
+                            <i class="bi bi-x-circle"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <select id="staffRoleFilter" class="form-select form-select-sm">
+                        <option value="">All Roles</option>
+                        <option value="SCHOOL_ADMIN">School Administrator</option>
+                        <option value="STAFF">Gate Operator</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-2">
+                    <select id="staffStatusFilter" class="form-select form-select-sm">
+                        <option value="">All Statuses</option>
+                        <option value="active">Active</option>
+                        <option value="inactive">Deactivated</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-2 text-md-end text-muted small">
+                    <span id="staffCountBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1.5 fs-7">
+                        {{ staff_members|length }} staff member{{ 's' if staff_members|length != 1 else '' }}
+                    </span>
+                </div>
+            </div>
+        </div>
+
         <div class="card card-custom">
             <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
                 <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
-                    <i class="bi bi-people me-2 text-primary"></i>Authorized Personnel ({{ staff_members|length }})
+                    <i class="bi bi-people me-2 text-primary"></i>Authorized Personnel
                 </h5>
                 <span class="badge bg-light text-muted border">Gate Operators</span>
             </div>
@@ -53,9 +87,14 @@
                             <th class="text-end">Actions</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody id="staffTableBody">
                         {% for u in staff_members %}
-                        <tr>
+                        <tr class="staff-item-row"
+                            data-name="{{ (u.full_name or '')|lower }}"
+                            data-email="{{ (u.email or '')|lower }}"
+                            data-phone="{{ (u.phone_number or '')|lower }}"
+                            data-role="{{ 'SCHOOL_ADMIN' if (u.role.value == 'SCHOOL_ADMIN' or u.role == 'SCHOOL_ADMIN') else 'STAFF' }}"
+                            data-status="{{ 'active' if u.is_active else 'inactive' }}">
                             <td>
                                 <div class="d-flex align-items-center gap-3">
                                     <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; font-size: 0.9rem;">
@@ -108,6 +147,16 @@
                             </td>
                         </tr>
                         {% endfor %}
+                        <tr id="noLiveStaffMatchRow" class="d-none">
+                            <td colspan="6" class="text-center py-5 text-muted">
+                                <i class="bi bi-search fs-2 d-block mb-2 text-secondary opacity-50"></i>
+                                <div class="fw-semibold text-dark">No staff members match your filter criteria</div>
+                                <div class="small text-muted mt-1">Try adjusting your keyword or clearing role / status filters.</div>
+                                <button type="button" class="btn btn-outline-primary btn-sm mt-3" onclick="resetStaffFilters()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filters
+                                </button>
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
@@ -165,4 +214,85 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function() {
+        const searchInput = document.getElementById('staffSearchInput');
+        const roleFilter = document.getElementById('staffRoleFilter');
+        const statusFilter = document.getElementById('staffStatusFilter');
+        const clearBtn = document.getElementById('clearStaffSearch');
+        const countBadge = document.getElementById('staffCountBadge');
+        const noMatchRow = document.getElementById('noLiveStaffMatchRow');
+        const rows = document.querySelectorAll('.staff-item-row');
+        const totalCount = rows.length;
+
+        function filterStaffLive() {
+            const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+            const selectedRole = roleFilter ? roleFilter.value : '';
+            const selectedStatus = statusFilter ? statusFilter.value : '';
+
+            if (clearBtn) {
+                clearBtn.classList.toggle('d-none', query.length === 0);
+            }
+
+            let visibleCount = 0;
+
+            rows.forEach(function(row) {
+                const name = row.getAttribute('data-name') || '';
+                const email = row.getAttribute('data-email') || '';
+                const phone = row.getAttribute('data-phone') || '';
+                const role = row.getAttribute('data-role') || '';
+                const status = row.getAttribute('data-status') || '';
+
+                const matchesQuery = !query || name.includes(query) || email.includes(query) || phone.includes(query) || role.toLowerCase().includes(query);
+                const matchesRole = !selectedRole || role === selectedRole;
+                const matchesStatus = !selectedStatus || status === selectedStatus;
+
+                if (matchesQuery && matchesRole && matchesStatus) {
+                    row.classList.remove('d-none');
+                    visibleCount++;
+                } else {
+                    row.classList.add('d-none');
+                }
+            });
+
+            if (countBadge) {
+                if (query || selectedRole || selectedStatus) {
+                    countBadge.textContent = visibleCount + ' of ' + totalCount + ' staff members';
+                } else {
+                    countBadge.textContent = totalCount + ' staff member' + (totalCount !== 1 ? 's' : '');
+                }
+            }
+
+            if (noMatchRow) {
+                noMatchRow.classList.toggle('d-none', visibleCount > 0);
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', filterStaffLive);
+            searchInput.addEventListener('keyup', filterStaffLive);
+            searchInput.addEventListener('search', filterStaffLive);
+        }
+        if (roleFilter) roleFilter.addEventListener('change', filterStaffLive);
+        if (statusFilter) statusFilter.addEventListener('change', filterStaffLive);
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function() {
+                searchInput.value = '';
+                filterStaffLive();
+                searchInput.focus();
+            });
+        }
+
+        window.resetStaffFilters = function() {
+            if (searchInput) searchInput.value = '';
+            if (roleFilter) roleFilter.value = '';
+            if (statusFilter) statusFilter.value = '';
+            filterStaffLive();
+        };
+    })();
+</script>
 {% endblock %}

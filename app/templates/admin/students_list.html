@@ -45,15 +45,18 @@
 
 <!-- Search and Filtering Bar -->
 <div class="card card-custom p-3 bg-white mb-4">
-    <form method="GET" action="/admin/students" class="row g-2 align-items-center">
+    <form method="GET" action="/admin/students" id="studentFilterForm" class="row g-2 align-items-center">
         <div class="col-12 col-md-6">
             <div class="input-group">
                 <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                <input type="text" class="form-control border-start-0 ps-0" name="search" placeholder="Search by name or admission number..." value="{{ search or '' }}">
+                <input type="text" class="form-control border-start-0 border-end-0 ps-0" id="studentSearchInput" name="search" placeholder="Search by name or admission number as you type..." value="{{ search or '' }}" autocomplete="off">
+                <button class="btn btn-outline-secondary border-start-0 text-muted px-2.5" type="button" id="clearStudentSearch" style="display: none;" title="Clear search">
+                    <i class="bi bi-x-circle-fill"></i>
+                </button>
             </div>
         </div>
         <div class="col-12 col-sm-6 col-md-4">
-            <select class="form-select" name="class_id">
+            <select class="form-select" id="studentClassFilter" name="class_id">
                 <option value="">All Classes & Grades</option>
                 {% for c in classes %}
                 <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>{{ c.name }}</option>
@@ -72,12 +75,12 @@
 <div class="card card-custom">
     <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
         <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
-            <i class="bi bi-mortarboard me-2 text-primary"></i>Enrolled Students ({{ students|length }})
+            <i class="bi bi-mortarboard me-2 text-primary"></i><span id="studentCountBadge">Enrolled Students ({{ students|length }})</span>
         </h5>
         <span class="badge bg-light text-muted border">Class Rosters</span>
     </div>
     <div class="table-responsive">
-        <table class="table table-modern table-hover align-middle mb-0">
+        <table class="table table-modern table-hover align-middle mb-0" id="studentsTable">
             <thead>
                 <tr>
                     <th>Student Name</th>
@@ -91,7 +94,12 @@
             </thead>
             <tbody>
                 {% for student in students %}
-                <tr>
+                <tr class="student-item-row"
+                    data-name="{{ student.full_name|lower }}"
+                    data-admission="{{ student.admission_number|lower }}"
+                    data-class-id="{{ student.class_group_id or '' }}"
+                    data-class-name="{{ (student.class_group.name if student.class_group else '')|lower }}"
+                    data-gender="{{ (student.gender or '')|lower }}">
                     <td>
                         <div class="d-flex align-items-center gap-3">
                             <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; font-size: 0.9rem;">
@@ -133,6 +141,15 @@
                     </td>
                 </tr>
                 {% endfor %}
+                <tr id="noLiveStudentMatchRow" style="display: none;">
+                    <td colspan="7" class="text-center text-muted py-5">
+                        <i class="bi bi-search fs-2 d-block mb-2 text-secondary opacity-50"></i>
+                        <div class="fw-semibold">No students match your filter criteria.</div>
+                        <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="resetLiveFilters">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filter
+                        </button>
+                    </td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -256,3 +273,92 @@
     </div>
 </div>
 {% endblock %}
+
+{% block extra_scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const searchInput = document.getElementById('studentSearchInput');
+        const classSelect = document.getElementById('studentClassFilter');
+        const clearBtn = document.getElementById('clearStudentSearch');
+        const countBadge = document.getElementById('studentCountBadge');
+        const noMatchRow = document.getElementById('noLiveStudentMatchRow');
+        const resetBtn = document.getElementById('resetLiveFilters');
+        const rows = document.querySelectorAll('.student-item-row');
+        const totalCount = rows.length;
+
+        function filterStudentsLive() {
+            if (!searchInput) return;
+            const query = searchInput.value.trim().toLowerCase();
+            const selectedClassId = classSelect ? classSelect.value : '';
+            let visibleCount = 0;
+
+            if (clearBtn) {
+                clearBtn.style.display = query.length > 0 ? 'inline-block' : 'none';
+            }
+
+            rows.forEach(function (row) {
+                const name = (row.getAttribute('data-name') || '').toLowerCase();
+                const admission = (row.getAttribute('data-admission') || '').toLowerCase();
+                const className = (row.getAttribute('data-class-name') || '').toLowerCase();
+                const classId = row.getAttribute('data-class-id') || '';
+
+                const matchesQuery = !query || 
+                    name.includes(query) || 
+                    admission.includes(query) || 
+                    className.includes(query);
+
+                const matchesClass = !selectedClassId || classId === selectedClassId;
+
+                if (matchesQuery && matchesClass) {
+                    row.style.display = '';
+                    visibleCount++;
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+
+            if (countBadge) {
+                if (query || selectedClassId) {
+                    countBadge.textContent = `Enrolled Students (${visibleCount} of ${totalCount})`;
+                } else {
+                    countBadge.textContent = `Enrolled Students (${totalCount})`;
+                }
+            }
+
+            if (noMatchRow) {
+                noMatchRow.style.display = (visibleCount === 0 && totalCount > 0) ? '' : 'none';
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', filterStudentsLive);
+            searchInput.addEventListener('keyup', filterStudentsLive);
+            searchInput.addEventListener('search', filterStudentsLive);
+        }
+
+        if (classSelect) {
+            classSelect.addEventListener('change', filterStudentsLive);
+        }
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function () {
+                searchInput.value = '';
+                filterStudentsLive();
+                searchInput.focus();
+            });
+        }
+
+        if (resetBtn) {
+            resetBtn.addEventListener('click', function () {
+                searchInput.value = '';
+                if (classSelect) classSelect.value = '';
+                filterStudentsLive();
+                searchInput.focus();
+            });
+        }
+
+        // Initialize on page load
+        filterStudentsLive();
+    });
+</script>
+{% endblock extra_scripts %}

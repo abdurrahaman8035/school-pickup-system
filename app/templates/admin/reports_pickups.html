@@ -56,13 +56,31 @@
     <!-- Pickups Table -->
     <div class="col-12">
         <div class="card card-custom">
-            <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+            <div class="card-header bg-white py-3.5 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
                 <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
-                    <i class="bi bi-shield-check text-primary me-2"></i>Departure Transactions ({{ pickups|length }})
+                    <i class="bi bi-shield-check text-primary me-2"></i>Departure Transactions
                 </h5>
-                <span class="badge bg-light text-muted border">Verified Releases</span>
+                <span id="pickupReportCountBadge" class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1.5 fs-7">
+                    {{ pickups|length }} record{{ 's' if pickups|length != 1 else '' }}
+                </span>
             </div>
             {% if pickups %}
+                <div class="p-3 bg-light border-bottom">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-12 col-md-7">
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                                <input type="text" id="pickupReportSearchInput" class="form-control border-start-0 ps-0 bg-white" placeholder="Filter by student, admission #, class, collector, staff, notes..." autocomplete="off">
+                                <button class="btn btn-white bg-white border border-start-0 text-muted d-none" type="button" id="clearPickupReportSearch" title="Clear search">
+                                    <i class="bi bi-x-circle"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-5 text-md-end text-muted small">
+                            <span>Instant live table filtering</span>
+                        </div>
+                    </div>
+                </div>
                 <div class="table-responsive">
                     <table class="table table-modern table-hover align-middle mb-0">
                         <thead>
@@ -78,7 +96,13 @@
                         </thead>
                         <tbody>
                             {% for p in pickups %}
-                            <tr>
+                            <tr class="pickup-report-row"
+                                data-student="{{ (p.student.full_name or '')|lower }}"
+                                data-admission="{{ (p.student.admission_number or '')|lower }}"
+                                data-class="{{ ((p.student.class_group.name if p.student.class_group else '') or '')|lower }}"
+                                data-collector="{{ ((p.collector.user.full_name if p.collector and p.collector.user else 'emergency non-guardian') or '')|lower }}"
+                                data-staff="{{ ((p.staff.full_name if p.staff else 'staff') or '')|lower }}"
+                                data-notes="{{ (p.notes or '')|lower }}">
                                 <td class="small text-muted">{{ p.pickup_time.strftime('%Y-%m-%d %H:%M:%S') }}</td>
                                 <td>
                                     <div class="fw-bold text-dark">{{ p.student.full_name }}</div>
@@ -105,6 +129,16 @@
                                 <td class="small text-muted">{{ p.notes or "—" }}</td>
                             </tr>
                             {% endfor %}
+                            <tr id="noLivePickupReportMatchRow" class="d-none">
+                                <td colspan="7" class="text-center py-5 text-muted">
+                                    <i class="bi bi-search fs-2 d-block mb-2 text-secondary opacity-50"></i>
+                                    <div class="fw-semibold text-dark">No pickup records match your filter criteria</div>
+                                    <div class="small text-muted mt-1">Try typing a different keyword or resetting the search.</div>
+                                    <button type="button" class="btn btn-outline-primary btn-sm mt-3" onclick="resetPickupReportFilters()">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filter
+                                    </button>
+                                </td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -117,4 +151,78 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function() {
+        const searchInput = document.getElementById('pickupReportSearchInput');
+        const clearBtn = document.getElementById('clearPickupReportSearch');
+        const countBadge = document.getElementById('pickupReportCountBadge');
+        const noMatchRow = document.getElementById('noLivePickupReportMatchRow');
+        const rows = document.querySelectorAll('.pickup-report-row');
+        const totalCount = rows.length;
+
+        function filterPickupReportLive() {
+            const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+
+            if (clearBtn) {
+                clearBtn.classList.toggle('d-none', query.length === 0);
+            }
+
+            let visibleCount = 0;
+
+            rows.forEach(function(row) {
+                const student = row.getAttribute('data-student') || '';
+                const admission = row.getAttribute('data-admission') || '';
+                const classGroup = row.getAttribute('data-class') || '';
+                const collector = row.getAttribute('data-collector') || '';
+                const staff = row.getAttribute('data-staff') || '';
+                const notes = row.getAttribute('data-notes') || '';
+
+                const matches = !query || student.includes(query) || admission.includes(query) || classGroup.includes(query) || collector.includes(query) || staff.includes(query) || notes.includes(query);
+
+                if (matches) {
+                    row.classList.remove('d-none');
+                    visibleCount++;
+                } else {
+                    row.classList.add('d-none');
+                }
+            });
+
+            if (countBadge) {
+                if (query) {
+                    countBadge.textContent = visibleCount + ' of ' + totalCount + ' records';
+                } else {
+                    countBadge.textContent = totalCount + ' record' + (totalCount !== 1 ? 's' : '');
+                }
+            }
+
+            if (noMatchRow) {
+                noMatchRow.classList.toggle('d-none', visibleCount > 0);
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', filterPickupReportLive);
+            searchInput.addEventListener('keyup', filterPickupReportLive);
+            searchInput.addEventListener('search', filterPickupReportLive);
+        }
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function() {
+                searchInput.value = '';
+                filterPickupReportLive();
+                searchInput.focus();
+            });
+        }
+
+        window.resetPickupReportFilters = function() {
+            if (searchInput) {
+                searchInput.value = '';
+                filterPickupReportLive();
+            }
+        };
+    })();
+</script>
 {% endblock %}

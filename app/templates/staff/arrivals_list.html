@@ -24,6 +24,33 @@
             </div>
 
             {% if arrivals %}
+                <!-- Live Search Bar -->
+                <div class="card card-custom p-3 bg-light border-0 mb-3">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-12 col-md-6">
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                                <input type="text" id="arrivalSearchInput" class="form-control border-start-0 ps-0 bg-white" placeholder="Filter arrivals by student, admission #, class, staff as you type..." autocomplete="off">
+                                <button class="btn btn-white bg-white border border-start-0 text-muted d-none" type="button" id="clearArrivalSearch" title="Clear search">
+                                    <i class="bi bi-x-circle"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <select id="arrivalMethodFilter" class="form-select form-select-sm bg-white">
+                                <option value="">All Check-In Methods</option>
+                                <option value="qr">QR Pass Scan</option>
+                                <option value="manual">Manual Entry</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3 text-md-end">
+                            <span id="arrivalCountBadge" class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1.5 fs-7">
+                                {{ arrivals|length }} arrival{{ 's' if arrivals|length != 1 else '' }}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="table-responsive">
                     <table class="table table-modern table-hover align-middle">
                         <thead>
@@ -40,7 +67,13 @@
                         </thead>
                         <tbody>
                             {% for a in arrivals %}
-                            <tr>
+                            <tr class="arrival-item-row"
+                                data-student="{{ (a.student.full_name or '')|lower }}"
+                                data-admission="{{ (a.student.admission_number or '')|lower }}"
+                                data-class="{{ ((a.student.class_group.name if a.student.class_group else 'general') or '')|lower }}"
+                                data-staff="{{ ((a.staff.full_name if a.staff else 'staff') or '')|lower }}"
+                                data-method="{{ 'qr' if a.qr_pass_id else 'manual' }}"
+                                data-status="{{ 'on_campus' if (a.status.value == 'ON_CAMPUS' or a.status == 'ON_CAMPUS') else 'picked_up' }}">
                                 <td class="text-muted small">{{ loop.index }}</td>
                                 <td>
                                     <strong class="text-dark">{{ a.student.full_name }}</strong>
@@ -73,6 +106,16 @@
                                 </td>
                             </tr>
                             {% endfor %}
+                            <tr id="noLiveArrivalMatchRow" class="d-none">
+                                <td colspan="8" class="text-center py-5 text-muted">
+                                    <i class="bi bi-search fs-2 d-block mb-2 text-secondary opacity-50"></i>
+                                    <div class="fw-semibold text-dark">No arrival records match your filter criteria</div>
+                                    <div class="small text-muted mt-1">Try typing a different name or clearing filters.</div>
+                                    <button type="button" class="btn btn-outline-primary btn-sm mt-3" onclick="resetArrivalFilters()">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filters
+                                    </button>
+                                </td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -89,4 +132,80 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function() {
+        const searchInput = document.getElementById('arrivalSearchInput');
+        const methodFilter = document.getElementById('arrivalMethodFilter');
+        const clearBtn = document.getElementById('clearArrivalSearch');
+        const countBadge = document.getElementById('arrivalCountBadge');
+        const noMatchRow = document.getElementById('noLiveArrivalMatchRow');
+        const rows = document.querySelectorAll('.arrival-item-row');
+        const totalCount = rows.length;
+
+        function filterArrivalsLive() {
+            const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+            const selectedMethod = methodFilter ? methodFilter.value : '';
+
+            if (clearBtn) {
+                clearBtn.classList.toggle('d-none', query.length === 0);
+            }
+
+            let visibleCount = 0;
+
+            rows.forEach(function(row) {
+                const student = row.getAttribute('data-student') || '';
+                const admission = row.getAttribute('data-admission') || '';
+                const classGroup = row.getAttribute('data-class') || '';
+                const staff = row.getAttribute('data-staff') || '';
+                const method = row.getAttribute('data-method') || '';
+
+                const matchesQuery = !query || student.includes(query) || admission.includes(query) || classGroup.includes(query) || staff.includes(query);
+                const matchesMethod = !selectedMethod || method === selectedMethod;
+
+                if (matchesQuery && matchesMethod) {
+                    row.classList.remove('d-none');
+                    visibleCount++;
+                } else {
+                    row.classList.add('d-none');
+                }
+            });
+
+            if (countBadge) {
+                if (query || selectedMethod) {
+                    countBadge.textContent = visibleCount + ' of ' + totalCount + ' arrivals';
+                } else {
+                    countBadge.textContent = totalCount + ' arrival' + (totalCount !== 1 ? 's' : '');
+                }
+            }
+
+            if (noMatchRow) {
+                noMatchRow.classList.toggle('d-none', visibleCount > 0);
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', filterArrivalsLive);
+            searchInput.addEventListener('keyup', filterArrivalsLive);
+            searchInput.addEventListener('search', filterArrivalsLive);
+        }
+        if (methodFilter) methodFilter.addEventListener('change', filterArrivalsLive);
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function() {
+                searchInput.value = '';
+                filterArrivalsLive();
+                searchInput.focus();
+            });
+        }
+
+        window.resetArrivalFilters = function() {
+            if (searchInput) searchInput.value = '';
+            if (methodFilter) methodFilter.value = '';
+            filterArrivalsLive();
+        };
+    })();
+</script>
 {% endblock %}
