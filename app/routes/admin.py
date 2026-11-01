@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_role, verify_school_access
 from app.models.user import User, UserRole, ParentProfile
-from app.models.student import Student, ClassGroup, GuardianRelationshipType
+from app.models.student import Student, ClassGroup, GuardianRelationshipType, StudentGuardian
 from app.models.attendance import ArrivalRecord, ArrivalStatus
 from app.schemas.student import (
     StudentCreateRequest,

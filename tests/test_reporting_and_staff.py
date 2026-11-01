@@ -163,3 +163,30 @@ def test_cross_school_reporting_isolation(client: TestClient):
     # Must NOT contain Greenwood students
     assert "Chioma Adeyemi" not in csv_resp.text
     assert "GWA/2026/001" not in csv_resp.text
+
+
+def test_school_admin_dashboard_metrics_and_html(client: TestClient):
+    """Verify School Admin can view the main dashboard in HTML and JSON with guardian count."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    # 1. HTML view
+    html_resp = client.get("/admin/dashboard")
+    assert html_resp.status_code == 200
+    assert "School Administrator Portal" in html_resp.text
+    assert "Guardians" in html_resp.text
+    assert "Enrolled Students" in html_resp.text
+
+    # 2. JSON API
+    json_resp = client.get("/admin/dashboard", headers={"Accept": "application/json"})
+    assert json_resp.status_code == 200
+    data = json_resp.json()
+    assert "total_guardians" in data
+    assert "total_students" in data
+    assert "total_classes" in data
+    assert "total_staff" in data
+    assert "on_campus_count" in data
+    assert data["total_guardians"] >= 1
+
