@@ -43,14 +43,14 @@ class PlatformService:
             PickupRecord.pickup_time >= start_of_today
         ).scalar() or 0
 
-        # Subscriptions breakdown & MRR
+        # Subscriptions breakdown & MRR (in Dollars / Cents)
         active_subs = (
             db.query(SchoolSubscription)
             .join(SubscriptionPlan)
             .filter(SchoolSubscription.status == SubscriptionStatus.ACTIVE)
             .all()
         )
-        total_mrr_kobo = sum(sub.plan.price_kobo for sub in active_subs if sub.plan)
+        total_mrr_cents = sum(sub.plan.price_kobo for sub in active_subs if sub.plan)
 
         plans = db.query(SubscriptionPlan).all()
         plan_breakdown = {}
@@ -61,7 +61,9 @@ class PlatformService:
             plan_breakdown[p.name] = {
                 "code": p.code,
                 "count": count,
+                "price_dollars": p.price_kobo // 100,
                 "price_naira": p.price_kobo // 100,
+                "currency": p.currency or "USD",
             }
 
         # Recent 5 schools
@@ -84,8 +86,10 @@ class PlatformService:
             "total_parents": total_parents,
             "total_arrivals_today": total_arrivals_today,
             "total_pickups_today": total_pickups_today,
-            "total_mrr_kobo": total_mrr_kobo,
-            "total_mrr_naira": total_mrr_kobo // 100,
+            "total_mrr_cents": total_mrr_cents,
+            "total_mrr_dollars": total_mrr_cents // 100,
+            "total_mrr_kobo": total_mrr_cents,
+            "total_mrr_naira": total_mrr_cents // 100,
             "plan_breakdown": plan_breakdown,
             "recent_schools": recent_schools,
             "recent_audits": recent_audits,
@@ -437,13 +441,37 @@ class PlatformService:
                 "code": p.code,
                 "max_students": p.max_students,
                 "max_staff": p.max_staff,
+                "price_cents": p.price_kobo,
+                "price_dollars": p.price_kobo // 100,
                 "price_kobo": p.price_kobo,
                 "price_naira": p.price_kobo // 100,
-                "currency": p.currency,
+                "currency": p.currency or "USD",
                 "is_active": p.is_active,
                 "enrolled_count": enrolled,
             })
         return results
+
+    @staticmethod
+    def get_plan(db: Session, plan_id: int) -> Optional[SubscriptionPlan]:
+        """Fetch subscription plan by primary key."""
+        return db.query(SubscriptionPlan).filter(SubscriptionPlan.id == plan_id).first()
+
+    @staticmethod
+    def get_plan_details(db: Session, plan_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch subscription plan with enrolled school count."""
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == plan_id).first()
+        if not plan:
+            return None
+        enrolled = db.query(func.count(SchoolSubscription.id)).filter(
+            SchoolSubscription.plan_id == plan.id
+        ).scalar() or 0
+        return {
+            "plan": plan,
+            "enrolled_count": enrolled,
+            "price_dollars": plan.price_kobo // 100,
+            "price_cents": plan.price_kobo,
+            "price_naira": plan.price_kobo // 100,
+        }
 
     @staticmethod
     def create_plan(
@@ -453,23 +481,27 @@ class PlatformService:
         code: str,
         max_students: int,
         max_staff: int,
-        price_naira: int,
-        currency: str = "NGN",
+        price_dollars: int,
+        currency: str = "USD",
+        price_naira: Optional[int] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[Optional[SubscriptionPlan], Optional[str]]:
-        """Define a new platform subscription tier."""
+        """Define a new platform subscription tier priced in Dollars."""
         clean_code = code.strip().upper()
         existing = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == clean_code).first()
         if existing:
             return None, f"Subscription plan code '{clean_code}' already exists."
+
+        # If price_naira was passed by legacy tests or callers, honor it as dollar value
+        final_price_dollars = price_dollars if price_dollars is not None else (price_naira or 0)
 
         plan = SubscriptionPlan(
             name=name.strip(),
             code=clean_code,
             max_students=max_students,
             max_staff=max_staff,
-            price_kobo=price_naira * 100,
-            currency=currency.strip().upper(),
+            price_kobo=final_price_dollars * 100,  # stored in cents
+            currency=currency.strip().upper() if currency else "USD",
             is_active=True,
         )
         db.add(plan)
@@ -482,13 +514,130 @@ class PlatformService:
             target_type="SubscriptionPlan",
             target_id=str(plan.id),
             ip_address=ip_address,
-            details_json=json.dumps({"plan_name": plan.name, "code": plan.code}),
+            details_json=json.dumps({
+                "plan_name": plan.name,
+                "code": plan.code,
+                "price_dollars": final_price_dollars,
+                "currency": plan.currency,
+            }),
         )
         db.add(audit)
         db.commit()
         db.refresh(plan)
 
         return plan, None
+
+    @staticmethod
+    def update_plan(
+        db: Session,
+        super_admin: User,
+        plan_id: int,
+        name: str,
+        code: str,
+        max_students: int,
+        max_staff: int,
+        price_dollars: int,
+        is_active: bool = True,
+        currency: str = "USD",
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[Optional[SubscriptionPlan], Optional[str]]:
+        """Update an existing subscription plan tier's quotas, price, and status."""
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == plan_id).first()
+        if not plan:
+            return None, "Subscription plan not found."
+
+        clean_code = code.strip().upper()
+        if clean_code != plan.code:
+            existing = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == clean_code).first()
+            if existing:
+                return None, f"Plan code '{clean_code}' is already used by another plan."
+
+        old_details = {
+            "name": plan.name,
+            "code": plan.code,
+            "max_students": plan.max_students,
+            "max_staff": plan.max_staff,
+            "price_dollars": plan.price_kobo // 100,
+            "is_active": plan.is_active,
+        }
+
+        plan.name = name.strip()
+        plan.code = clean_code
+        plan.max_students = max_students
+        plan.max_staff = max_staff
+        plan.price_kobo = price_dollars * 100  # cents
+        plan.currency = currency.strip().upper() if currency else "USD"
+        plan.is_active = is_active
+
+        audit = AuditLog(
+            school_id=None,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_PLAN_UPDATED",
+            target_type="SubscriptionPlan",
+            target_id=str(plan.id),
+            ip_address=ip_address,
+            details_json=json.dumps({
+                "plan_id": plan.id,
+                "old": old_details,
+                "new": {
+                    "name": plan.name,
+                    "code": plan.code,
+                    "max_students": plan.max_students,
+                    "max_staff": plan.max_staff,
+                    "price_dollars": price_dollars,
+                    "is_active": plan.is_active,
+                }
+            }),
+        )
+        db.add(audit)
+        db.commit()
+        db.refresh(plan)
+
+        return plan, None
+
+    @staticmethod
+    def delete_plan(
+        db: Session,
+        super_admin: User,
+        plan_id: int,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[bool, str]:
+        """
+        Safely delete a subscription plan.
+        Enforces foreign key safeguard: Cannot delete if any schools are actively enrolled.
+        """
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == plan_id).first()
+        if not plan:
+            return False, "Subscription plan not found."
+
+        enrolled_count = db.query(func.count(SchoolSubscription.id)).filter(
+            SchoolSubscription.plan_id == plan_id
+        ).scalar() or 0
+
+        if enrolled_count > 0:
+            return False, (
+                f"Cannot delete plan '{plan.name}' because {enrolled_count} school(s) "
+                f"are currently enrolled. Please reassign those schools or deactivate the plan instead."
+            )
+
+        plan_name = plan.name
+        plan_code = plan.code
+
+        db.delete(plan)
+
+        audit = AuditLog(
+            school_id=None,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_PLAN_DELETED",
+            target_type="SubscriptionPlan",
+            target_id=str(plan_id),
+            ip_address=ip_address,
+            details_json=json.dumps({"plan_name": plan_name, "code": plan_code}),
+        )
+        db.add(audit)
+        db.commit()
+
+        return True, f"Subscription plan '{plan_name}' has been permanently deleted."
 
     @staticmethod
     def get_platform_audit_logs(

@@ -100,8 +100,8 @@
                         <span class="text-muted small fw-bold text-uppercase">Platform MRR</span>
                         <span class="badge bg-warning-subtle text-warning p-2 rounded-3"><i class="bi bi-cash-stack fs-5"></i></span>
                     </div>
-                    <div class="h2 fw-bold mb-1">₦{{ "{:,}".format(metrics.total_mrr_naira) }}</div>
-                    <div class="small text-muted">Monthly active subscriptions</div>
+                    <div class="h2 fw-bold mb-1">${{ "{:,}".format(metrics.total_mrr_dollars) }}</div>
+                    <div class="small text-muted">Monthly active subscriptions (USD)</div>
                 </div>
             </div>
         </div>
@@ -181,7 +181,7 @@
                                  style="width: {{ (info.count / metrics.total_schools * 100) if metrics.total_schools > 0 else 0 }}%">
                             </div>
                         </div>
-                        <div class="small text-muted mt-1">₦{{ "{:,}".format(info.price_naira) }} / month</div>
+                        <div class="small text-muted mt-1">${{ "{:,}".format(info.price_dollars) }} / month</div>
                     </div>
                     {% else %}
                     <p class="text-muted small">No plans defined.</p>

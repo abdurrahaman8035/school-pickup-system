@@ -199,7 +199,7 @@ def test_super_admin_change_school_subscription_tier(super_admin_client: TestCli
 
 
 def test_super_admin_create_subscription_plan(super_admin_client: TestClient):
-    """Verify Super Admin can define new commercial subscription tiers."""
+    """Verify Super Admin can define new commercial subscription tiers in USD."""
     suffix = uuid.uuid4().hex[:4].upper()
     plan_code = f"ENT-{suffix}"
 
@@ -210,14 +210,115 @@ def test_super_admin_create_subscription_plan(super_admin_client: TestClient):
             "code": plan_code,
             "max_students": 2500,
             "max_staff": 80,
-            "price_naira": 120000,
-            "currency": "NGN"
+            "price_dollars": 299,
+            "currency": "USD"
         },
         headers={"Accept": "application/json"}
     )
     assert resp.status_code == 201
     created_plan = resp.json()
     assert created_plan["code"] == plan_code
+    assert created_plan["price_dollars"] == 299
+    assert created_plan["currency"] == "USD"
+
+
+def test_super_admin_edit_subscription_plan(super_admin_client: TestClient):
+    """Verify Super Admin can edit an existing plan's parameters, dollar pricing, and quotas."""
+    suffix = uuid.uuid4().hex[:4].upper()
+    # 1. Create a plan
+    create_resp = super_admin_client.post(
+        "/platform/plans/create",
+        json={
+            "name": f"Custom Tier {suffix}",
+            "code": f"CUST-{suffix}",
+            "max_students": 500,
+            "max_staff": 25,
+            "price_dollars": 99,
+            "currency": "USD"
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 201
+    plan_id = create_resp.json()["id"]
+
+    # 2. Edit the plan
+    edit_resp = super_admin_client.post(
+        f"/platform/plans/{plan_id}/edit",
+        json={
+            "name": f"Custom Tier Updated {suffix}",
+            "code": f"CUST-{suffix}",
+            "max_students": 750,
+            "max_staff": 35,
+            "price_dollars": 149,
+            "is_active": True,
+            "currency": "USD"
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert edit_resp.status_code == 200
+    updated = edit_resp.json()
+    assert updated["name"] == f"Custom Tier Updated {suffix}"
+    assert updated["price_dollars"] == 149
+
+    # 3. Verify via GET
+    get_resp = super_admin_client.get(f"/platform/plans/{plan_id}")
+    assert get_resp.status_code == 200
+    plan_info = get_resp.json()
+    assert plan_info["name"] == f"Custom Tier Updated {suffix}"
+    assert plan_info["max_students"] == 750
+    assert plan_info["price_dollars"] == 149
+    assert plan_info["currency"] == "USD"
+
+
+def test_super_admin_delete_subscription_plan_enrolled_schools_prevented(super_admin_client: TestClient):
+    """
+    Verify deletion protection:
+    Cannot delete a plan if any school is currently enrolled (RESTRICT constraint).
+    """
+    db: Session = SessionLocal()
+    starter = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == "STARTER").first()
+    assert starter is not None
+    starter_id = starter.id
+    db.close()
+
+    resp = super_admin_client.post(
+        f"/platform/plans/{starter_id}/delete",
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 400
+    assert "currently enrolled" in resp.json()["detail"].lower()
+
+
+def test_super_admin_delete_subscription_plan_success(super_admin_client: TestClient):
+    """Verify Super Admin can permanently delete an unused subscription plan."""
+    suffix = uuid.uuid4().hex[:4].upper()
+    # 1. Create a throwaway plan
+    create_resp = super_admin_client.post(
+        "/platform/plans/create",
+        json={
+            "name": f"To Delete {suffix}",
+            "code": f"DEL-{suffix}",
+            "max_students": 100,
+            "max_staff": 5,
+            "price_dollars": 29,
+            "currency": "USD"
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 201
+    plan_id = create_resp.json()["id"]
+
+    # 2. Delete the plan
+    del_resp = super_admin_client.post(
+        f"/platform/plans/{plan_id}/delete",
+        headers={"Accept": "application/json"}
+    )
+    assert del_resp.status_code == 200
+    assert "deleted" in del_resp.json()["message"].lower()
+
+    # 3. Verify plan is gone
+    get_resp = super_admin_client.get(f"/platform/plans/{plan_id}")
+    assert get_resp.status_code == 404
 
 
 def test_super_admin_audit_logs_explorer_and_csv(super_admin_client: TestClient):

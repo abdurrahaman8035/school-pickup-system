@@ -22,7 +22,7 @@ templates = Jinja2Templates(directory="app/templates")
 _PLATFORM_SETTINGS = {
     "support_email": "support@schoolpass.ng",
     "trial_days": 30,
-    "currency": "NGN",
+    "currency": "USD",
     "qr_expiry_minutes": 10,
     "system_announcement": "",
 }
@@ -70,6 +70,7 @@ async def platform_dashboard(
                 "total_staff": metrics["total_staff"],
                 "total_arrivals_today": metrics["total_arrivals_today"],
                 "total_pickups_today": metrics["total_pickups_today"],
+                "total_mrr_dollars": metrics["total_mrr_dollars"],
                 "total_mrr_naira": metrics["total_mrr_naira"],
             }
         })
@@ -445,11 +446,12 @@ async def create_subscription_plan(
     code: Optional[str] = Form(None),
     max_students: Optional[int] = Form(None),
     max_staff: Optional[int] = Form(None),
+    price_dollars: Optional[int] = Form(None),
     price_naira: Optional[int] = Form(None),
-    currency: Optional[str] = Form("NGN"),
+    currency: Optional[str] = Form("USD"),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
-    """Create a new platform subscription plan."""
+    """Create a new platform subscription plan priced in USD."""
     client_ip = request.client.host if request.client else "127.0.0.1"
 
     is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
@@ -460,12 +462,14 @@ async def create_subscription_plan(
             code = body.get("code")
             max_students = body.get("max_students")
             max_staff = body.get("max_staff")
-            price_naira = body.get("price_naira")
-            currency = body.get("currency", "NGN")
+            price_dollars = body.get("price_dollars", body.get("price_naira"))
+            currency = body.get("currency", "USD")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
-    if not name or not code or max_students is None or max_staff is None or price_naira is None:
+    final_price = price_dollars if price_dollars is not None else price_naira
+
+    if not name or not code or max_students is None or max_staff is None or final_price is None:
         err = "All plan fields are required."
         if is_json:
             raise HTTPException(status_code=400, detail=err)
@@ -478,8 +482,8 @@ async def create_subscription_plan(
         code=code,
         max_students=int(max_students),
         max_staff=int(max_staff),
-        price_naira=int(price_naira),
-        currency=currency or "NGN",
+        price_dollars=int(final_price),
+        currency=currency or "USD",
         ip_address=client_ip,
     )
 
@@ -491,13 +495,156 @@ async def create_subscription_plan(
     if is_json:
         return JSONResponse(
             status_code=status.HTTP_201_CREATED,
-            content={"id": plan.id, "name": plan.name, "code": plan.code}
+            content={
+                "id": plan.id,
+                "name": plan.name,
+                "code": plan.code,
+                "price_dollars": plan.price_kobo // 100,
+                "currency": plan.currency,
+            }
         )
 
     return RedirectResponse(
         url=f"/platform/plans?success=Plan+{plan.name}+created+successfully.",
         status_code=303
     )
+
+
+@router.get("/plans/{plan_id}")
+async def get_subscription_plan(
+    plan_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Retrieve details for a single subscription plan."""
+    details = PlatformService.get_plan_details(db, plan_id)
+    if not details:
+        raise HTTPException(status_code=404, detail="Subscription plan not found.")
+
+    p = details["plan"]
+    return {
+        "id": p.id,
+        "name": p.name,
+        "code": p.code,
+        "max_students": p.max_students,
+        "max_staff": p.max_staff,
+        "price_dollars": details["price_dollars"],
+        "currency": p.currency,
+        "is_active": p.is_active,
+        "enrolled_count": details["enrolled_count"],
+    }
+
+
+@router.post("/plans/{plan_id}/edit")
+async def update_subscription_plan(
+    plan_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    name: Optional[str] = Form(None),
+    code: Optional[str] = Form(None),
+    max_students: Optional[int] = Form(None),
+    max_staff: Optional[int] = Form(None),
+    price_dollars: Optional[int] = Form(None),
+    price_naira: Optional[int] = Form(None),
+    is_active: Optional[bool] = Form(True),
+    currency: Optional[str] = Form("USD"),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Update an existing subscription plan tier's parameters."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and not name:
+        try:
+            body = await request.json()
+            name = body.get("name")
+            code = body.get("code")
+            max_students = body.get("max_students")
+            max_staff = body.get("max_staff")
+            price_dollars = body.get("price_dollars", body.get("price_naira"))
+            is_active = body.get("is_active", True)
+            currency = body.get("currency", "USD")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    final_price = price_dollars if price_dollars is not None else price_naira
+
+    if not name or not code or max_students is None or max_staff is None or final_price is None:
+        err = "All plan fields are required."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/platform/plans?error={err}", status_code=303)
+
+    plan, err = PlatformService.update_plan(
+        db=db,
+        super_admin=current_user,
+        plan_id=plan_id,
+        name=name,
+        code=code,
+        max_students=int(max_students),
+        max_staff=int(max_staff),
+        price_dollars=int(final_price),
+        is_active=bool(is_active),
+        currency=currency or "USD",
+        ip_address=client_ip,
+    )
+
+    if err:
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/platform/plans?error={err}", status_code=303)
+
+    if is_json:
+        return JSONResponse(
+            status_code=status.HTTP_200_OK,
+            content={
+                "id": plan.id,
+                "name": plan.name,
+                "code": plan.code,
+                "price_dollars": plan.price_kobo // 100,
+                "currency": plan.currency,
+                "is_active": plan.is_active,
+                "message": f"Plan '{plan.name}' updated successfully."
+            }
+        )
+
+    return RedirectResponse(
+        url=f"/platform/plans?success=Plan+{plan.name}+updated+successfully.",
+        status_code=303
+    )
+
+
+@router.post("/plans/{plan_id}/delete")
+async def delete_subscription_plan(
+    plan_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """
+    Permanently delete a subscription plan tier.
+    Enforces foreign key safeguard: Cannot delete if schools are enrolled.
+    """
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+
+    ok, msg = PlatformService.delete_plan(
+        db=db,
+        super_admin=current_user,
+        plan_id=plan_id,
+        ip_address=client_ip,
+    )
+
+    if not ok:
+        if is_json:
+            raise HTTPException(status_code=400, detail=msg)
+        return RedirectResponse(url=f"/platform/plans?error={msg}", status_code=303)
+
+    if is_json:
+        return JSONResponse({"status": "success", "message": msg})
+
+    return RedirectResponse(url=f"/platform/plans?success={msg}", status_code=303)
 
 
 # =========================================================================

@@ -92,7 +92,7 @@
                             <input class="form-check-input ms-0 me-2" type="radio" name="plan_id" id="plan_{{ p.id }}" value="{{ p.id }}" {% if loop.first %}checked{% endif %}>
                             <label class="form-check-label w-100 ps-4" for="plan_{{ p.id }}">
                                 <div class="fw-bold text-dark">{{ p.name }}</div>
-                                <div class="text-primary fw-semibold small">₦{{ "{:,}".format(p.price_naira) }} / month</div>
+                                <div class="text-primary fw-semibold small">${{ "{:,}".format(p.price_dollars) }} / month</div>
                                 <div class="small text-muted mt-1">
                                     Limit: <strong>{{ p.max_students }}</strong> students &bull; <strong>{{ p.max_staff }}</strong> staff
                                 </div>

@@ -73,8 +73,8 @@ def seed_database():
             code="STARTER",
             max_students=150,
             max_staff=10,
-            price_kobo=5000000,  # 50,000 NGN
-            currency="NGN",
+            price_kobo=4900,  # $49 USD (stored in cents)
+            currency="USD",
             features_json='{"qr_generation": true, "sms_alerts": false, "reports": true}',
             is_active=True
         )
@@ -83,8 +83,8 @@ def seed_database():
             code="PRO",
             max_students=600,
             max_staff=40,
-            price_kobo=15000000,  # 150,000 NGN
-            currency="NGN",
+            price_kobo=14900,  # $149 USD (stored in cents)
+            currency="USD",
             features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true}',
             is_active=True
         )

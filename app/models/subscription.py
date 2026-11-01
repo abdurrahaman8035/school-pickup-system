@@ -31,10 +31,20 @@ class SubscriptionPlan(Base, TimestampMixin):
     code: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
     max_students: Mapped[int] = mapped_column(Integer, default=200, nullable=False)
     max_staff: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
-    price_kobo: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # in Naira kobo
-    currency: Mapped[str] = mapped_column(String(10), default="NGN", nullable=False)
+    price_kobo: Mapped[int] = mapped_column(Integer, default=0, nullable=False)  # stored in minor units (cents)
+    currency: Mapped[str] = mapped_column(String(10), default="USD", nullable=False)
     features_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    @property
+    def price_dollars(self) -> int:
+        """Subscription price in whole dollars."""
+        return self.price_kobo // 100
+
+    @property
+    def price_cents(self) -> int:
+        """Subscription price in cents (minor currency unit)."""
+        return self.price_kobo
 
     def __repr__(self) -> str:
         return f"<SubscriptionPlan code='{self.code}' max_students={self.max_students}>"
