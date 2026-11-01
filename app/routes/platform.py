@@ -1,48 +1,633 @@
-"""Platform Super Administrator route controllers."""
+"""Platform Super Administrator route controllers for multi-tenant governance, SaaS plans, and global analytics."""
 
-from fastapi import APIRouter, Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+import json
+from typing import Optional
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import require_role
-from app.models.user import User, UserRole
 from app.models.school import School
+from app.models.subscription import SubscriptionPlan
+from app.models.user import User, UserRole
+from app.models.audit import AuditLog
+from app.services.platform_service import PlatformService
 
 router = APIRouter(prefix="/platform", tags=["Platform Super Administrator"])
+templates = Jinja2Templates(directory="app/templates")
 
+# In-memory store for global platform runtime settings (support email, broadcast announcements)
+_PLATFORM_SETTINGS = {
+    "support_email": "support@schoolpass.ng",
+    "trial_days": 30,
+    "currency": "NGN",
+    "qr_expiry_minutes": 10,
+    "system_announcement": "",
+}
+
+
+def _is_json_request(request: Request) -> bool:
+    """Determine whether request explicitly requests JSON or is a machine client."""
+    accept = request.headers.get("accept", "")
+    if request.query_params.get("format") == "json":
+        return True
+    if accept.startswith("application/json"):
+        return True
+    # If explicitly requesting HTML via browser document navigation
+    if "text/html" in accept:
+        return False
+    # If accept is */* without text/html preference, default to False if user agent is standard browser
+    return False
+
+
+# =========================================================================
+# 1. PLATFORM DASHBOARD
+# =========================================================================
 
 @router.get("/dashboard")
 async def platform_dashboard(
     request: Request,
+    db: Session = Depends(get_db),
+    success: Optional[str] = None,
+    error: Optional[str] = None,
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
-    """Platform Super Administrator dashboard."""
-    is_json = request.headers.get("accept", "").startswith("application/json")
-    if is_json:
+    """Platform Super Administrator global executive dashboard."""
+    metrics = PlatformService.get_platform_metrics(db)
+
+    accept = request.headers.get("accept", "")
+    if accept.startswith("application/json") or request.query_params.get("format") == "json":
         return JSONResponse({
             "message": f"Welcome {current_user.full_name} to Platform Control",
-            "role": current_user.role
+            "role": current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role),
+            "metrics": {
+                "total_schools": metrics["total_schools"],
+                "active_schools": metrics["active_schools"],
+                "suspended_schools": metrics["suspended_schools"],
+                "total_students": metrics["total_students"],
+                "total_staff": metrics["total_staff"],
+                "total_arrivals_today": metrics["total_arrivals_today"],
+                "total_pickups_today": metrics["total_pickups_today"],
+                "total_mrr_naira": metrics["total_mrr_naira"],
+            }
         })
-    return HTMLResponse(
-        f"<html><body><h1>Platform SuperAdmin Dashboard</h1><p>Welcome, {current_user.full_name}!</p></body></html>"
+
+    return templates.TemplateResponse(
+        request=request,
+        name="platform/dashboard.html",
+        context={
+            "request": request,
+            "current_user": current_user,
+            "metrics": metrics,
+            "success": success,
+            "error": error,
+        }
     )
 
 
+# =========================================================================
+# 2. SCHOOL TENANT MANAGEMENT
+# =========================================================================
+
 @router.get("/schools")
 async def list_all_schools(
+    request: Request,
     db: Session = Depends(get_db),
+    status: Optional[str] = None,
+    q: Optional[str] = None,
+    success: Optional[str] = None,
+    error: Optional[str] = None,
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
-    """List all schools across the platform (Super Admin only)."""
-    schools = db.query(School).all()
+    """
+    List all schools across the platform.
+    Supports both JSON API (default for TestClient) and HTML table views.
+    """
+    schools_data = PlatformService.list_schools(db, status_filter=status, search_query=q)
+
+    # Content negotiation: if browser explicitly asks for text/html, render template; otherwise JSON.
+    accept = request.headers.get("accept", "")
+    wants_html = "text/html" in accept and not accept.startswith("application/json") and request.query_params.get("format") != "json"
+
+    if wants_html:
+        return templates.TemplateResponse(
+            request=request,
+            name="platform/schools_list.html",
+            context={
+                "request": request,
+                "current_user": current_user,
+                "schools": schools_data,
+                "status_filter": status,
+                "search_query": q,
+                "success": success,
+                "error": error,
+            }
+        )
+
+    # Machine/JSON response (compatible with automated tests)
     return [
         {
+            "id": s["id"],
+            "name": s["name"],
+            "code": s["code"],
+            "is_active": s["is_active"],
+            "timezone": s["timezone"],
+            "contact_email": s["contact_email"],
+            "contact_phone": s["contact_phone"],
+            "student_count": s["student_count"],
+            "staff_count": s["staff_count"],
+            "plan_name": s["plan_name"],
+            "subscription_status": s["subscription_status"],
+        }
+        for s in schools_data
+    ]
+
+
+@router.get("/schools/create")
+async def render_create_school_form(
+    request: Request,
+    db: Session = Depends(get_db),
+    error: Optional[str] = None,
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Render institution onboarding form."""
+    plans = PlatformService.list_plans(db)
+    return templates.TemplateResponse(
+        request=request,
+        name="platform/school_create.html",
+        context={
+            "request": request,
+            "current_user": current_user,
+            "plans": plans,
+            "error": error,
+            "form": None,
+        }
+    )
+
+
+@router.post("/schools/create")
+async def create_school(
+    request: Request,
+    db: Session = Depends(get_db),
+    name: Optional[str] = Form(None),
+    code: Optional[str] = Form(None),
+    contact_email: Optional[str] = Form(None),
+    contact_phone: Optional[str] = Form(None),
+    address: Optional[str] = Form(None),
+    timezone: Optional[str] = Form("Africa/Lagos"),
+    plan_id: Optional[int] = Form(None),
+    admin_first_name: Optional[str] = Form(None),
+    admin_last_name: Optional[str] = Form(None),
+    admin_email: Optional[str] = Form(None),
+    admin_password: Optional[str] = Form(None),
+    admin_phone: Optional[str] = Form(None),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Provision a new institution, its subscription, and primary admin account."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    # Support JSON payload
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and not name:
+        try:
+            body = await request.json()
+            name = body.get("name")
+            code = body.get("code")
+            contact_email = body.get("contact_email")
+            contact_phone = body.get("contact_phone")
+            address = body.get("address")
+            timezone = body.get("timezone", "Africa/Lagos")
+            plan_id = body.get("plan_id")
+            admin_first_name = body.get("admin_first_name")
+            admin_last_name = body.get("admin_last_name")
+            admin_email = body.get("admin_email")
+            admin_password = body.get("admin_password")
+            admin_phone = body.get("admin_phone")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if not name or not code or not contact_email or not plan_id or not admin_email or not admin_password:
+        err = "All required fields must be provided."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        plans = PlatformService.list_plans(db)
+        return templates.TemplateResponse(
+            request=request,
+            name="platform/school_create.html",
+            context={"request": request, "current_user": current_user, "plans": plans, "error": err, "form": None},
+            status_code=400
+        )
+
+    school, err = PlatformService.create_school(
+        db=db,
+        super_admin=current_user,
+        name=name,
+        code=code,
+        contact_email=contact_email,
+        contact_phone=contact_phone,
+        address=address,
+        timezone_str=timezone,
+        plan_id=int(plan_id),
+        admin_first_name=admin_first_name or "Admin",
+        admin_last_name=admin_last_name or "User",
+        admin_email=admin_email,
+        admin_password=admin_password,
+        admin_phone=admin_phone,
+        ip_address=client_ip,
+    )
+
+    if err:
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        plans = PlatformService.list_plans(db)
+        return templates.TemplateResponse(
+            request=request,
+            name="platform/school_create.html",
+            context={"request": request, "current_user": current_user, "plans": plans, "error": err, "form": None},
+            status_code=400
+        )
+
+    if is_json:
+        return JSONResponse(
+            status_code=status.HTTP_201_CREATED,
+            content={
+                "id": school.id,
+                "name": school.name,
+                "code": school.code,
+                "message": f"School '{school.name}' provisioned successfully."
+            }
+        )
+
+    return RedirectResponse(
+        url=f"/platform/schools/{school.id}?success=School+{school.name}+provisioned+successfully.",
+        status_code=303
+    )
+
+
+@router.get("/schools/{school_id}")
+async def get_school_details(
+    school_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    success: Optional[str] = None,
+    error: Optional[str] = None,
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Detailed profile, resource quotas, and administrators of an institution."""
+    details = PlatformService.get_school_details(db, school_id)
+    if not details:
+        raise HTTPException(status_code=404, detail="Institution not found.")
+
+    accept = request.headers.get("accept", "")
+    if accept.startswith("application/json") or request.query_params.get("format") == "json":
+        s = details["school"]
+        return JSONResponse({
             "id": s.id,
             "name": s.name,
             "code": s.code,
+            "contact_email": s.contact_email,
             "is_active": s.is_active,
-            "timezone": s.timezone
+            "student_count": details["student_count"],
+            "staff_count": details["staff_count"],
+            "plan": details["plan"].name if details["plan"] else None,
+            "subscription_status": str(details["subscription"].status) if details["subscription"] else None,
+        })
+
+    return templates.TemplateResponse(
+        request=request,
+        name="platform/school_detail.html",
+        context={
+            "request": request,
+            "current_user": current_user,
+            "school": details["school"],
+            "admins": details["admins"],
+            "student_count": details["student_count"],
+            "staff_count": details["staff_count"],
+            "parent_count": details["parent_count"],
+            "subscription": details["subscription"],
+            "plan": details["plan"],
+            "student_usage_pct": details["student_usage_pct"],
+            "staff_usage_pct": details["staff_usage_pct"],
+            "audits": details["audits"],
+            "available_plans": details["available_plans"],
+            "success": success,
+            "error": error,
         }
-        for s in schools
-    ]
+    )
+
+
+@router.post("/schools/{school_id}/status")
+async def update_school_status(
+    school_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    action: Optional[str] = Form(None),
+    reason: Optional[str] = Form(None),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Toggle school status between ACTIVE, SUSPENDED, and DEACTIVATED."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and not action:
+        try:
+            body = await request.json()
+            action = body.get("action")
+            reason = body.get("reason")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if not action:
+        raise HTTPException(status_code=400, detail="Action required (activate, suspend, or deactivate).")
+
+    ok, msg = PlatformService.update_school_status(
+        db=db,
+        school_id=school_id,
+        super_admin=current_user,
+        action=action,
+        reason=reason,
+        ip_address=client_ip,
+    )
+
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+
+    if is_json:
+        return JSONResponse({"status": "success", "message": msg})
+
+    return RedirectResponse(
+        url=f"/platform/schools/{school_id}?success={msg}",
+        status_code=303
+    )
+
+
+@router.post("/schools/{school_id}/subscription")
+async def update_school_subscription(
+    school_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    plan_id: Optional[int] = Form(None),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Change an institution's subscription plan tier."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and not plan_id:
+        try:
+            body = await request.json()
+            plan_id = body.get("plan_id")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if not plan_id:
+        raise HTTPException(status_code=400, detail="Plan ID is required.")
+
+    ok, msg = PlatformService.update_school_plan(
+        db=db,
+        school_id=school_id,
+        super_admin=current_user,
+        new_plan_id=int(plan_id),
+        ip_address=client_ip,
+    )
+
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+
+    if is_json:
+        return JSONResponse({"status": "success", "message": msg})
+
+    return RedirectResponse(
+        url=f"/platform/schools/{school_id}?success={msg}",
+        status_code=303
+    )
+
+
+# =========================================================================
+# 3. SUBSCRIPTION PLAN TIERS
+# =========================================================================
+
+@router.get("/plans")
+async def list_subscription_plans(
+    request: Request,
+    db: Session = Depends(get_db),
+    success: Optional[str] = None,
+    error: Optional[str] = None,
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """List all available platform subscription tiers."""
+    plans = PlatformService.list_plans(db)
+
+    accept = request.headers.get("accept", "")
+    if accept.startswith("application/json") or request.query_params.get("format") == "json":
+        return plans
+
+    return templates.TemplateResponse(
+        request=request,
+        name="platform/plans_list.html",
+        context={
+            "request": request,
+            "current_user": current_user,
+            "plans": plans,
+            "success": success,
+            "error": error,
+        }
+    )
+
+
+@router.post("/plans/create")
+async def create_subscription_plan(
+    request: Request,
+    db: Session = Depends(get_db),
+    name: Optional[str] = Form(None),
+    code: Optional[str] = Form(None),
+    max_students: Optional[int] = Form(None),
+    max_staff: Optional[int] = Form(None),
+    price_naira: Optional[int] = Form(None),
+    currency: Optional[str] = Form("NGN"),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Create a new platform subscription plan."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and not name:
+        try:
+            body = await request.json()
+            name = body.get("name")
+            code = body.get("code")
+            max_students = body.get("max_students")
+            max_staff = body.get("max_staff")
+            price_naira = body.get("price_naira")
+            currency = body.get("currency", "NGN")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if not name or not code or max_students is None or max_staff is None or price_naira is None:
+        err = "All plan fields are required."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/platform/plans?error={err}", status_code=303)
+
+    plan, err = PlatformService.create_plan(
+        db=db,
+        super_admin=current_user,
+        name=name,
+        code=code,
+        max_students=int(max_students),
+        max_staff=int(max_staff),
+        price_naira=int(price_naira),
+        currency=currency or "NGN",
+        ip_address=client_ip,
+    )
+
+    if err:
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/platform/plans?error={err}", status_code=303)
+
+    if is_json:
+        return JSONResponse(
+            status_code=status.HTTP_201_CREATED,
+            content={"id": plan.id, "name": plan.name, "code": plan.code}
+        )
+
+    return RedirectResponse(
+        url=f"/platform/plans?success=Plan+{plan.name}+created+successfully.",
+        status_code=303
+    )
+
+
+# =========================================================================
+# 4. PLATFORM AUDIT LOG EXPLORER & CSV EXPORT
+# =========================================================================
+
+@router.get("/audit-logs")
+async def platform_audit_logs(
+    request: Request,
+    db: Session = Depends(get_db),
+    event: Optional[str] = None,
+    school_id: Optional[int] = None,
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Platform-wide security audit trail."""
+    logs = PlatformService.get_platform_audit_logs(
+        db, event_filter=event, school_id_filter=school_id, limit=150
+    )
+    schools = db.query(School).order_by(School.name.asc()).all()
+
+    accept = request.headers.get("accept", "")
+    if accept.startswith("application/json") or request.query_params.get("format") == "json":
+        return [
+            {
+                "id": l.id,
+                "created_at": l.created_at.isoformat() if l.created_at else None,
+                "school_id": l.school_id,
+                "school_name": l.school.name if l.school else None,
+                "event_type": l.event_type,
+                "actor": l.actor.email if l.actor else None,
+                "target_type": l.target_type,
+                "target_id": l.target_id,
+                "ip_address": l.ip_address,
+                "details_json": l.details_json,
+            }
+            for l in logs
+        ]
+
+    return templates.TemplateResponse(
+        request=request,
+        name="platform/audit_logs.html",
+        context={
+            "request": request,
+            "current_user": current_user,
+            "logs": logs,
+            "schools": schools,
+            "event_filter": event,
+            "school_id_filter": school_id,
+        }
+    )
+
+
+@router.get("/audit-logs/export-csv")
+async def export_platform_audit_csv(
+    db: Session = Depends(get_db),
+    event: Optional[str] = None,
+    school_id: Optional[int] = None,
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Export platform audit records to CSV with formula injection sanitization."""
+    csv_content = PlatformService.export_audit_logs_csv(
+        db, event_filter=event, school_id_filter=school_id
+    )
+    filename = "platform_security_audit_logs.csv"
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+# =========================================================================
+# 5. PLATFORM GLOBAL SETTINGS
+# =========================================================================
+
+@router.get("/settings")
+async def get_platform_settings(
+    request: Request,
+    success: Optional[str] = None,
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """View global platform configurations."""
+    accept = request.headers.get("accept", "")
+    if accept.startswith("application/json"):
+        return _PLATFORM_SETTINGS
+
+    return templates.TemplateResponse(
+        request=request,
+        name="platform/settings.html",
+        context={
+            "request": request,
+            "current_user": current_user,
+            "settings": _PLATFORM_SETTINGS,
+            "success": success,
+        }
+    )
+
+
+@router.post("/settings")
+async def update_platform_settings(
+    request: Request,
+    db: Session = Depends(get_db),
+    support_email: Optional[str] = Form(None),
+    trial_days: Optional[int] = Form(None),
+    system_announcement: Optional[str] = Form(None),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Update global platform configuration parameters."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    if support_email:
+        _PLATFORM_SETTINGS["support_email"] = support_email.strip()
+    if trial_days is not None:
+        _PLATFORM_SETTINGS["trial_days"] = int(trial_days)
+    if system_announcement is not None:
+        _PLATFORM_SETTINGS["system_announcement"] = system_announcement.strip()
+
+    audit = AuditLog(
+        school_id=None,
+        actor_user_id=current_user.id,
+        event_type="PLATFORM_SETTINGS_UPDATED",
+        target_type="PlatformSettings",
+        target_id="global",
+        ip_address=client_ip,
+        details_json=json.dumps(_PLATFORM_SETTINGS),
+    )
+    db.add(audit)
+    db.commit()
+
+    return RedirectResponse(
+        url="/platform/settings?success=Platform+settings+saved+successfully.",
+        status_code=303
+    )

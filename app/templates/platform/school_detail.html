@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+
+{% block title %}{{ school.name }} | Platform Institution Details{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <!-- Breadcrumb -->
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb small mb-2">
+            <li class="breadcrumb-item"><a href="/platform/dashboard">Platform</a></li>
+            <li class="breadcrumb-item"><a href="/platform/schools">Schools</a></li>
+            <li class="breadcrumb-item active" aria-current="page">{{ school.name }}</li>
+        </ol>
+    </nav>
+
+    <!-- Header & Status -->
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-2 border-bottom">
+        <div>
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="badge bg-light text-dark border"><code>{{ school.code }}</code></span>
+                {% if school.is_active %}
+                <span class="badge bg-success-subtle text-success border border-success-subtle">
+                    <i class="bi bi-check-circle me-1"></i>Active Tenant
+                </span>
+                {% else %}
+                <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                    <i class="bi bi-x-circle me-1"></i>Suspended / Inactive
+                </span>
+                {% endif %}
+            </div>
+            <h2 class="h3 fw-bold text-dark mb-0">{{ school.name }}</h2>
+        </div>
+        <div class="mt-3 mt-md-0 d-flex gap-2">
+            <!-- Status Toggle Buttons -->
+            {% if school.is_active %}
+            <form method="post" action="/platform/schools/{{ school.id }}/status" onsubmit="return confirm('Are you sure you want to SUSPEND this school? All parent and staff logins will be immediately locked out.');">
+                <input type="hidden" name="action" value="suspend">
+                <button type="submit" class="btn btn-outline-danger btn-sm">
+                    <i class="bi bi-pause-circle me-1"></i>Suspend Institution
+                </button>
+            </form>
+            {% else %}
+            <form method="post" action="/platform/schools/{{ school.id }}/status">
+                <input type="hidden" name="action" value="activate">
+                <button type="submit" class="btn btn-success btn-sm">
+                    <i class="bi bi-play-circle me-1"></i>Activate Institution
+                </button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Flash Messages -->
+    {% if success %}
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        <i class="bi bi-check-circle-fill me-2"></i>{{ success }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ error }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+
+    <div class="row g-4">
+        <!-- Left Column: Profile & Subscription -->
+        <div class="col-lg-7">
+            <!-- Institution Profile -->
+            <div class="card card-custom mb-4">
+                <div class="card-header bg-white py-3">
+                    <h5 class="card-title mb-0 fw-bold"><i class="bi bi-info-circle me-2 text-primary"></i>Institution Information</h5>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="text-muted small text-uppercase">Official Contact Email</label>
+                            <div class="fw-semibold">{{ school.contact_email }}</div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="text-muted small text-uppercase">Official Phone</label>
+                            <div class="fw-semibold">{{ school.contact_phone or "Not provided" }}</div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="text-muted small text-uppercase">Timezone</label>
+                            <div class="fw-semibold">{{ school.timezone }}</div>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="text-muted small text-uppercase">Registered On</label>
+                            <div class="fw-semibold">{{ school.created_at.strftime('%B %d, %Y') if school.created_at else '' }}</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="text-muted small text-uppercase">Physical Address</label>
+                            <div>{{ school.address or "Not provided" }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Resource Quotas & Limits -->
+            <div class="card card-custom mb-4">
+                <div class="card-header bg-white py-3">
+                    <h5 class="card-title mb-0 fw-bold"><i class="bi bi-speedometer2 me-2 text-primary"></i>Plan Quota Usage</h5>
+                </div>
+                <div class="card-body">
+                    <!-- Student Quota -->
+                    <div class="mb-4">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-semibold">Enrolled Students</span>
+                            <span class="small text-muted"><strong>{{ student_count }}</strong> / {{ plan.max_students if plan else 'Unlimited' }} allowed ({{ student_usage_pct }}%)</span>
+                        </div>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar {% if student_usage_pct > 90 %}bg-danger{% elif student_usage_pct > 75 %}bg-warning{% else %}bg-primary{% endif %}" 
+                                 role="progressbar" style="width: {{ student_usage_pct }}%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Staff Quota -->
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="fw-semibold">Staff & Operators</span>
+                            <span class="small text-muted"><strong>{{ staff_count }}</strong> / {{ plan.max_staff if plan else 'Unlimited' }} allowed ({{ staff_usage_pct }}%)</span>
+                        </div>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar {% if staff_usage_pct > 90 %}bg-danger{% elif staff_usage_pct > 75 %}bg-warning{% else %}bg-info{% endif %}" 
+                                 role="progressbar" style="width: {{ staff_usage_pct }}%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- School Administrators -->
+            <div class="card card-custom">
+                <div class="card-header bg-white py-3">
+                    <h5 class="card-title mb-0 fw-bold"><i class="bi bi-people me-2 text-primary"></i>School Administrators</h5>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small text-uppercase">
+                            <tr>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Phone</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for adm in admins %}
+                            <tr>
+                                <td class="fw-semibold">{{ adm.full_name }}</td>
+                                <td>{{ adm.email }}</td>
+                                <td class="small text-muted">{{ adm.phone_number or "—" }}</td>
+                                <td>
+                                    {% if adm.is_active %}
+                                    <span class="badge bg-success-subtle text-success">Active</span>
+                                    {% else %}
+                                    <span class="badge bg-danger-subtle text-danger">Inactive</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="4" class="text-center py-3 text-muted">No school administrators found.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Subscription & Upgrade -->
+        <div class="col-lg-5">
+            <!-- Current Subscription -->
+            <div class="card card-custom mb-4 border-top border-primary border-4">
+                <div class="card-header bg-white py-3">
+                    <h5 class="card-title mb-0 fw-bold"><i class="bi bi-credit-card me-2 text-primary"></i>Subscription Tier</h5>
+                </div>
+                <div class="card-body">
+                    {% if plan %}
+                    <div class="d-flex justify-content-between align-items-start mb-3">
+                        <div>
+                            <h4 class="fw-bold mb-0">{{ plan.name }}</h4>
+                            <span class="badge bg-light text-dark border"><code>{{ plan.code }}</code></span>
+                        </div>
+                        <div class="text-end">
+                            <div class="h5 fw-bold text-primary mb-0">₦{{ "{:,}".format(plan.price_kobo // 100) }}</div>
+                            <small class="text-muted">per month</small>
+                        </div>
+                    </div>
+
+                    <ul class="list-group list-group-flush small mb-3">
+                        <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">Subscription Status:</span>
+                            <span class="badge {% if subscription.status.value == 'ACTIVE' or subscription.status == 'ACTIVE' %}bg-success{% else %}bg-warning text-dark{% endif %}">
+                                {{ subscription.status }}
+                            </span>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">Renewal Date:</span>
+                            <span>{{ subscription.expires_at.strftime('%B %d, %Y') if subscription and subscription.expires_at else 'N/A' }}</span>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">Auto-Renew:</span>
+                            <span>{{ 'Enabled' if subscription and subscription.auto_renew else 'Disabled' }}</span>
+                        </li>
+                    </ul>
+
+                    <!-- Change Plan Form -->
+                    <hr>
+                    <h6 class="fw-bold small text-uppercase text-muted mb-2">Upgrade or Downgrade Plan</h6>
+                    <form method="post" action="/platform/schools/{{ school.id }}/subscription">
+                        <div class="mb-3">
+                            <select name="plan_id" class="form-select">
+                                {% for p in available_plans %}
+                                <option value="{{ p.id }}" {% if p.id == plan.id %}selected{% endif %}>
+                                    {{ p.name }} (₦{{ "{:,}".format(p.price_kobo // 100) }}/mo &bull; max {{ p.max_students }} students)
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-outline-primary btn-sm w-100">
+                            <i class="bi bi-arrow-up-circle me-1"></i>Update Subscription Tier
+                        </button>
+                    </form>
+                    {% else %}
+                    <p class="text-muted">No active subscription assigned.</p>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- Recent School Audits -->
+            <div class="card card-custom">
+                <div class="card-header bg-white py-3">
+                    <h5 class="card-title mb-0 fw-bold"><i class="bi bi-clock-history me-2 text-primary"></i>Institution Audit Trail</h5>
+                </div>
+                <div class="card-body p-0">
+                    <ul class="list-group list-group-flush small">
+                        {% for a in audits %}
+                        <li class="list-group-item">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <code class="fw-bold">{{ a.event_type }}</code>
+                                <span class="text-muted">{{ a.created_at.strftime('%b %d, %H:%M') if a.created_at else '' }}</span>
+                            </div>
+                            <div class="text-muted text-truncate" style="max-width: 320px;">{{ a.details_json }}</div>
+                        </li>
+                        {% else %}
+                        <li class="list-group-item text-center text-muted py-3">No audit records for this school.</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

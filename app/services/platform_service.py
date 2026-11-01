@@ -1,0 +1,554 @@
+"""Platform Super Administrator service for SaaS management, school lifecycle, and global analytics."""
+
+import csv
+from datetime import date, datetime, timedelta, timezone
+import io
+import json
+from typing import Any, Dict, List, Optional, Tuple
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.models.school import School, SchoolSetting
+from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus
+from app.models.user import User, UserRole
+from app.models.student import Student
+from app.models.attendance import ArrivalRecord, PickupRecord
+from app.models.audit import AuditLog
+from app.security.hashing import hash_password
+from app.services.student_service import sanitize_csv_field
+
+
+class PlatformService:
+    """Business logic for platform super administrators."""
+
+    @staticmethod
+    def get_platform_metrics(db: Session) -> Dict[str, Any]:
+        """Aggregate global SaaS KPIs across all school tenants."""
+        today = date.today()
+
+        total_schools = db.query(func.count(School.id)).scalar() or 0
+        active_schools = db.query(func.count(School.id)).filter(School.is_active == True).scalar() or 0
+        suspended_schools = total_schools - active_schools
+
+        total_students = db.query(func.count(Student.id)).scalar() or 0
+        total_staff = db.query(func.count(User.id)).filter(User.role == UserRole.STAFF.value).scalar() or 0
+        total_parents = db.query(func.count(User.id)).filter(User.role == UserRole.PARENT.value).scalar() or 0
+
+        total_arrivals_today = db.query(func.count(ArrivalRecord.id)).filter(
+            ArrivalRecord.arrival_date == today
+        ).scalar() or 0
+
+        start_of_today = datetime.combine(today, datetime.min.time(), tzinfo=timezone.utc)
+        total_pickups_today = db.query(func.count(PickupRecord.id)).filter(
+            PickupRecord.pickup_time >= start_of_today
+        ).scalar() or 0
+
+        # Subscriptions breakdown & MRR
+        active_subs = (
+            db.query(SchoolSubscription)
+            .join(SubscriptionPlan)
+            .filter(SchoolSubscription.status == SubscriptionStatus.ACTIVE)
+            .all()
+        )
+        total_mrr_kobo = sum(sub.plan.price_kobo for sub in active_subs if sub.plan)
+
+        plans = db.query(SubscriptionPlan).all()
+        plan_breakdown = {}
+        for p in plans:
+            count = db.query(func.count(SchoolSubscription.id)).filter(
+                SchoolSubscription.plan_id == p.id
+            ).scalar() or 0
+            plan_breakdown[p.name] = {
+                "code": p.code,
+                "count": count,
+                "price_naira": p.price_kobo // 100,
+            }
+
+        # Recent 5 schools
+        recent_schools = db.query(School).order_by(School.created_at.desc()).limit(5).all()
+
+        # Recent platform audit logs
+        recent_audits = (
+            db.query(AuditLog)
+            .order_by(AuditLog.created_at.desc())
+            .limit(10)
+            .all()
+        )
+
+        return {
+            "total_schools": total_schools,
+            "active_schools": active_schools,
+            "suspended_schools": suspended_schools,
+            "total_students": total_students,
+            "total_staff": total_staff,
+            "total_parents": total_parents,
+            "total_arrivals_today": total_arrivals_today,
+            "total_pickups_today": total_pickups_today,
+            "total_mrr_kobo": total_mrr_kobo,
+            "total_mrr_naira": total_mrr_kobo // 100,
+            "plan_breakdown": plan_breakdown,
+            "recent_schools": recent_schools,
+            "recent_audits": recent_audits,
+        }
+
+    @staticmethod
+    def list_schools(
+        db: Session,
+        status_filter: Optional[str] = None,
+        search_query: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """List all schools with student and staff counts and subscription status."""
+        query = db.query(School)
+
+        if status_filter == "active":
+            query = query.filter(School.is_active == True)
+        elif status_filter == "suspended" or status_filter == "inactive":
+            query = query.filter(School.is_active == False)
+
+        if search_query:
+            term = f"%{search_query.strip().lower()}%"
+            query = query.filter(
+                (func.lower(School.name).like(term)) | (func.lower(School.code).like(term))
+            )
+
+        schools = query.order_by(School.name.asc()).all()
+        results = []
+
+        for s in schools:
+            student_count = db.query(func.count(Student.id)).filter(Student.school_id == s.id).scalar() or 0
+            staff_count = db.query(func.count(User.id)).filter(
+                User.school_id == s.id, User.role == UserRole.STAFF.value
+            ).scalar() or 0
+
+            plan_name = "None"
+            plan_code = "NONE"
+            sub_status = "NONE"
+            if s.subscription:
+                sub_status = (
+                    s.subscription.status.value
+                    if hasattr(s.subscription.status, "value")
+                    else str(s.subscription.status)
+                )
+                if s.subscription.plan:
+                    plan_name = s.subscription.plan.name
+                    plan_code = s.subscription.plan.code
+
+            results.append({
+                "id": s.id,
+                "name": s.name,
+                "code": s.code,
+                "contact_email": s.contact_email,
+                "contact_phone": s.contact_phone,
+                "timezone": s.timezone,
+                "is_active": s.is_active,
+                "student_count": student_count,
+                "staff_count": staff_count,
+                "plan_name": plan_name,
+                "plan_code": plan_code,
+                "subscription_status": sub_status,
+                "created_at": s.created_at,
+            })
+
+        return results
+
+    @staticmethod
+    def get_school_details(db: Session, school_id: int) -> Optional[Dict[str, Any]]:
+        """Fetch comprehensive institution profile, administrators, subscription quotas, and metrics."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if not school:
+            return None
+
+        # Admins for this school
+        admins = db.query(User).filter(
+            User.school_id == school_id,
+            User.role == UserRole.SCHOOL_ADMIN.value
+        ).all()
+
+        student_count = db.query(func.count(Student.id)).filter(Student.school_id == school_id).scalar() or 0
+        staff_count = db.query(func.count(User.id)).filter(
+            User.school_id == school_id,
+            User.role == UserRole.STAFF.value
+        ).scalar() or 0
+        parent_count = db.query(func.count(User.id)).filter(
+            User.school_id == school_id,
+            User.role == UserRole.PARENT.value
+        ).scalar() or 0
+
+        # Subscription and limits
+        sub = school.subscription
+        plan = sub.plan if sub else None
+
+        max_students = plan.max_students if plan else 0
+        max_staff = plan.max_staff if plan else 0
+        student_usage_pct = int((student_count / max_students) * 100) if max_students > 0 else 0
+        staff_usage_pct = int((staff_count / max_staff) * 100) if max_staff > 0 else 0
+
+        # Recent 10 audit logs for this school
+        audits = (
+            db.query(AuditLog)
+            .filter(AuditLog.school_id == school_id)
+            .order_by(AuditLog.created_at.desc())
+            .limit(10)
+            .all()
+        )
+
+        # All available plans for upgrade/downgrade selector
+        all_plans = db.query(SubscriptionPlan).filter(SubscriptionPlan.is_active == True).all()
+
+        return {
+            "school": school,
+            "admins": admins,
+            "student_count": student_count,
+            "staff_count": staff_count,
+            "parent_count": parent_count,
+            "subscription": sub,
+            "plan": plan,
+            "student_usage_pct": min(student_usage_pct, 100),
+            "staff_usage_pct": min(staff_usage_pct, 100),
+            "audits": audits,
+            "available_plans": all_plans,
+        }
+
+    @staticmethod
+    def create_school(
+        db: Session,
+        super_admin: User,
+        name: str,
+        code: str,
+        contact_email: str,
+        contact_phone: Optional[str],
+        address: Optional[str],
+        timezone_str: str,
+        plan_id: int,
+        admin_first_name: str,
+        admin_last_name: str,
+        admin_email: str,
+        admin_password: str,
+        admin_phone: Optional[str] = None,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[Optional[School], Optional[str]]:
+        """
+        Atomically provision a new school institution, its subscription tier,
+        and its primary School Administrator account.
+        """
+        clean_code = code.strip().upper()
+        clean_school_email = contact_email.strip().lower()
+        clean_admin_email = admin_email.strip().lower()
+
+        # Validation: code uniqueness
+        existing_code = db.query(School).filter(School.code == clean_code).first()
+        if existing_code:
+            return None, f"School code '{clean_code}' is already registered."
+
+        # Validation: admin email uniqueness
+        existing_user = db.query(User).filter(User.email == clean_admin_email).first()
+        if existing_user:
+            return None, f"An account with email '{clean_admin_email}' already exists."
+
+        # Verify plan
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == plan_id).first()
+        if not plan:
+            return None, "Selected subscription plan does not exist."
+
+        # 1. Create School
+        new_school = School(
+            name=name.strip(),
+            code=clean_code,
+            contact_email=clean_school_email,
+            contact_phone=contact_phone.strip() if contact_phone else None,
+            address=address.strip() if address else None,
+            timezone=timezone_str or "Africa/Lagos",
+            is_active=True,
+        )
+        db.add(new_school)
+        db.flush()
+
+        # 2. Create School Subscription
+        now_utc = datetime.now(timezone.utc)
+        sub = SchoolSubscription(
+            school_id=new_school.id,
+            plan_id=plan.id,
+            status=SubscriptionStatus.ACTIVE,
+            starts_at=now_utc,
+            expires_at=now_utc + timedelta(days=365),
+            auto_renew=True,
+        )
+        db.add(sub)
+        db.flush()
+
+        # 3. Create Primary School Administrator User
+        admin_user = User(
+            school_id=new_school.id,
+            email=clean_admin_email,
+            hashed_password=hash_password(admin_password),
+            first_name=admin_first_name.strip(),
+            last_name=admin_last_name.strip(),
+            phone_number=admin_phone.strip() if admin_phone else contact_phone,
+            role=UserRole.SCHOOL_ADMIN,
+            is_active=True,
+            is_verified=True,
+        )
+        db.add(admin_user)
+        db.flush()
+
+        # 4. Audit Log
+        audit = AuditLog(
+            school_id=new_school.id,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_SCHOOL_CREATED",
+            target_type="School",
+            target_id=str(new_school.id),
+            ip_address=ip_address,
+            details_json=json.dumps({
+                "school_name": new_school.name,
+                "school_code": new_school.code,
+                "plan": plan.name,
+                "initial_admin": admin_user.email,
+            }),
+        )
+        db.add(audit)
+        db.commit()
+        db.refresh(new_school)
+
+        return new_school, None
+
+    @staticmethod
+    def update_school_status(
+        db: Session,
+        school_id: int,
+        super_admin: User,
+        action: str,
+        reason: Optional[str] = None,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[bool, str]:
+        """
+        Transition school state between ACTIVE, SUSPENDED, and DEACTIVATED.
+        When inactive/suspended, all tenant accounts are immediately locked out.
+        """
+        school = db.query(School).filter(School.id == school_id).first()
+        if not school:
+            return False, "School not found."
+
+        act = action.strip().lower()
+        prev_status = "ACTIVE" if school.is_active else "INACTIVE"
+
+        if act == "activate":
+            school.is_active = True
+            if school.subscription:
+                school.subscription.status = SubscriptionStatus.ACTIVE
+            new_status = "ACTIVE"
+            msg = f"School '{school.name}' has been successfully activated."
+        elif act == "suspend":
+            school.is_active = False
+            if school.subscription:
+                school.subscription.status = SubscriptionStatus.SUSPENDED
+            new_status = "SUSPENDED"
+            msg = f"School '{school.name}' has been SUSPENDED. All staff and parent logins are disabled."
+        elif act == "deactivate":
+            school.is_active = False
+            if school.subscription:
+                school.subscription.status = SubscriptionStatus.CANCELLED
+            new_status = "DEACTIVATED"
+            msg = f"School '{school.name}' has been deactivated."
+        else:
+            return False, f"Unknown status action: {action}"
+
+        audit = AuditLog(
+            school_id=school.id,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_SCHOOL_STATUS_CHANGED",
+            target_type="School",
+            target_id=str(school.id),
+            ip_address=ip_address,
+            details_json=json.dumps({
+                "action": act,
+                "previous_state": prev_status,
+                "new_state": new_status,
+                "reason": reason or "Super admin administrative action",
+            }),
+        )
+        db.add(audit)
+        db.commit()
+
+        return True, msg
+
+    @staticmethod
+    def update_school_plan(
+        db: Session,
+        school_id: int,
+        super_admin: User,
+        new_plan_id: int,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[bool, str]:
+        """Upgrade or downgrade a school's platform subscription tier."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if not school:
+            return False, "School not found."
+
+        new_plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.id == new_plan_id).first()
+        if not new_plan:
+            return False, "Selected plan not found."
+
+        if not school.subscription:
+            now_utc = datetime.now(timezone.utc)
+            sub = SchoolSubscription(
+                school_id=school.id,
+                plan_id=new_plan.id,
+                status=SubscriptionStatus.ACTIVE,
+                starts_at=now_utc,
+                expires_at=now_utc + timedelta(days=365),
+                auto_renew=True,
+            )
+            db.add(sub)
+        else:
+            old_plan_name = school.subscription.plan.name if school.subscription.plan else "None"
+            school.subscription.plan_id = new_plan.id
+
+        audit = AuditLog(
+            school_id=school.id,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_SCHOOL_PLAN_CHANGED",
+            target_type="SchoolSubscription",
+            target_id=str(school.id),
+            ip_address=ip_address,
+            details_json=json.dumps({
+                "new_plan": new_plan.name,
+                "new_plan_code": new_plan.code,
+                "max_students": new_plan.max_students,
+            }),
+        )
+        db.add(audit)
+        db.commit()
+
+        return True, f"Subscription for '{school.name}' updated to {new_plan.name}."
+
+    @staticmethod
+    def list_plans(db: Session) -> List[Dict[str, Any]]:
+        """List all subscription tiers with enrollment numbers."""
+        plans = db.query(SubscriptionPlan).order_by(SubscriptionPlan.price_kobo.asc()).all()
+        results = []
+        for p in plans:
+            enrolled = db.query(func.count(SchoolSubscription.id)).filter(
+                SchoolSubscription.plan_id == p.id
+            ).scalar() or 0
+            results.append({
+                "id": p.id,
+                "name": p.name,
+                "code": p.code,
+                "max_students": p.max_students,
+                "max_staff": p.max_staff,
+                "price_kobo": p.price_kobo,
+                "price_naira": p.price_kobo // 100,
+                "currency": p.currency,
+                "is_active": p.is_active,
+                "enrolled_count": enrolled,
+            })
+        return results
+
+    @staticmethod
+    def create_plan(
+        db: Session,
+        super_admin: User,
+        name: str,
+        code: str,
+        max_students: int,
+        max_staff: int,
+        price_naira: int,
+        currency: str = "NGN",
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[Optional[SubscriptionPlan], Optional[str]]:
+        """Define a new platform subscription tier."""
+        clean_code = code.strip().upper()
+        existing = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == clean_code).first()
+        if existing:
+            return None, f"Subscription plan code '{clean_code}' already exists."
+
+        plan = SubscriptionPlan(
+            name=name.strip(),
+            code=clean_code,
+            max_students=max_students,
+            max_staff=max_staff,
+            price_kobo=price_naira * 100,
+            currency=currency.strip().upper(),
+            is_active=True,
+        )
+        db.add(plan)
+        db.flush()
+
+        audit = AuditLog(
+            school_id=None,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_PLAN_CREATED",
+            target_type="SubscriptionPlan",
+            target_id=str(plan.id),
+            ip_address=ip_address,
+            details_json=json.dumps({"plan_name": plan.name, "code": plan.code}),
+        )
+        db.add(audit)
+        db.commit()
+        db.refresh(plan)
+
+        return plan, None
+
+    @staticmethod
+    def get_platform_audit_logs(
+        db: Session,
+        event_filter: Optional[str] = None,
+        school_id_filter: Optional[int] = None,
+        limit: int = 150,
+    ) -> List[AuditLog]:
+        """Query platform-wide audit events with optional event/school filtering."""
+        query = db.query(AuditLog)
+
+        if event_filter:
+            query = query.filter(AuditLog.event_type == event_filter.strip())
+
+        if school_id_filter:
+            query = query.filter(AuditLog.school_id == school_id_filter)
+
+        return query.order_by(AuditLog.created_at.desc()).limit(limit).all()
+
+    @staticmethod
+    def export_audit_logs_csv(
+        db: Session,
+        event_filter: Optional[str] = None,
+        school_id_filter: Optional[int] = None,
+    ) -> str:
+        """Export platform audit records to CSV with formula injection sanitization."""
+        logs = PlatformService.get_platform_audit_logs(
+            db, event_filter=event_filter, school_id_filter=school_id_filter, limit=1000
+        )
+
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow([
+            "Audit ID",
+            "Timestamp UTC",
+            "School ID",
+            "School Name",
+            "Actor Email",
+            "Event Type",
+            "Target Type",
+            "Target ID",
+            "IP Address",
+            "Details",
+        ])
+
+        for log in logs:
+            school_name = log.school.name if log.school else "Platform Global"
+            actor_email = log.actor.email if log.actor else "System"
+
+            writer.writerow([
+                log.id,
+                log.created_at.isoformat() if log.created_at else "",
+                log.school_id or "",
+                sanitize_csv_field(school_name),
+                sanitize_csv_field(actor_email),
+                sanitize_csv_field(log.event_type),
+                sanitize_csv_field(log.target_type),
+                sanitize_csv_field(log.target_id),
+                sanitize_csv_field(log.ip_address),
+                sanitize_csv_field(log.details_json or ""),
+            ])
+
+        return output.getvalue()
