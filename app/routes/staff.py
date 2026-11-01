@@ -129,10 +129,14 @@ async def confirm_arrival_endpoint(
     Consumes active QR pass if provided and prevents duplicate daily arrivals.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
+    target_student_id = req.student_id if req.student_id is not None else req.admission_number
+    if not target_student_id:
+        raise HTTPException(status_code=400, detail="Student identifier or admission number is required.")
+
     arrival = ArrivalService.record_arrival(
         db=db,
         school_id=current_user.school_id,
-        student_id=req.student_id,
+        student_id=target_student_id,
         staff_user_id=current_user.id,
         qr_pass_id=req.qr_pass_id,
         notes=req.notes,
@@ -205,10 +209,14 @@ async def confirm_pickup_endpoint(
     Validates physical guardian authorization, completes arrival session, and consumes pass.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
+    target_student_id = req.student_id if req.student_id is not None else req.admission_number
+    if not target_student_id:
+        raise HTTPException(status_code=400, detail="Student identifier or admission number is required.")
+
     pickup = PickupService.confirm_qr_pickup(
         db=db,
         school_id=current_user.school_id,
-        student_id=req.student_id,
+        student_id=target_student_id,
         parent_profile_id=req.parent_profile_id,
         staff_user_id=current_user.id,
         qr_pass_id=req.qr_pass_id,
@@ -243,10 +251,14 @@ async def emergency_override_pickup_endpoint(
     Execute emergency override pickup with mandatory school admin authorization.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
+    target_student_id = req.student_id if req.student_id is not None else req.admission_number
+    if not target_student_id:
+        raise HTTPException(status_code=400, detail="Student identifier or admission number is required.")
+
     pickup = PickupService.emergency_override_pickup(
         db=db,
         school_id=current_user.school_id,
-        student_id=req.student_id,
+        student_id=target_student_id,
         staff_user_id=current_user.id,
         approver_admin_user_id=req.approver_admin_user_id,
         collector_name=req.collector_name,

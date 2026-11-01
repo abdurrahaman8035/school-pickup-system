@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timezone
 import json
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Union
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -22,7 +22,7 @@ class ArrivalService:
     def record_arrival(
         db: Session,
         school_id: int,
-        student_id: int,
+        student_id: Union[int, str],
         staff_user_id: int,
         qr_pass_id: Optional[int] = None,
         notes: Optional[str] = None,
@@ -34,13 +34,26 @@ class ArrivalService:
         """
         today = date.today()
 
-        # 1. Verify student exists in this school
-        student = db.query(Student).filter(
-            Student.id == student_id,
-            Student.school_id == school_id
-        ).first()
+        # 1. Verify student exists in this school (supports lookup by integer ID or admission number)
+        student = None
+        sid_str = str(student_id).strip()
+        if isinstance(student_id, int) or sid_str.isdigit():
+            student = db.query(Student).filter(
+                Student.id == int(sid_str),
+                Student.school_id == school_id
+            ).first()
+
+        if not student:
+            student = db.query(Student).filter(
+                Student.admission_number.ilike(sid_str),
+                Student.school_id == school_id
+            ).first()
+
         if not student:
             raise HTTPException(status_code=404, detail="Student not found in your school.")
+
+        # Ensure canonical student_id
+        student_id = student.id
 
         # 2. Check for existing arrival today (Duplicate Prevention)
         existing = db.query(ArrivalRecord).filter(

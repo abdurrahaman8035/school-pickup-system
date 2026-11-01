@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timezone
 import json
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Union
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
@@ -58,7 +58,7 @@ class PickupService:
     def confirm_qr_pickup(
         db: Session,
         school_id: int,
-        student_id: int,
+        student_id: Union[int, str],
         parent_profile_id: int,
         staff_user_id: int,
         qr_pass_id: Optional[int] = None,
@@ -69,13 +69,26 @@ class PickupService:
         Execute the final release transaction following physical verification by gate staff.
         Enforces tenant isolation, active guardian pickup authorization, and atomic arrival session completion.
         """
-        # 1. Verify student and school
-        student = db.query(Student).filter(
-            Student.id == student_id,
-            Student.school_id == school_id
-        ).first()
+        # 1. Verify student and school (supports lookup by integer ID or admission number)
+        student = None
+        sid_str = str(student_id).strip()
+        if isinstance(student_id, int) or sid_str.isdigit():
+            student = db.query(Student).filter(
+                Student.id == int(sid_str),
+                Student.school_id == school_id
+            ).first()
+
+        if not student:
+            student = db.query(Student).filter(
+                Student.admission_number.ilike(sid_str),
+                Student.school_id == school_id
+            ).first()
+
         if not student:
             raise HTTPException(status_code=404, detail="Student not found.")
+
+        # Ensure canonical integer student_id
+        student_id = student.id
 
         # 2. Verify collector parent profile and school association
         collector_profile = db.query(ParentProfile).join(User).filter(
@@ -172,7 +185,7 @@ class PickupService:
     def confirm_manual_pickup(
         db: Session,
         school_id: int,
-        student_id: int,
+        student_id: Union[int, str],
         parent_profile_id: int,
         staff_user_id: int,
         notes: str,
@@ -197,7 +210,7 @@ class PickupService:
     def emergency_override_pickup(
         db: Session,
         school_id: int,
-        student_id: int,
+        student_id: Union[int, str],
         staff_user_id: int,
         approver_admin_user_id: int,
         collector_name: str,
@@ -216,12 +229,25 @@ class PickupService:
                 detail="A detailed justification (minimum 10 characters) is required for emergency override pickups."
             )
 
-        student = db.query(Student).filter(
-            Student.id == student_id,
-            Student.school_id == school_id
-        ).first()
+        student = None
+        sid_str = str(student_id).strip()
+        if isinstance(student_id, int) or sid_str.isdigit():
+            student = db.query(Student).filter(
+                Student.id == int(sid_str),
+                Student.school_id == school_id
+            ).first()
+
+        if not student:
+            student = db.query(Student).filter(
+                Student.admission_number.ilike(sid_str),
+                Student.school_id == school_id
+            ).first()
+
         if not student:
             raise HTTPException(status_code=404, detail="Student not found.")
+
+        # Ensure canonical integer student_id
+        student_id = student.id
 
         # Verify approver is a School Admin or Super Admin
         approver = db.query(User).filter(

@@ -197,3 +197,55 @@ def test_manual_arrival_and_pickup_endpoints(client: TestClient):
     assert pickup_resp.status_code == 200
     assert pickup_resp.json()["verification_outcome"] == "VERIFIED_GUARDIAN"
 
+
+def test_manual_checkin_and_release_with_admission_number(client: TestClient):
+    """Verify manual entry handles admission numbers (strings) as identifiers without 404."""
+    client.post(
+        "/auth/login",
+        json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    db: Session = SessionLocal()
+    from app.models.attendance import ArrivalRecord, PickupRecord
+    from datetime import date
+    student = db.query(Student).filter(Student.admission_number == "GWA/2026/001").first()
+    student_adm = student.admission_number
+    parent_profile_id = student.guardian_links[0].parent_id
+
+    # Reset any existing today records
+    existing_arr = db.query(ArrivalRecord).filter(
+        ArrivalRecord.student_id == student.id,
+        ArrivalRecord.arrival_date == date.today()
+    ).first()
+    if existing_arr:
+        db.query(PickupRecord).filter(PickupRecord.student_id == student.id).delete()
+        db.delete(existing_arr)
+        db.commit()
+    db.close()
+
+    # Check-in using admission_number in payload (no integer student_id)
+    arr_resp = client.post(
+        "/staff/arrivals/confirm",
+        json={
+            "admission_number": student_adm,
+            "notes": "Manual gate check-in via admission number identifier"
+        }
+    )
+    assert arr_resp.status_code == 200, arr_resp.text
+    assert arr_resp.json()["admission_number"] == student_adm
+    assert arr_resp.json()["status"] == "ON_CAMPUS"
+
+    # Release using admission_number in payload (no integer student_id)
+    pickup_resp = client.post(
+        "/staff/pickups/confirm",
+        json={
+            "admission_number": student_adm,
+            "parent_profile_id": parent_profile_id,
+            "notes": "Manual gate release via admission number identifier"
+        }
+    )
+    assert pickup_resp.status_code == 200, pickup_resp.text
+    assert pickup_resp.json()["admission_number"] == student_adm
+    assert pickup_resp.json()["verification_outcome"] == "VERIFIED_GUARDIAN"
+
+

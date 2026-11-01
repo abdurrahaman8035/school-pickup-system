@@ -182,6 +182,7 @@
                     <div class="small text-muted font-monospace mt-1" id="arrivalStudentAdm"></div>
                 </div>
                 <input type="hidden" id="arrivalStudentId">
+                <input type="hidden" id="arrivalStudentAdmVal">
                 <div class="mb-3">
                     <label for="arrivalNotes" class="form-label small fw-semibold text-muted text-uppercase">Reason / Staff Observation Note *</label>
                     <textarea id="arrivalNotes" class="form-control" rows="3" placeholder="e.g. Brought by mother; phone battery was flat / device unavailable."></textarea>
@@ -218,6 +219,7 @@
                     <div class="small text-muted font-monospace mt-1" id="releaseStudentAdm"></div>
                 </div>
                 <input type="hidden" id="releaseStudentId">
+                <input type="hidden" id="releaseStudentAdmVal">
 
                 <!-- Mode Selection: Authorized Guardian vs Emergency Override -->
                 <div class="mb-3">
@@ -319,6 +321,7 @@
         var arrivalStudentName = document.getElementById('arrivalStudentName');
         var arrivalStudentAdm = document.getElementById('arrivalStudentAdm');
         var arrivalStudentId = document.getElementById('arrivalStudentId');
+        var arrivalStudentAdmVal = document.getElementById('arrivalStudentAdmVal');
         var arrivalNotes = document.getElementById('arrivalNotes');
         var arrivalErrorAlert = document.getElementById('arrivalErrorAlert');
         var btnSubmitArrival = document.getElementById('btnSubmitArrivalModal');
@@ -327,6 +330,7 @@
         var releaseStudentName = document.getElementById('releaseStudentName');
         var releaseStudentAdm = document.getElementById('releaseStudentAdm');
         var releaseStudentId = document.getElementById('releaseStudentId');
+        var releaseStudentAdmVal = document.getElementById('releaseStudentAdmVal');
         var releaseNotes = document.getElementById('releaseNotes');
         var releaseErrorAlert = document.getElementById('releaseErrorAlert');
         var btnSubmitRelease = document.getElementById('btnSubmitReleaseModal');
@@ -412,10 +416,31 @@
             }
         }
 
-        // Search Input Listeners (input, keyup, search)
+        // Search Input Listeners (input, keyup, search, keydown Enter)
         searchInput.addEventListener('input', filterStudents);
         searchInput.addEventListener('keyup', filterStudents);
         searchInput.addEventListener('search', filterStudents);
+        searchInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                var q = (searchInput.value || '').toLowerCase().trim();
+                var visibleItems = items.filter(function(it) {
+                    return !it.classList.contains('d-none');
+                });
+                if (visibleItems.length === 1) {
+                    var actionBtn = visibleItems[0].querySelector('.btn-arrival, .btn-release');
+                    if (actionBtn && !actionBtn.disabled) actionBtn.click();
+                } else if (visibleItems.length > 1 && q) {
+                    var exactMatch = visibleItems.find(function(it) {
+                        return (it.getAttribute('data-admission') || '').toLowerCase() === q;
+                    });
+                    if (exactMatch) {
+                        var actionBtn = exactMatch.querySelector('.btn-arrival, .btn-release');
+                        if (actionBtn && !actionBtn.disabled) actionBtn.click();
+                    }
+                }
+            }
+        });
 
         clearBtn.addEventListener('click', function() {
             searchInput.value = '';
@@ -477,6 +502,7 @@
                 var adm = btn.getAttribute('data-adm');
 
                 arrivalStudentId.value = id;
+                if (arrivalStudentAdmVal) arrivalStudentAdmVal.value = adm;
                 arrivalStudentName.textContent = name;
                 arrivalStudentAdm.textContent = 'Admission: ' + adm;
                 arrivalNotes.value = '';
@@ -487,7 +513,9 @@
         });
 
         btnSubmitArrival.addEventListener('click', function() {
-            var studentId = arrivalStudentId.value;
+            var rawId = arrivalStudentId.value;
+            var studentId = rawId ? parseInt(rawId) : null;
+            var admissionNumber = arrivalStudentAdmVal ? arrivalStudentAdmVal.value : '';
             var notes = arrivalNotes.value.trim();
 
             if (!notes) {
@@ -500,16 +528,23 @@
             btnSubmitArrival.disabled = true;
             btnSubmitArrival.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Recording...';
 
+            var payload = {
+                notes: notes
+            };
+            if (!isNaN(studentId) && studentId !== null) {
+                payload.student_id = studentId;
+            }
+            if (admissionNumber) {
+                payload.admission_number = admissionNumber;
+            }
+
             fetch('/staff/arrivals/confirm', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'application/json'
                 },
-                body: JSON.stringify({
-                    student_id: parseInt(studentId),
-                    notes: notes
-                })
+                body: JSON.stringify(payload)
             })
             .then(function(res) {
                 return res.json().then(function(data) {
@@ -538,6 +573,7 @@
                 var guardiansJson = btn.getAttribute('data-guardians') || '[]';
 
                 releaseStudentId.value = id;
+                if (releaseStudentAdmVal) releaseStudentAdmVal.value = adm;
                 releaseStudentName.textContent = name;
                 releaseStudentAdm.textContent = 'Admission: ' + adm;
                 releaseNotes.value = '';
@@ -590,7 +626,9 @@
         });
 
         btnSubmitRelease.addEventListener('click', function() {
-            var studentId = parseInt(releaseStudentId.value);
+            var rawId = releaseStudentId.value;
+            var studentId = rawId ? parseInt(rawId) : null;
+            var admissionNumber = releaseStudentAdmVal ? releaseStudentAdmVal.value : '';
             var isOverride = typeOverrideRadio.checked;
             var notes = releaseNotes.value.trim();
 
@@ -609,17 +647,24 @@
                 btnSubmitRelease.disabled = true;
                 btnSubmitRelease.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Verifying Release...';
 
+                var payload = {
+                    parent_profile_id: parseInt(parentProfileId),
+                    notes: notes || 'Manual verified guardian release'
+                };
+                if (!isNaN(studentId) && studentId !== null) {
+                    payload.student_id = studentId;
+                }
+                if (admissionNumber) {
+                    payload.admission_number = admissionNumber;
+                }
+
                 fetch('/staff/pickups/confirm', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json'
                     },
-                    body: JSON.stringify({
-                        student_id: studentId,
-                        parent_profile_id: parseInt(parentProfileId),
-                        notes: notes || 'Manual verified guardian release'
-                    })
+                    body: JSON.stringify(payload)
                 })
                 .then(function(res) {
                     return res.json().then(function(data) {
@@ -666,19 +711,26 @@
                 btnSubmitRelease.disabled = true;
                 btnSubmitRelease.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Executing Override...';
 
+                var payload = {
+                    approver_admin_user_id: parseInt(approverAdminId),
+                    collector_name: collectorName,
+                    collector_phone: collectorPhone || null,
+                    reason: reason
+                };
+                if (!isNaN(studentId) && studentId !== null) {
+                    payload.student_id = studentId;
+                }
+                if (admissionNumber) {
+                    payload.admission_number = admissionNumber;
+                }
+
                 fetch('/staff/pickups/emergency-override', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'application/json'
                     },
-                    body: JSON.stringify({
-                        student_id: studentId,
-                        approver_admin_user_id: parseInt(approverAdminId),
-                        collector_name: collectorName,
-                        collector_phone: collectorPhone || null,
-                        reason: reason
-                    })
+                    body: JSON.stringify(payload)
                 })
                 .then(function(res) {
                     return res.json().then(function(data) {
