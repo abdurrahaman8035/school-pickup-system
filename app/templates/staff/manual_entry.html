@@ -184,9 +184,43 @@
                 <input type="hidden" id="arrivalStudentId">
                 <input type="hidden" id="arrivalStudentAdmVal">
                 <div class="mb-3">
-                    <label for="arrivalNotes" class="form-label small fw-semibold text-muted text-uppercase">Reason / Staff Observation Note *</label>
-                    <textarea id="arrivalNotes" class="form-control" rows="3" placeholder="e.g. Brought by mother; phone battery was flat / device unavailable."></textarea>
-                    <div class="form-text small">This note is recorded in the immutable security audit trail.</div>
+                    <label for="arrivalNotes" class="form-label small fw-semibold text-muted text-uppercase mb-1">
+                        Reason / Staff Observation Note <span class="text-danger">*</span>
+                    </label>
+
+                    <!-- Quick Select Dropdown -->
+                    <select id="arrivalReasonPreset" class="form-select form-select-sm mb-2">
+                        <option value="">-- Select common arrival reason (or type below) --</option>
+                        <option value="Parent phone battery flat / device unavailable">Parent phone battery flat / device unavailable</option>
+                        <option value="Physical / printed QR pass forgotten or lost">Physical / printed QR pass forgotten or lost</option>
+                        <option value="Student dropped off by authorized family driver">Student dropped off by authorized family driver</option>
+                        <option value="Late morning arrival escorted by parent">Late morning arrival escorted by parent</option>
+                        <option value="Network or mobile portal connectivity issue at gate">Network or mobile portal connectivity issue at gate</option>
+                        <option value="Walk-in drop-off with verified verbal confirmation">Walk-in drop-off with verified verbal confirmation</option>
+                        <option value="CUSTOM">Other / Custom Reason (type below)</option>
+                    </select>
+
+                    <!-- Quick Click Chips -->
+                    <div class="d-flex flex-wrap gap-1 mb-2">
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 arrival-chip" data-text="Parent phone battery flat / device unavailable" style="font-size: 0.75rem;">
+                            <i class="bi bi-battery me-1"></i>Battery Dead
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 arrival-chip" data-text="Physical / printed QR pass forgotten or lost" style="font-size: 0.75rem;">
+                            <i class="bi bi-qr-code me-1"></i>Pass Forgotten
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 arrival-chip" data-text="Student dropped off by authorized family driver" style="font-size: 0.75rem;">
+                            <i class="bi bi-car-front me-1"></i>Family Driver
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 arrival-chip" data-text="Late morning arrival escorted by parent" style="font-size: 0.75rem;">
+                            <i class="bi bi-clock-history me-1"></i>Late Arrival
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 arrival-chip" data-text="Network or mobile portal connectivity issue at gate" style="font-size: 0.75rem;">
+                            <i class="bi bi-wifi-off me-1"></i>Network Issue
+                        </button>
+                    </div>
+
+                    <textarea id="arrivalNotes" class="form-control" rows="2" placeholder="Select an option above or type reason / observation notes..."></textarea>
+                    <div class="form-text small">Select a reason above or type custom notes. Recorded in the security audit trail.</div>
                 </div>
                 <div id="arrivalErrorAlert" class="alert alert-danger small d-none mb-0"></div>
             </div>
@@ -276,16 +310,75 @@
                         </div>
                     </div>
 
-                    <div>
-                        <label for="overrideReason" class="form-label small fw-semibold text-dark">Emergency Justification *</label>
-                        <textarea id="overrideReason" class="form-control form-control-sm" rows="2" placeholder="e.g. Mother called school office confirming emergency pickup due to travel delay."></textarea>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold text-dark mb-1">
+                            Emergency Justification Reason <span class="text-danger">*</span>
+                        </label>
+                        <!-- Quick select dropdown -->
+                        <select id="overrideReasonPreset" class="form-select form-select-sm mb-2">
+                            <option value="">-- Choose emergency justification (or type below) --</option>
+                            <option value="Parent telephoned school office authorizing emergency collector due to transit delay.">Parent telephoned office authorizing emergency collector</option>
+                            <option value="Family medical emergency requiring immediate unscheduled pickup.">Family medical emergency requiring immediate unscheduled pickup</option>
+                            <option value="Primary guardian delayed in transit; dispatched designated relative.">Primary guardian delayed in transit; dispatched relative</option>
+                            <option value="Direct executive administrator clearance received at the gate.">Direct executive administrator clearance received at gate</option>
+                            <option value="CUSTOM">Other Emergency Reason (type below)</option>
+                        </select>
+
+                        <!-- Quick tag chips -->
+                        <div class="d-flex flex-wrap gap-1 mb-2">
+                            <button type="button" class="btn btn-xs btn-outline-danger rounded-pill py-0.5 px-2 override-chip" data-text="Parent telephoned school office authorizing emergency collector due to transit delay." style="font-size: 0.75rem;">
+                                <i class="bi bi-telephone me-1"></i>Phone Call
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-danger rounded-pill py-0.5 px-2 override-chip" data-text="Family medical emergency requiring immediate unscheduled pickup." style="font-size: 0.75rem;">
+                                <i class="bi bi-hospital me-1"></i>Medical
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-danger rounded-pill py-0.5 px-2 override-chip" data-text="Primary guardian delayed in transit; dispatched designated relative." style="font-size: 0.75rem;">
+                                <i class="bi bi-clock-history me-1"></i>Transit Delay
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-danger rounded-pill py-0.5 px-2 override-chip" data-text="Direct executive administrator clearance received at the gate." style="font-size: 0.75rem;">
+                                <i class="bi bi-shield-lock me-1"></i>Admin Direct
+                            </button>
+                        </div>
+
+                        <textarea id="overrideReason" class="form-control form-control-sm" rows="2" placeholder="Select an option above or type detailed emergency justification (min 10 characters)..."></textarea>
                     </div>
                 </div>
 
                 <!-- Common Notes Field -->
                 <div class="mb-3">
-                    <label for="releaseNotes" class="form-label small fw-semibold text-muted text-uppercase">Gate Release Notes</label>
-                    <textarea id="releaseNotes" class="form-control" rows="2" placeholder="e.g. Physical ID sighted; confirmed by staff at pickup zone."></textarea>
+                    <label class="form-label small fw-semibold text-muted text-uppercase mb-1">
+                        Gate Release Notes / Reason
+                    </label>
+
+                    <!-- Quick select dropdown -->
+                    <select id="releaseNotesPreset" class="form-select form-select-sm mb-2">
+                        <option value="">-- Choose common release note (or type below) --</option>
+                        <option value="Physical photo ID verified; matched registered guardian record">Physical photo ID verified; matched registered guardian record</option>
+                        <option value="Parent phone battery flat / device unavailable at pickup">Parent phone battery flat / device unavailable at pickup</option>
+                        <option value="Regular verified daily guardian pickup at gate">Regular verified daily guardian pickup at gate</option>
+                        <option value="Verbal confirmation call made with registered parent">Verbal confirmation call made with registered parent</option>
+                        <option value="Inclement weather / rain rapid release protocol">Inclement weather / rain rapid release protocol</option>
+                        <option value="CUSTOM">Other / Custom Note (type below)</option>
+                    </select>
+
+                    <!-- Quick tag chips -->
+                    <div class="d-flex flex-wrap gap-1 mb-2">
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 release-chip" data-text="Physical photo ID verified; matched registered guardian record" style="font-size: 0.75rem;">
+                            <i class="bi bi-person-badge me-1"></i>ID Verified
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 release-chip" data-text="Parent phone battery flat / device unavailable at pickup" style="font-size: 0.75rem;">
+                            <i class="bi bi-battery me-1"></i>Device Dead
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 release-chip" data-text="Regular verified daily guardian pickup at gate" style="font-size: 0.75rem;">
+                            <i class="bi bi-person-check me-1"></i>Daily Guardian
+                        </button>
+                        <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill py-0.5 px-2 release-chip" data-text="Verbal confirmation call made with registered parent" style="font-size: 0.75rem;">
+                            <i class="bi bi-telephone-outbound me-1"></i>Call Verified
+                        </button>
+                    </div>
+
+                    <textarea id="releaseNotes" class="form-control" rows="2" placeholder="Select an option above or type observations / gate release notes..."></textarea>
+                    <div class="form-text small">Select an option above or type freely. Will be attached to the release transaction.</div>
                 </div>
 
                 <div id="releaseErrorAlert" class="alert alert-danger small d-none mb-0"></div>
@@ -323,6 +416,8 @@
         var arrivalStudentId = document.getElementById('arrivalStudentId');
         var arrivalStudentAdmVal = document.getElementById('arrivalStudentAdmVal');
         var arrivalNotes = document.getElementById('arrivalNotes');
+        var arrivalReasonPreset = document.getElementById('arrivalReasonPreset');
+        var arrivalChips = Array.from(document.querySelectorAll('.arrival-chip'));
         var arrivalErrorAlert = document.getElementById('arrivalErrorAlert');
         var btnSubmitArrival = document.getElementById('btnSubmitArrivalModal');
 
@@ -332,6 +427,8 @@
         var releaseStudentId = document.getElementById('releaseStudentId');
         var releaseStudentAdmVal = document.getElementById('releaseStudentAdmVal');
         var releaseNotes = document.getElementById('releaseNotes');
+        var releaseNotesPreset = document.getElementById('releaseNotesPreset');
+        var releaseChips = Array.from(document.querySelectorAll('.release-chip'));
         var releaseErrorAlert = document.getElementById('releaseErrorAlert');
         var btnSubmitRelease = document.getElementById('btnSubmitReleaseModal');
         var guardianSelect = document.getElementById('guardianSelect');
@@ -344,6 +441,8 @@
         var overrideCollectorName = document.getElementById('overrideCollectorName');
         var overrideCollectorPhone = document.getElementById('overrideCollectorPhone');
         var overrideReason = document.getElementById('overrideReason');
+        var overrideReasonPreset = document.getElementById('overrideReasonPreset');
+        var overrideChips = Array.from(document.querySelectorAll('.override-chip'));
 
         var currentStatusFilter = 'all';
 
@@ -494,7 +593,86 @@
             });
         });
 
-        // 3. Manual Arrival Workflow
+        // 3. Helper to bind a preset select, quick-click chips, and textarea together
+        function bindPresetReasonGroup(selectEl, chips, textareaEl, defaultChipClass, activeChipClass) {
+            if (!selectEl || !textareaEl) return;
+
+            function setActiveChip(selectedText) {
+                chips.forEach(function(c) {
+                    var chipText = c.getAttribute('data-text');
+                    if (chipText && chipText === selectedText) {
+                        c.className = 'btn btn-xs rounded-pill py-0.5 px-2 ' + activeChipClass;
+                    } else {
+                        c.className = 'btn btn-xs rounded-pill py-0.5 px-2 ' + defaultChipClass;
+                    }
+                });
+            }
+
+            // 1. Dropdown select change
+            selectEl.addEventListener('change', function() {
+                var val = selectEl.value;
+                if (val === 'CUSTOM') {
+                    setActiveChip(null);
+                    textareaEl.focus();
+                } else if (val) {
+                    textareaEl.value = val;
+                    setActiveChip(val);
+                    textareaEl.focus();
+                } else {
+                    setActiveChip(null);
+                }
+            });
+
+            // 2. Chip clicks
+            chips.forEach(function(chip) {
+                chip.addEventListener('click', function() {
+                    var text = chip.getAttribute('data-text');
+                    if (!text) return;
+
+                    textareaEl.value = text;
+                    setActiveChip(text);
+
+                    // Sync select dropdown if option exists
+                    var found = false;
+                    for (var i = 0; i < selectEl.options.length; i++) {
+                        if (selectEl.options[i].value === text) {
+                            selectEl.selectedIndex = i;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found) {
+                        selectEl.value = 'CUSTOM';
+                    }
+
+                    textareaEl.focus();
+                });
+            });
+
+            // 3. User typing directly in textarea
+            textareaEl.addEventListener('input', function() {
+                var cur = textareaEl.value.trim();
+                setActiveChip(cur);
+                var matched = false;
+                for (var i = 0; i < selectEl.options.length; i++) {
+                    if (selectEl.options[i].value && selectEl.options[i].value === cur) {
+                        selectEl.selectedIndex = i;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched) {
+                    selectEl.value = cur ? 'CUSTOM' : '';
+                }
+            });
+        }
+
+        // Initialize preset reason bindings for both workflows
+        bindPresetReasonGroup(arrivalReasonPreset, arrivalChips, arrivalNotes, 'btn-outline-secondary', 'btn-success text-white shadow-sm');
+        bindPresetReasonGroup(releaseNotesPreset, releaseChips, releaseNotes, 'btn-outline-secondary', 'btn-primary text-white shadow-sm');
+        bindPresetReasonGroup(overrideReasonPreset, overrideChips, overrideReason, 'btn-outline-danger', 'btn-danger text-white shadow-sm');
+
+        // 4. Manual Arrival Workflow
         document.querySelectorAll('.btn-arrival').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 var id = btn.getAttribute('data-id');
@@ -506,6 +684,10 @@
                 arrivalStudentName.textContent = name;
                 arrivalStudentAdm.textContent = 'Admission: ' + adm;
                 arrivalNotes.value = '';
+                if (arrivalReasonPreset) arrivalReasonPreset.value = '';
+                arrivalChips.forEach(function(c) {
+                    c.className = 'btn btn-xs rounded-pill py-0.5 px-2 btn-outline-secondary';
+                });
                 arrivalErrorAlert.classList.add('d-none');
                 btnSubmitArrival.disabled = false;
                 arrivalModal.show();
@@ -519,7 +701,7 @@
             var notes = arrivalNotes.value.trim();
 
             if (!notes) {
-                arrivalErrorAlert.textContent = 'Please enter a brief observation note for audit compliance.';
+                arrivalErrorAlert.textContent = 'Please select a reason or enter observation notes for audit compliance.';
                 arrivalErrorAlert.classList.remove('d-none');
                 arrivalNotes.focus();
                 return;
@@ -564,7 +746,7 @@
             });
         });
 
-        // 4. Manual Release / Pick-Up Workflow
+        // 5. Manual Release / Pick-Up Workflow
         document.querySelectorAll('.btn-release').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 var id = btn.getAttribute('data-id');
@@ -577,6 +759,20 @@
                 releaseStudentName.textContent = name;
                 releaseStudentAdm.textContent = 'Admission: ' + adm;
                 releaseNotes.value = '';
+                if (releaseNotesPreset) releaseNotesPreset.value = '';
+                releaseChips.forEach(function(c) {
+                    c.className = 'btn btn-xs rounded-pill py-0.5 px-2 btn-outline-secondary';
+                });
+
+                overrideReason.value = '';
+                if (overrideReasonPreset) overrideReasonPreset.value = '';
+                overrideChips.forEach(function(c) {
+                    c.className = 'btn btn-xs rounded-pill py-0.5 px-2 btn-outline-danger';
+                });
+                overrideCollectorName.value = '';
+                overrideCollectorPhone.value = '';
+                overrideAdminSelect.value = '';
+
                 releaseErrorAlert.classList.add('d-none');
                 btnSubmitRelease.disabled = false;
 
@@ -649,7 +845,7 @@
 
                 var payload = {
                     parent_profile_id: parseInt(parentProfileId),
-                    notes: notes || 'Manual verified guardian release'
+                    notes: notes || 'Physical photo ID verified; authorized guardian release'
                 };
                 if (!isNaN(studentId) && studentId !== null) {
                     payload.student_id = studentId;
@@ -701,8 +897,8 @@
                     overrideCollectorName.focus();
                     return;
                 }
-                if (!reason) {
-                    releaseErrorAlert.textContent = 'Please provide an emergency justification reason.';
+                if (!reason || reason.length < 10) {
+                    releaseErrorAlert.textContent = 'Please select or provide an emergency justification reason (minimum 10 characters).';
                     releaseErrorAlert.classList.remove('d-none');
                     overrideReason.focus();
                     return;

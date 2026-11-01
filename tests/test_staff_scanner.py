@@ -127,6 +127,14 @@ def test_staff_manual_entry_page_and_filter_structure(client: TestClient):
     assert 'id="arrivalModal"' in html
     assert 'id="releaseModal"' in html
 
+    # Reason preset dropdowns and quick chips present
+    assert 'id="arrivalReasonPreset"' in html
+    assert 'arrival-chip' in html
+    assert 'id="releaseNotesPreset"' in html
+    assert 'release-chip' in html
+    assert 'id="overrideReasonPreset"' in html
+    assert 'override-chip' in html
+
     # Students listed with searchable data attributes
     assert 'data-name=' in html
     assert 'data-admission=' in html
