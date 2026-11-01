@@ -2,7 +2,8 @@
 
 from datetime import date
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from urllib.parse import quote_plus
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -96,6 +97,8 @@ async def list_students(
     request: Request,
     search: Optional[str] = None,
     class_id: Optional[int] = None,
+    message: Optional[str] = None,
+    error: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN, UserRole.STAFF))
 ):
@@ -130,7 +133,9 @@ async def list_students(
             "students": students,
             "classes": classes,
             "search": search,
-            "selected_class_id": class_id
+            "selected_class_id": class_id,
+            "message": message,
+            "error": error
         }
     )
 
@@ -431,6 +436,68 @@ async def export_students_csv(
         content=csv_content,
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+@router.get("/students/import/template")
+async def download_student_csv_template(
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Download demo CSV template with sample data for bulk student import."""
+    csv_content = StudentService.generate_sample_csv_template()
+    return Response(
+        content=csv_content,
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="demo_students_import.csv"'}
+    )
+
+
+@router.post("/students/import/csv")
+async def import_students_csv(
+    request: Request,
+    file: UploadFile = File(...),
+    auto_create_classes: bool = Form(True),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Upload and bulk import students from a CSV file."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("accept", "").startswith("application/json") or \
+              request.headers.get("content-type", "").startswith("application/json")
+
+    # Read uploaded file bytes
+    file_bytes = await file.read()
+
+    try:
+        result = StudentService.import_students_csv(
+            db=db,
+            school_id=current_user.school_id,
+            actor_user_id=current_user.id,
+            file_bytes=file_bytes,
+            auto_create_classes=auto_create_classes,
+            client_ip=client_ip
+        )
+    except HTTPException as e:
+        if is_json:
+            raise e
+        return RedirectResponse(
+            url=f"/admin/students?error={quote_plus(e.detail)}",
+            status_code=303
+        )
+    except Exception as e:
+        if is_json:
+            raise HTTPException(status_code=400, detail=str(e))
+        return RedirectResponse(
+            url=f"/admin/students?error={quote_plus(f'Failed to process file: {str(e)}')}",
+            status_code=303
+        )
+
+    if is_json:
+        return result
+
+    return RedirectResponse(
+        url=f"/admin/students?message={quote_plus(result['message'])}",
+        status_code=303
     )
 
 

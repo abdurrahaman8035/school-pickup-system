@@ -14,15 +14,34 @@
         <h2 class="h3 fw-bold text-dark mb-0">Student Directory</h2>
         <p class="text-muted small mb-0">Manage enrolled student rosters, admission codes, and linked authorized guardians</p>
     </div>
-    <div>
-        <a href="/admin/students/create" class="btn btn-primary btn-sm me-2 d-inline-flex align-items-center shadow-sm">
+    <div class="d-flex align-items-center gap-2">
+        <a href="/admin/students/create" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm">
             <i class="bi bi-person-plus-fill me-1.5"></i> Register Student
         </a>
+        <button type="button" class="btn btn-success btn-sm d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#bulkImportModal">
+            <i class="bi bi-file-earmark-arrow-up me-1.5"></i> Import CSV
+        </button>
         <a href="/admin/students/export/csv" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
             <i class="bi bi-file-earmark-spreadsheet me-1.5"></i> Export CSV
         </a>
     </div>
 </div>
+
+{% if message %}
+<div class="alert alert-success alert-dismissible fade show d-flex align-items-center mb-4 rounded-3 shadow-sm border-success-subtle" role="alert">
+    <i class="bi bi-check-circle-fill me-2 fs-5 text-success flex-shrink-0"></i>
+    <div>{{ message }}</div>
+    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="alert alert-danger alert-dismissible fade show d-flex align-items-center mb-4 rounded-3 shadow-sm border-danger-subtle" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2 fs-5 text-danger flex-shrink-0"></i>
+    <div>{{ error }}</div>
+    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
 
 <!-- Search and Filtering Bar -->
 <div class="card card-custom p-3 bg-white mb-4">
@@ -116,6 +135,124 @@
                 {% endfor %}
             </tbody>
         </table>
+    </div>
+</div>
+
+<!-- Bulk Student Import Modal -->
+<div class="modal fade" id="bulkImportModal" tabindex="-1" aria-labelledby="bulkImportModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light border-bottom">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 bg-success-subtle text-success p-2 d-flex align-items-center justify-content-center" style="width: 38px; height: 38px;">
+                        <i class="bi bi-file-earmark-arrow-up fs-5"></i>
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold text-dark mb-0" id="bulkImportModalLabel">Bulk Student Import via CSV</h5>
+                        <p class="text-muted small mb-0">Upload a spreadsheet to register multiple students in one step</p>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            
+            <form method="POST" action="/admin/students/import/csv" enctype="multipart/form-data" id="bulkImportForm">
+                <div class="modal-body p-4">
+                    
+                    <!-- Demo Template Download Banner -->
+                    <div class="card bg-primary-subtle border-primary-subtle mb-4">
+                        <div class="card-body p-3 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+                            <div class="d-flex align-items-center gap-2.5">
+                                <i class="bi bi-info-circle-fill fs-4 text-primary"></i>
+                                <div>
+                                    <div class="fw-bold text-dark small">Need the official demo template?</div>
+                                    <div class="text-muted small">Download our pre-formatted demo CSV with sample headers and data rows.</div>
+                                </div>
+                            </div>
+                            <a href="/admin/students/import/template" class="btn btn-sm btn-primary text-nowrap d-inline-flex align-items-center">
+                                <i class="bi bi-download me-1.5"></i> Download Demo CSV
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Column Specifications -->
+                    <div class="mb-4">
+                        <label class="form-label fw-bold small text-uppercase text-muted" style="letter-spacing: 0.05em;">Expected CSV Columns</label>
+                        <div class="table-responsive border rounded-3">
+                            <table class="table table-sm table-modern mb-0" style="font-size: 0.82rem;">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Column Header</th>
+                                        <th>Required</th>
+                                        <th>Description</th>
+                                        <th>Example</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td><code>admission_number</code></td>
+                                        <td><span class="badge bg-danger-subtle text-danger border">Required</span></td>
+                                        <td>Unique admission code for the student</td>
+                                        <td class="text-muted font-monospace">GWA/2026/101</td>
+                                    </tr>
+                                    <tr>
+                                        <td><code>first_name</code></td>
+                                        <td><span class="badge bg-danger-subtle text-danger border">Required</span></td>
+                                        <td>Student's given first name</td>
+                                        <td class="text-muted">Zainab</td>
+                                    </tr>
+                                    <tr>
+                                        <td><code>last_name</code></td>
+                                        <td><span class="badge bg-danger-subtle text-danger border">Required</span></td>
+                                        <td>Student's surname or family name</td>
+                                        <td class="text-muted">Aliyu</td>
+                                    </tr>
+                                    <tr>
+                                        <td><code>gender</code></td>
+                                        <td><span class="badge bg-secondary-subtle text-secondary border">Optional</span></td>
+                                        <td>Gender (Male, Female, etc.)</td>
+                                        <td class="text-muted">Female</td>
+                                    </tr>
+                                    <tr>
+                                        <td><code>class_name</code></td>
+                                        <td><span class="badge bg-secondary-subtle text-secondary border">Optional</span></td>
+                                        <td>Class group name (auto-created if not found)</td>
+                                        <td class="text-muted">Primary 1A</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- File Upload Input -->
+                    <div class="mb-3">
+                        <label for="csvFileInput" class="form-label fw-bold text-dark small">Select CSV File to Upload <span class="text-danger">*</span></label>
+                        <input type="file" 
+                               class="form-control" 
+                               id="csvFileInput" 
+                               name="file" 
+                               accept=".csv,text/csv,application/vnd.ms-excel" 
+                               required>
+                        <div class="form-text small text-muted">Accepts <code>.csv</code> files up to 5MB. Enforces tenant capacity and checks for duplicates.</div>
+                    </div>
+
+                    <!-- Options -->
+                    <div class="form-check form-switch mt-3">
+                        <input class="form-check-input" type="checkbox" role="switch" id="autoCreateClasses" name="auto_create_classes" value="true" checked>
+                        <label class="form-check-label small text-dark fw-medium" for="autoCreateClasses">
+                            Automatically create class groups if they do not exist
+                        </label>
+                    </div>
+
+                </div>
+                
+                <div class="modal-footer bg-light border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success btn-sm shadow-sm" id="btnSubmitImport">
+                        <i class="bi bi-cloud-arrow-up-fill me-1.5"></i> Upload & Import Students
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 </div>
 {% endblock %}

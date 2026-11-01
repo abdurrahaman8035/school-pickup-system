@@ -199,3 +199,161 @@ def test_export_students_csv(client: TestClient):
     assert "text/csv" in resp.headers["content-type"]
     assert "Admission Number" in resp.text
     assert "Chioma" in resp.text
+
+
+def test_download_student_csv_template(client: TestClient):
+    """Verify downloading the sample demo CSV template."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    resp = client.get("/admin/students/import/template")
+    assert resp.status_code == 200
+    assert "text/csv" in resp.headers["content-type"]
+    assert 'attachment; filename="demo_students_import.csv"' in resp.headers.get("content-disposition", "")
+    assert "admission_number,first_name,last_name,gender,class_name" in resp.text
+    assert "Zainab" in resp.text
+
+
+def test_bulk_import_students_csv_success(client: TestClient):
+    """Verify school admin can successfully import a bulk student batch via CSV."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    suffix = secrets.token_hex(3).upper()
+    adm1 = f"BULK-{suffix}-01"
+    adm2 = f"BULK-{suffix}-02"
+    class_name = f"Class {suffix}"
+
+    csv_data = (
+        f"admission_number,first_name,last_name,gender,class_name\n"
+        f"{adm1},Maryam,Usman,Female,{class_name}\n"
+        f"{adm2},Ibrahim,Sadiq,Male,{class_name}\n"
+    ).encode("utf-8")
+
+    files = {"file": ("bulk_students.csv", csv_data, "text/csv")}
+    resp = client.post(
+        "/admin/students/import/csv",
+        files=files,
+        data={"auto_create_classes": "true"},
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 200, f"Import failed: {resp.text}"
+    data = resp.json()
+    assert data["status"] == "success"
+    assert data["imported_count"] == 2
+    assert data["classes_created_count"] >= 1
+
+    # Verify students in DB
+    db: Session = SessionLocal()
+    st1 = db.query(Student).filter(Student.admission_number == adm1).first()
+    st2 = db.query(Student).filter(Student.admission_number == adm2).first()
+    assert st1 is not None
+    assert st1.school_id == 1
+    assert st1.first_name == "Maryam"
+    assert st1.gender == "Female"
+    assert st1.class_group.name == class_name
+
+    assert st2 is not None
+    assert st2.first_name == "Ibrahim"
+
+    # Verify audit log
+    audit = db.query(AuditLog).filter(
+        AuditLog.school_id == 1,
+        AuditLog.event_type == "STUDENTS_BULK_IMPORTED"
+    ).order_by(AuditLog.id.desc()).first()
+    assert audit is not None
+    assert '"count": 2' in audit.details_json
+    db.close()
+
+
+def test_bulk_import_students_csv_missing_columns_rejected(client: TestClient):
+    """Verify rejection when required columns (e.g. last_name) are missing."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    bad_csv = "admission_number,first_name\nBAD-01,Fatima\n".encode("utf-8")
+    files = {"file": ("missing_col.csv", bad_csv, "text/csv")}
+
+    resp = client.post(
+        "/admin/students/import/csv",
+        files=files,
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 400
+    assert "missing required column 'last_name'" in resp.json()["detail"].lower()
+
+
+def test_bulk_import_students_csv_duplicate_within_file_rejected(client: TestClient):
+    """Verify duplicate admission numbers within the same file are detected and rejected."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    suffix = secrets.token_hex(3).upper()
+    dup_adm = f"DUP-{suffix}"
+    dup_csv = (
+        f"admission_number,first_name,last_name,gender\n"
+        f"{dup_adm},Ali,Musa,Male\n"
+        f"{dup_adm},Zainab,Musa,Female\n"
+    ).encode("utf-8")
+
+    files = {"file": ("dup.csv", dup_csv, "text/csv")}
+    resp = client.post(
+        "/admin/students/import/csv",
+        files=files,
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 400
+    assert "duplicate admission number" in resp.json()["detail"].lower()
+
+
+def test_bulk_import_students_csv_existing_admission_rejected(client: TestClient):
+    """Verify admission number already registered in school is rejected."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    # GWA/2026/001 already exists in Greenwood
+    exist_csv = (
+        "admission_number,first_name,last_name,gender\n"
+        "GWA/2026/001,New,Student,Female\n"
+    ).encode("utf-8")
+
+    files = {"file": ("exist.csv", exist_csv, "text/csv")}
+    resp = client.post(
+        "/admin/students/import/csv",
+        files=files,
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 400
+    assert "already exists in your school" in resp.json()["detail"].lower()
+
+
+def test_bulk_import_students_csv_html_form_redirect(client: TestClient):
+    """Verify browser form submission redirects back with success message."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    suffix = secrets.token_hex(3).upper()
+    adm = f"HTML-{suffix}"
+    csv_data = f"admission_number,first_name,last_name,gender\n{adm},Khadija,Ahmed,Female\n".encode("utf-8")
+
+    files = {"file": ("browser.csv", csv_data, "text/csv")}
+    resp = client.post(
+        "/admin/students/import/csv",
+        files=files,
+        data={"auto_create_classes": "true"},
+        follow_redirects=False
+    )
+    assert resp.status_code == 303
+    assert "/admin/students?message=" in resp.headers["location"]

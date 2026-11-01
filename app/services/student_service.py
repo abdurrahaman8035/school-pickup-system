@@ -9,6 +9,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.student import Student, ClassGroup
+from app.models.subscription import SchoolSubscription
 from app.models.audit import AuditLog
 from app.schemas.student import StudentCreateRequest, StudentUpdateRequest, ClassGroupCreateRequest
 
@@ -276,3 +277,244 @@ class StudentService:
             ])
 
         return output.getvalue()
+
+    @staticmethod
+    def generate_sample_csv_template() -> str:
+        """
+        Generate a sample/demo CSV template that administrators can download,
+        fill out, and upload for bulk student registration.
+        """
+        output = io.StringIO()
+        writer = csv.writer(output, lineterminator="\n")
+        writer.writerow(["admission_number", "first_name", "last_name", "gender", "class_name"])
+        writer.writerow(["DEMO/2026/001", "Zainab", "Aliyu", "Female", "Primary 1A"])
+        writer.writerow(["DEMO/2026/002", "David", "Okafor", "Male", "Primary 1A"])
+        writer.writerow(["DEMO/2026/003", "Fatima", "Bello", "Female", "Primary 1B"])
+        writer.writerow(["DEMO/2026/004", "Emeka", "Nnamdi", "Male", "Primary 2A"])
+        writer.writerow(["DEMO/2026/005", "Amina", "Suleiman", "Female", "Primary 2B"])
+        writer.writerow(["DEMO/2026/006", "Tobi", "Balogun", "Male", "Primary 3A"])
+        writer.writerow(["DEMO/2026/007", "Chukwuemeka", "Eze", "Male", "Primary 3B"])
+        writer.writerow(["DEMO/2026/008", "Hauwa", "Abubakar", "Female", "Primary 4A"])
+        return output.getvalue()
+
+    @staticmethod
+    def import_students_csv(
+        db: Session,
+        school_id: int,
+        actor_user_id: int,
+        file_bytes: bytes,
+        auto_create_classes: bool = True,
+        client_ip: Optional[str] = "127.0.0.1"
+    ) -> dict:
+        """
+        Bulk import students from CSV content.
+        Validates columns, enforces student capacity limits, checks for duplicates,
+        safely resolves or creates class groups, and logs an audit entry.
+        """
+        if not file_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded CSV file is empty. Please select a valid file."
+            )
+
+        # 1. Decode bytes handling both UTF-8 (with or without BOM) and fallback encodings
+        try:
+            content = file_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            try:
+                content = file_bytes.decode("latin-1")
+            except UnicodeDecodeError:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Invalid file encoding. Please ensure the CSV is encoded in UTF-8."
+                )
+
+        reader = csv.reader(io.StringIO(content))
+        rows = list(reader)
+        if not rows:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded CSV file contains no data."
+            )
+
+        # 2. Parse & map headers
+        raw_headers = rows[0]
+        headers = [h.strip().lower() for h in raw_headers]
+        header_map = {}
+
+        for idx, h in enumerate(headers):
+            clean_h = h.replace(" ", "_").replace("-", "_")
+            if clean_h in ("admission_number", "admission_no", "admission", "student_id", "reg_no", "adm_no", "admission#"):
+                header_map["admission_number"] = idx
+            elif clean_h in ("first_name", "firstname", "given_name", "first"):
+                header_map["first_name"] = idx
+            elif clean_h in ("last_name", "lastname", "surname", "family_name", "last"):
+                header_map["last_name"] = idx
+            elif clean_h in ("gender", "sex"):
+                header_map["gender"] = idx
+            elif clean_h in ("class_name", "class", "grade", "class_group", "classroom", "grade_level"):
+                header_map["class_name"] = idx
+
+        for req_col in ("admission_number", "first_name", "last_name"):
+            if req_col not in header_map:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"CSV header is missing required column '{req_col}'. Required: admission_number, first_name, last_name."
+                )
+
+        # 3. Check subscription capacity
+        sub = db.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
+        max_students = sub.plan.max_students if sub and sub.plan else None
+        current_count = db.query(Student).filter(Student.school_id == school_id).count()
+
+        # 4. Fetch existing records for duplicate check
+        existing_admissions = {
+            adm[0].upper() for adm in db.query(Student.admission_number).filter(Student.school_id == school_id).all()
+        }
+        classes_by_name = {
+            c.name.strip().lower(): c for c in db.query(ClassGroup).filter(ClassGroup.school_id == school_id).all()
+        }
+
+        # 5. Row-by-row validation
+        errors = []
+        parsed_students = []
+        seen_in_file = set()
+
+        for row_idx, row in enumerate(rows[1:], start=2):
+            if not any(field.strip() for field in row):
+                continue  # Skip trailing blank lines
+
+            def get_field(col_name: str) -> str:
+                idx = header_map.get(col_name)
+                return row[idx].strip() if idx is not None and idx < len(row) else ""
+
+            raw_adm = get_field("admission_number")
+            first_name = get_field("first_name")
+            last_name = get_field("last_name")
+            raw_gender = get_field("gender")
+            raw_class = get_field("class_name")
+
+            if not raw_adm:
+                errors.append(f"Row {row_idx}: Admission number is missing.")
+                continue
+
+            clean_adm = raw_adm.upper()
+
+            if not first_name:
+                errors.append(f"Row {row_idx} ({clean_adm}): First name is missing.")
+                continue
+            if not last_name:
+                errors.append(f"Row {row_idx} ({clean_adm}): Last name is missing.")
+                continue
+
+            if clean_adm in seen_in_file:
+                errors.append(f"Row {row_idx}: Duplicate admission number '{clean_adm}' within the CSV file.")
+                continue
+            seen_in_file.add(clean_adm)
+
+            if clean_adm in existing_admissions:
+                errors.append(f"Row {row_idx}: Admission number '{clean_adm}' already exists in your school.")
+                continue
+
+            gender = None
+            if raw_gender:
+                g_low = raw_gender.lower()
+                if g_low in ("m", "male"):
+                    gender = "Male"
+                elif g_low in ("f", "female"):
+                    gender = "Female"
+                else:
+                    gender = raw_gender.capitalize()
+
+            parsed_students.append({
+                "admission_number": clean_adm,
+                "first_name": first_name,
+                "last_name": last_name,
+                "gender": gender,
+                "class_name": raw_class or None,
+                "row_idx": row_idx
+            })
+
+        if errors:
+            detail_msg = f"Validation failed ({len(errors)} error{'s' if len(errors) > 1 else ''}): " + "; ".join(errors[:4])
+            if len(errors) > 4:
+                detail_msg += f" ... and {len(errors) - 4} more error(s)."
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=detail_msg
+            )
+
+        if not parsed_students:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No student rows found in the CSV file to import."
+            )
+
+        # Enforce quota check
+        if max_students is not None and (current_count + len(parsed_students) > max_students):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Import would exceed your plan capacity limit of {max_students} students. Currently {current_count} enrolled; attempting to import {len(parsed_students)}."
+            )
+
+        # 6. Resolve classes and insert students
+        created_classes = []
+        new_students = []
+
+        for item in parsed_students:
+            class_group_id = None
+            c_name = item["class_name"]
+            if c_name:
+                norm_c = c_name.strip()
+                c_key = norm_c.lower()
+                if c_key in classes_by_name:
+                    class_group_id = classes_by_name[c_key].id
+                elif auto_create_classes:
+                    new_class = ClassGroup(school_id=school_id, name=norm_c)
+                    db.add(new_class)
+                    db.flush()
+                    classes_by_name[c_key] = new_class
+                    created_classes.append(norm_c)
+                    class_group_id = new_class.id
+
+            student = Student(
+                school_id=school_id,
+                admission_number=item["admission_number"],
+                first_name=item["first_name"],
+                last_name=item["last_name"],
+                gender=item["gender"],
+                class_group_id=class_group_id,
+                is_active=True
+            )
+            db.add(student)
+            new_students.append(student)
+
+        db.flush()
+
+        # 7. Audit logging
+        audit = AuditLog(
+            school_id=school_id,
+            actor_user_id=actor_user_id,
+            event_type="STUDENTS_BULK_IMPORTED",
+            target_type="Student",
+            target_id=str(len(new_students)),
+            ip_address=client_ip,
+            details_json=json.dumps({
+                "count": len(new_students),
+                "new_classes_created": created_classes,
+                "admissions_sample": [s.admission_number for s in new_students[:20]]
+            })
+        )
+        db.add(audit)
+        db.commit()
+
+        success_msg = f"Successfully imported {len(new_students)} student(s)."
+        if created_classes:
+            success_msg += f" Created {len(created_classes)} new class group(s): {', '.join(created_classes[:3])}{'...' if len(created_classes) > 3 else ''}."
+
+        return {
+            "status": "success",
+            "imported_count": len(new_students),
+            "classes_created_count": len(created_classes),
+            "message": success_msg
+        }
