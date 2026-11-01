@@ -62,11 +62,16 @@ def seed_database(reset: bool = False):
 
     db = SessionLocal()
     try:
-        # Check if already seeded
+        # Check if already seeded or initialized
         if not reset:
-            existing_school = db.query(School).first()
-            if existing_school:
-                logger.info("Database already contains data (%s). Skipping seed.", existing_school.name)
+            # Check if database has already been initialized (either by existing schools, super admin, or audit log)
+            already_initialized = (
+                db.query(School).first() is not None or
+                db.query(User).filter(User.role == UserRole.SUPER_ADMIN).first() is not None or
+                db.query(AuditLog).filter(AuditLog.event_type == "SYSTEM_SEED").first() is not None
+            )
+            if already_initialized:
+                logger.info("Database has already been initialized previously. Skipping seed to preserve user data and prevent restoring deleted items.")
                 return
 
         logger.info("Beginning synthetic seed data creation...")
