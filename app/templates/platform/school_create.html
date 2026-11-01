@@ -98,9 +98,26 @@
                             <input class="form-check-input ms-0 me-2" type="radio" name="plan_id" id="plan_{{ p.id }}" value="{{ p.id }}" {% if loop.first %}checked{% endif %}>
                             <label class="form-check-label w-100 ps-4" for="plan_{{ p.id }}">
                                 <div class="fw-bold text-dark fs-6">{{ p.name }}</div>
-                                <div class="text-primary fw-semibold small">${{ "{:,}".format(p.price_dollars) }} / academic term (USD)</div>
+                                <div class="text-primary fw-semibold small">
+                                    {% if p.price_dollars > 0 %}
+                                    ${{ "{:,.2f}".format(p.price_dollars) if p.price_dollars % 1 != 0 else "{:,}".format(p.price_dollars|int) }} / term (USD)
+                                    {% else %}
+                                    Custom Package
+                                    {% endif %}
+                                </div>
                                 <div class="small text-muted mt-1">
-                                    Limit: <strong>{{ p.max_students }}</strong> students &bull; <strong>{{ p.max_staff }}</strong> staff
+                                    {% if p.code == 'STARTER' %}
+                                    Capacity: <strong>Up to 150 students</strong>
+                                    {% elif p.code in ['PRO', 'PROFESSIONAL'] %}
+                                    Capacity: <strong>151–500 students</strong>
+                                    {% elif p.code == 'ENTERPRISE' %}
+                                    Capacity: <strong>501–1,000 students</strong>
+                                    {% elif p.code == 'CUSTOM' %}
+                                    Capacity: <strong>Over 1,000 students</strong>
+                                    {% else %}
+                                    Limit: <strong>{{ p.max_students }}</strong> students
+                                    {% endif %}
+                                    &bull; <strong>{{ p.max_staff }}</strong> staff
                                 </div>
                             </label>
                         </div>

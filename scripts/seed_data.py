@@ -51,14 +51,23 @@ logger = logging.getLogger("seed_data")
 DEFAULT_PASSWORD = "Password123!"
 
 
-def seed_database():
+def seed_database(reset: bool = False):
+    from app.database import engine
+    from app.models.base import Base
+
+    if reset:
+        logger.info("Reset requested. Dropping all tables and recreating schema...")
+        Base.metadata.drop_all(bind=engine)
+        Base.metadata.create_all(bind=engine)
+
     db = SessionLocal()
     try:
         # Check if already seeded
-        existing_school = db.query(School).first()
-        if existing_school:
-            logger.info("Database already contains data (%s). Skipping seed.", existing_school.name)
-            return
+        if not reset:
+            existing_school = db.query(School).first()
+            if existing_school:
+                logger.info("Database already contains data (%s). Skipping seed.", existing_school.name)
+                return
 
         logger.info("Beginning synthetic seed data creation...")
         hashed_pw = hash_password(DEFAULT_PASSWORD)
@@ -69,26 +78,46 @@ def seed_database():
         # 1. SUBSCRIPTION PLANS
         # ==========================================
         plan_starter = SubscriptionPlan(
-            name="Starter School Plan",
+            name="Starter",
             code="STARTER",
             max_students=150,
-            max_staff=10,
-            price_kobo=4900,  # $49 USD (stored in cents)
+            max_staff=15,
+            price_kobo=1499,  # $14.99 per term (stored in cents)
             currency="USD",
             features_json='{"qr_generation": true, "sms_alerts": false, "reports": true}',
             is_active=True
         )
         plan_pro = SubscriptionPlan(
-            name="Professional Campus Plan",
+            name="Professional",
             code="PRO",
-            max_students=600,
-            max_staff=40,
-            price_kobo=14900,  # $149 USD (stored in cents)
+            max_students=500,
+            max_staff=50,
+            price_kobo=2999,  # $29.99 per term (stored in cents)
             currency="USD",
             features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true}',
             is_active=True
         )
-        db.add_all([plan_starter, plan_pro])
+        plan_enterprise = SubscriptionPlan(
+            name="Enterprise",
+            code="ENTERPRISE",
+            max_students=1000,
+            max_staff=100,
+            price_kobo=5999,  # $59.99 per term (stored in cents)
+            currency="USD",
+            features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true}',
+            is_active=True
+        )
+        plan_custom = SubscriptionPlan(
+            name="Custom Package",
+            code="CUSTOM",
+            max_students=10000,
+            max_staff=500,
+            price_kobo=0,  # Custom quote per term
+            currency="USD",
+            features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true, "dedicated_manager": true}',
+            is_active=True
+        )
+        db.add_all([plan_starter, plan_pro, plan_enterprise, plan_custom])
         db.flush()
 
         # ==========================================
@@ -550,4 +579,5 @@ def seed_database():
 
 
 if __name__ == "__main__":
-    seed_database()
+    reset_flag = "--reset" in sys.argv
+    seed_database(reset=reset_flag)

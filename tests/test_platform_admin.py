@@ -376,13 +376,13 @@ def test_super_admin_delete_subscription_plan_enrolled_schools_prevented(super_a
     Cannot delete a plan if any school is currently enrolled (RESTRICT constraint).
     """
     db: Session = SessionLocal()
-    starter = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == "STARTER").first()
-    assert starter is not None
-    starter_id = starter.id
+    enrolled_sub = db.query(SchoolSubscription).filter(SchoolSubscription.plan_id.isnot(None)).first()
+    assert enrolled_sub is not None, "At least one enrolled school subscription must exist"
+    target_plan_id = enrolled_sub.plan_id
     db.close()
 
     resp = super_admin_client.post(
-        f"/platform/plans/{starter_id}/delete",
+        f"/platform/plans/{target_plan_id}/delete",
         headers={"Accept": "application/json"}
     )
     assert resp.status_code == 400

@@ -4,7 +4,7 @@ import csv
 from datetime import date, datetime, timedelta, timezone
 import io
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -670,9 +670,9 @@ class PlatformService:
                 "max_students": p.max_students,
                 "max_staff": p.max_staff,
                 "price_cents": p.price_kobo,
-                "price_dollars": p.price_kobo // 100,
+                "price_dollars": round(p.price_kobo / 100.0, 2) if (p.price_kobo % 100 != 0) else (p.price_kobo // 100),
                 "price_kobo": p.price_kobo,
-                "price_naira": p.price_kobo // 100,
+                "price_naira": round(p.price_kobo / 100.0, 2) if (p.price_kobo % 100 != 0) else (p.price_kobo // 100),
                 "currency": p.currency or "USD",
                 "is_active": p.is_active,
                 "enrolled_count": enrolled,
@@ -696,9 +696,9 @@ class PlatformService:
         return {
             "plan": plan,
             "enrolled_count": enrolled,
-            "price_dollars": plan.price_kobo // 100,
+            "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
             "price_cents": plan.price_kobo,
-            "price_naira": plan.price_kobo // 100,
+            "price_naira": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
         }
 
     @staticmethod
@@ -709,9 +709,9 @@ class PlatformService:
         code: str,
         max_students: int,
         max_staff: int,
-        price_dollars: int,
+        price_dollars: Union[float, int],
         currency: str = "USD",
-        price_naira: Optional[int] = None,
+        price_naira: Optional[Union[float, int]] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[Optional[SubscriptionPlan], Optional[str]]:
         """Define a new platform subscription tier priced in Dollars."""
@@ -721,14 +721,14 @@ class PlatformService:
             return None, f"Subscription plan code '{clean_code}' already exists."
 
         # If price_naira was passed by legacy tests or callers, honor it as dollar value
-        final_price_dollars = price_dollars if price_dollars is not None else (price_naira or 0)
+        final_price_dollars = float(price_dollars if price_dollars is not None else (price_naira or 0))
 
         plan = SubscriptionPlan(
             name=name.strip(),
             code=clean_code,
             max_students=max_students,
             max_staff=max_staff,
-            price_kobo=final_price_dollars * 100,  # stored in cents
+            price_kobo=int(round(final_price_dollars * 100)),  # stored in cents
             currency=currency.strip().upper() if currency else "USD",
             is_active=True,
         )
@@ -764,7 +764,7 @@ class PlatformService:
         code: str,
         max_students: int,
         max_staff: int,
-        price_dollars: int,
+        price_dollars: Union[float, int],
         is_active: bool = True,
         currency: str = "USD",
         ip_address: str = "127.0.0.1",
@@ -785,15 +785,16 @@ class PlatformService:
             "code": plan.code,
             "max_students": plan.max_students,
             "max_staff": plan.max_staff,
-            "price_dollars": plan.price_kobo // 100,
+            "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
             "is_active": plan.is_active,
         }
 
+        final_price = float(price_dollars)
         plan.name = name.strip()
         plan.code = clean_code
         plan.max_students = max_students
         plan.max_staff = max_staff
-        plan.price_kobo = price_dollars * 100  # cents
+        plan.price_kobo = int(round(final_price * 100))  # cents
         plan.currency = currency.strip().upper() if currency else "USD"
         plan.is_active = is_active
 
@@ -812,7 +813,7 @@ class PlatformService:
                     "code": plan.code,
                     "max_students": plan.max_students,
                     "max_staff": plan.max_staff,
-                    "price_dollars": price_dollars,
+                    "price_dollars": final_price,
                     "is_active": plan.is_active,
                 }
             }),

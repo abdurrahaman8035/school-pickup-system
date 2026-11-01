@@ -595,8 +595,8 @@ async def create_subscription_plan(
     code: Optional[str] = Form(None),
     max_students: Optional[int] = Form(None),
     max_staff: Optional[int] = Form(None),
-    price_dollars: Optional[int] = Form(None),
-    price_naira: Optional[int] = Form(None),
+    price_dollars: Optional[float] = Form(None),
+    price_naira: Optional[float] = Form(None),
     currency: Optional[str] = Form("USD"),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
@@ -631,7 +631,7 @@ async def create_subscription_plan(
         code=code,
         max_students=int(max_students),
         max_staff=int(max_staff),
-        price_dollars=int(final_price),
+        price_dollars=float(final_price),
         currency=currency or "USD",
         ip_address=client_ip,
     )
@@ -648,7 +648,7 @@ async def create_subscription_plan(
                 "id": plan.id,
                 "name": plan.name,
                 "code": plan.code,
-                "price_dollars": plan.price_kobo // 100,
+                "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
                 "currency": plan.currency,
             }
         )
@@ -694,8 +694,8 @@ async def update_subscription_plan(
     code: Optional[str] = Form(None),
     max_students: Optional[int] = Form(None),
     max_staff: Optional[int] = Form(None),
-    price_dollars: Optional[int] = Form(None),
-    price_naira: Optional[int] = Form(None),
+    price_dollars: Optional[float] = Form(None),
+    price_naira: Optional[float] = Form(None),
     is_active: Optional[bool] = Form(True),
     currency: Optional[str] = Form("USD"),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
@@ -733,7 +733,7 @@ async def update_subscription_plan(
         code=code,
         max_students=int(max_students),
         max_staff=int(max_staff),
-        price_dollars=int(final_price),
+        price_dollars=float(final_price),
         is_active=bool(is_active),
         currency=currency or "USD",
         ip_address=client_ip,
@@ -751,7 +751,7 @@ async def update_subscription_plan(
                 "id": plan.id,
                 "name": plan.name,
                 "code": plan.code,
-                "price_dollars": plan.price_kobo // 100,
+                "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
                 "currency": plan.currency,
                 "is_active": plan.is_active,
                 "message": f"Plan '{plan.name}' updated successfully."

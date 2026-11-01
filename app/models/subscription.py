@@ -37,14 +37,23 @@ class SubscriptionPlan(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     @property
-    def price_dollars(self) -> int:
-        """Subscription price in whole dollars."""
-        return self.price_kobo // 100
+    def price_dollars(self) -> float:
+        """Subscription price in dollars (supports float or int)."""
+        val = self.price_kobo / 100.0
+        return int(val) if val.is_integer() else round(val, 2)
 
     @property
     def price_cents(self) -> int:
         """Subscription price in cents (minor currency unit)."""
         return self.price_kobo
+
+    @property
+    def price_formatted(self) -> str:
+        """Formatted display price, e.g. '14.99' or 'Custom'."""
+        if self.price_kobo == 0:
+            return "Custom"
+        val = self.price_kobo / 100.0
+        return f"{val:.2f}" if not val.is_integer() else f"{int(val)}"
 
     def __repr__(self) -> str:
         return f"<SubscriptionPlan code='{self.code}' max_students={self.max_students}>"

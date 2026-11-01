@@ -205,7 +205,7 @@
                                  style="width: {{ (info.count / metrics.total_schools * 100) if metrics.total_schools > 0 else 0 }}%">
                             </div>
                         </div>
-                        <div class="small text-muted mt-1">${{ "{:,}".format(info.price_dollars) }} / term</div>
+                        <div class="small text-muted mt-1">{% if info.price_dollars > 0 %}${{ "{:,.2f}".format(info.price_dollars) if info.price_dollars % 1 != 0 else "{:,}".format(info.price_dollars|int) }} / term{% else %}Custom Pricing{% endif %}</div>
                     </div>
                     {% else %}
                     <p class="text-muted small">No subscription plans defined.</p>
