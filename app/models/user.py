@@ -32,6 +32,7 @@ class User(Base, TimestampMixin):
         ForeignKey("schools.id", ondelete="CASCADE"), index=True, nullable=True
     )
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    username: Mapped[Optional[str]] = mapped_column(String(100), unique=True, index=True, nullable=True)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -93,6 +94,7 @@ class ParentProfile(Base, TimestampMixin):
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     emergency_contact_phone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     identification_number: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    display_password: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     # Relationships
     user: Mapped["User"] = relationship("User", back_populates="parent_profile")

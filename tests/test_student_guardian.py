@@ -434,16 +434,22 @@ def test_guardian_crud_and_child_linking_lifecycle(client: TestClient):
     detail = detail_resp.json()
     assert detail["first_name"] == "Amina"
     assert detail["email"] == unique_email
+    assert "username" in detail
+    assert detail["display_password"] == "Password123!"
     assert detail["children_count"] == 1
     assert detail["linked_children"][0]["student_id"] == student.id
 
-    # 3. Edit Guardian Details
+    # 3. Edit Guardian Details including Username and Password
+    new_username = f"amina_user_{secrets.token_hex(3)}"
+    new_password = "UpdatedPassword2026!"
     edit_resp = client.post(
         f"/admin/guardians/{guardian_id}/edit",
         json={
             "first_name": "Amina",
             "last_name": "Bello-Sani",
             "email": unique_email,
+            "username": new_username,
+            "password": new_password,
             "phone_number": "+2348099990000",
             "address": "99 Updated Avenue, Abuja",
             "emergency_contact_phone": "+2348099887766",
@@ -454,10 +460,26 @@ def test_guardian_crud_and_child_linking_lifecycle(client: TestClient):
     )
     assert edit_resp.status_code == 200
 
-    # Verify updated info
+    # Verify updated info and display of new credentials
     detail2 = client.get(f"/admin/guardians/{guardian_id}").json()
     assert detail2["last_name"] == "Bello-Sani"
     assert detail2["phone_number"] == "+2348099990000"
+    assert detail2["username"] == new_username
+    assert detail2["display_password"] == new_password
+
+    # Test that the parent can authenticate using their new username and password
+    login_as_parent = client.post(
+        "/auth/login",
+        json={"email": new_username, "password": new_password}
+    )
+    assert login_as_parent.status_code == 200
+    assert login_as_parent.json()["role"] == "PARENT"
+
+    # Re-login as Admin for remaining steps
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
 
     # 4. Link a second child
     if student2:

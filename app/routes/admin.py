@@ -479,6 +479,7 @@ async def create_guardian_route(
         first_name = data.get("first_name", "")
         last_name = data.get("last_name", "")
         email = data.get("email", "")
+        username = data.get("username")
         password = data.get("password", "")
         phone_number = data.get("phone_number")
         address = data.get("address")
@@ -494,6 +495,7 @@ async def create_guardian_route(
         first_name = form.get("first_name", "")
         last_name = form.get("last_name", "")
         email = form.get("email", "")
+        username = form.get("username") or None
         password = form.get("password", "")
         phone_number = form.get("phone_number") or None
         address = form.get("address") or None
@@ -518,6 +520,7 @@ async def create_guardian_route(
         last_name=last_name,
         email=email,
         password=password,
+        username=username,
         phone_number=phone_number,
         address=address,
         emergency_contact_phone=emergency_contact_phone,
@@ -569,6 +572,8 @@ async def edit_guardian_route(
         first_name = data.get("first_name", "")
         last_name = data.get("last_name", "")
         email = data.get("email", "")
+        username = data.get("username")
+        password = data.get("password")
         phone_number = data.get("phone_number")
         address = data.get("address")
         emergency_contact_phone = data.get("emergency_contact_phone")
@@ -579,6 +584,8 @@ async def edit_guardian_route(
         first_name = form.get("first_name", "")
         last_name = form.get("last_name", "")
         email = form.get("email", "")
+        username = form.get("username") or None
+        password = form.get("password") or None
         phone_number = form.get("phone_number") or None
         address = form.get("address") or None
         emergency_contact_phone = form.get("emergency_contact_phone") or None
@@ -593,6 +600,8 @@ async def edit_guardian_route(
         first_name=first_name,
         last_name=last_name,
         email=email,
+        username=username,
+        password=password,
         phone_number=phone_number,
         address=address,
         emergency_contact_phone=emergency_contact_phone,

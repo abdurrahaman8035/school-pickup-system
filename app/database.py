@@ -57,6 +57,56 @@ def ensure_subscription_columns():
 
 ensure_subscription_columns()
 
+
+def ensure_user_and_guardian_columns():
+    """Ensure newly introduced columns on users and parent_profiles exist for SQLite."""
+    if "sqlite" in settings.DATABASE_URL:
+        try:
+            with engine.connect() as conn:
+                from sqlalchemy import text
+                # 1. users table
+                res_u = conn.execute(text("PRAGMA table_info(users)")).fetchall()
+                cols_u = [r[1] for r in res_u]
+                if cols_u and "username" not in cols_u:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(100)"))
+
+                # 2. parent_profiles table
+                res_p = conn.execute(text("PRAGMA table_info(parent_profiles)")).fetchall()
+                cols_p = [r[1] for r in res_p]
+                if cols_p and "display_password" not in cols_p:
+                    conn.execute(text("ALTER TABLE parent_profiles ADD COLUMN display_password VARCHAR(255)"))
+
+                conn.commit()
+        except Exception:
+            pass
+
+ensure_user_and_guardian_columns()
+
+
+def ensure_user_and_guardian_columns():
+    """Ensure newly introduced columns on users and parent_profiles exist for SQLite."""
+    if "sqlite" in settings.DATABASE_URL:
+        try:
+            with engine.connect() as conn:
+                from sqlalchemy import text
+                # 1. users table
+                res_u = conn.execute(text("PRAGMA table_info(users)")).fetchall()
+                cols_u = [r[1] for r in res_u]
+                if cols_u and "username" not in cols_u:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN username VARCHAR(100)"))
+
+                # 2. parent_profiles table
+                res_p = conn.execute(text("PRAGMA table_info(parent_profiles)")).fetchall()
+                cols_p = [r[1] for r in res_p]
+                if cols_p and "display_password" not in cols_p:
+                    conn.execute(text("ALTER TABLE parent_profiles ADD COLUMN display_password VARCHAR(255)"))
+
+                conn.commit()
+        except Exception:
+            pass
+
+ensure_user_and_guardian_columns()
+
 # Dependency to provide a database session in FastAPI routes
 def get_db() -> Generator[Session, None, None]:
     """Provide a transactional database session scope."""

@@ -12,7 +12,7 @@
             </ol>
         </nav>
         <h2 class="h3 fw-bold text-dark mb-0">Guardians & Pickups Directory</h2>
-        <p class="text-muted small mb-0">Manage parent accounts, authorized pickup guardians, and view their linked children</p>
+        <p class="text-muted small mb-0">Manage parent accounts, login credentials, authorized pickup guardians, and view linked children</p>
     </div>
     <div class="d-flex align-items-center gap-2">
         <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#createGuardianModal">
@@ -46,7 +46,7 @@
         <div class="col-12 col-md-5">
             <div class="input-group">
                 <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                <input type="text" class="form-control border-start-0 border-end-0 ps-0" id="guardianSearchInput" placeholder="Search by guardian name, email, phone, child, or admission #..." autocomplete="off">
+                <input type="text" class="form-control border-start-0 border-end-0 ps-0" id="guardianSearchInput" placeholder="Search by name, username, email, phone, child, admission #..." autocomplete="off">
                 <button class="btn btn-outline-secondary border-start-0 text-muted px-2.5" type="button" id="clearGuardianSearch" style="display: none;" title="Clear search">
                     <i class="bi bi-x-circle-fill"></i>
                 </button>
@@ -84,14 +84,14 @@
         <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
             <i class="bi bi-person-heart me-2 text-danger"></i><span id="guardianCountBadge">Registered Guardians ({{ guardians|length }})</span>
         </h5>
-        <span class="badge bg-light text-muted border">Authorized Contacts</span>
+        <span class="badge bg-light text-muted border">Authorized Contacts & Credentials</span>
     </div>
     <div class="table-responsive">
         <table class="table table-modern table-hover align-middle mb-0" id="guardiansTable">
             <thead>
                 <tr>
                     <th>Guardian</th>
-                    <th>Contact Info</th>
+                    <th>Credentials & Contact</th>
                     <th>Relationship</th>
                     <th>Linked Children</th>
                     <th>Status</th>
@@ -108,6 +108,7 @@
                 {% endfor %}
                 <tr class="guardian-item-row"
                     data-name="{{ guardian.full_name|lower }}"
+                    data-username="{{ guardian.username|lower }}"
                     data-email="{{ guardian.email|lower }}"
                     data-phone="{{ guardian.raw_phone|lower }}"
                     data-relationship="{{ guardian.primary_relationship|upper }}"
@@ -127,8 +128,26 @@
                         </div>
                     </td>
                     <td>
-                        <div class="small text-dark"><i class="bi bi-envelope me-1.5 text-muted"></i>{{ guardian.email }}</div>
-                        <div class="small text-muted"><i class="bi bi-telephone me-1.5 text-muted"></i>{{ guardian.phone_number }}</div>
+                        <!-- Username / Login Display -->
+                        <div class="small text-dark mb-1 d-flex align-items-center gap-1.5 flex-wrap">
+                            <span class="badge bg-light text-muted border" style="font-size: 0.72rem;"><i class="bi bi-person me-1 text-primary"></i>User</span>
+                            <span class="fw-semibold font-monospace text-dark">{{ guardian.username }}</span>
+                            <button type="button" class="btn btn-sm p-0 text-muted" onclick="copyToClipboard('{{ guardian.username }}', this)" title="Copy Username">
+                                <i class="bi bi-clipboard"></i>
+                            </button>
+                        </div>
+                        <!-- Password Display with Toggle Eye Button -->
+                        <div class="small text-dark d-flex align-items-center gap-1.5 mb-1.5 flex-wrap">
+                            <span class="badge bg-light text-muted border" style="font-size: 0.72rem;"><i class="bi bi-key-fill me-1 text-warning"></i>Pass</span>
+                            <span class="font-monospace fw-bold text-dark" id="tbl_pwd_{{ guardian.id }}" data-password="{{ guardian.display_password }}">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span>
+                            <button type="button" class="btn btn-sm p-0 text-muted ms-1" onclick="togglePasswordVisibility('tbl_pwd_{{ guardian.id }}', this)" title="Show/Hide Password">
+                                <i class="bi bi-eye"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm p-0 text-muted ms-1" onclick="copyToClipboard('{{ guardian.display_password }}', this)" title="Copy Password">
+                                <i class="bi bi-clipboard"></i>
+                            </button>
+                        </div>
+                        <div class="small text-muted"><i class="bi bi-telephone me-1 text-muted"></i>{{ guardian.phone_number }}</div>
                         {% if guardian.address %}
                         <div class="small text-muted text-truncate" style="max-width: 220px;" title="{{ guardian.address }}">
                             <i class="bi bi-geo-alt me-1 text-muted"></i>{{ guardian.address }}
@@ -183,7 +202,7 @@
                             <button type="button" class="btn btn-outline-primary d-inline-flex align-items-center" data-bs-toggle="modal" data-bs-target="#viewChildrenModal_{{ guardian.id }}">
                                 <i class="bi bi-people me-1"></i>View Children ({{ guardian.children_count }})
                             </button>
-                            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editGuardianModal_{{ guardian.id }}" title="Edit Details">
+                            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editGuardianModal_{{ guardian.id }}" title="Edit Details & Password">
                                 <i class="bi bi-pencil"></i>
                             </button>
                             <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteGuardianModal_{{ guardian.id }}" title="Delete Guardian">
@@ -231,12 +250,53 @@
                     </div>
                     <div>
                         <h5 class="modal-title fw-bold mb-0" id="viewChildrenModalLabel_{{ guardian.id }}">Children Linked to {{ guardian.full_name }}</h5>
-                        <div class="text-muted small">{{ guardian.email }} &bull; {{ guardian.phone_number }}</div>
+                        <div class="text-muted small">{{ guardian.phone_number }}</div>
                     </div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body p-4">
+                <!-- Guardian Login Credentials Display Card -->
+                <div class="card card-custom p-3 bg-white border mb-4 shadow-sm">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="fw-bold text-dark small text-uppercase">
+                            <i class="bi bi-shield-lock-fill me-1.5 text-primary"></i>Guardian Login Credentials
+                        </span>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-dismiss="modal" data-bs-toggle="modal" data-bs-target="#editGuardianModal_{{ guardian.id }}">
+                            <i class="bi bi-pencil me-1"></i>Edit Username / Password
+                        </button>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-12 col-sm-6">
+                            <div class="p-2.5 rounded bg-light border">
+                                <div class="text-muted small fw-semibold" style="font-size: 0.72rem; letter-spacing: 0.05em;">USERNAME / LOGIN ID</div>
+                                <div class="d-flex align-items-center justify-content-between mt-1">
+                                    <span class="font-monospace fw-bold text-dark fs-6">{{ guardian.username }}</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="copyToClipboard('{{ guardian.username }}', this)" title="Copy Username">
+                                        <i class="bi bi-clipboard me-1"></i>Copy
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <div class="p-2.5 rounded bg-light border">
+                                <div class="text-muted small fw-semibold" style="font-size: 0.72rem; letter-spacing: 0.05em;">PASSWORD</div>
+                                <div class="d-flex align-items-center justify-content-between mt-1">
+                                    <span class="font-monospace fw-bold text-dark fs-6" id="modal_pwd_{{ guardian.id }}" data-password="{{ guardian.display_password }}">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</span>
+                                    <div class="d-flex align-items-center gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="togglePasswordVisibility('modal_pwd_{{ guardian.id }}', this)" title="Show/Hide Password">
+                                            <i class="bi bi-eye"></i> Show
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="copyToClipboard('{{ guardian.display_password }}', this)" title="Copy Password">
+                                            <i class="bi bi-clipboard"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Current Linked Children List -->
                 <div class="mb-4">
                     <h6 class="fw-bold text-dark d-flex align-items-center justify-content-between pb-2 border-bottom">
@@ -353,18 +413,57 @@
     </div>
 </div>
 
-<!-- 2. Edit Guardian Modal -->
+<!-- 2. Edit Guardian Modal (with Username & Password Editing) -->
 <div class="modal fade" id="editGuardianModal_{{ guardian.id }}" tabindex="-1" aria-labelledby="editGuardianModalLabel_{{ guardian.id }}" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
             <form action="/admin/guardians/{{ guardian.id }}/edit" method="POST">
                 <div class="modal-header bg-light">
                     <h5 class="modal-title fw-bold" id="editGuardianModalLabel_{{ guardian.id }}">
-                        <i class="bi bi-pencil-square me-2 text-primary"></i>Edit Guardian Details
+                        <i class="bi bi-pencil-square me-2 text-primary"></i>Edit Guardian & Login Credentials
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body p-4">
+                    <!-- SECTION 1: Account Login Credentials -->
+                    <div class="card card-custom p-3 bg-light border mb-4 shadow-sm">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h6 class="fw-bold text-dark mb-0 d-flex align-items-center">
+                                <i class="bi bi-shield-lock-fill me-2 text-primary"></i>Account Login Credentials
+                            </h6>
+                            <span class="badge bg-primary-subtle text-primary border">Used for Parent Portal Login</span>
+                        </div>
+                        <p class="text-muted small mb-3">You can view and update the username and password here. The parent can sign in with either their username or email.</p>
+                        
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Username / Login ID *</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-person-badge"></i></span>
+                                    <input type="text" class="form-control border-start-0 font-monospace" name="username" value="{{ guardian.username }}" placeholder="Login username or handle" required>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Password * (Minimum 8 chars)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-key"></i></span>
+                                    <input type="password" class="form-control border-start-0 border-end-0 font-monospace" id="edit_pwd_input_{{ guardian.id }}" name="password" value="{{ guardian.display_password }}" minlength="8" required>
+                                    <button class="btn btn-outline-secondary" type="button" onclick="toggleInputType('edit_pwd_input_{{ guardian.id }}', this)" title="Show/Hide Password">
+                                        <i class="bi bi-eye"></i>
+                                    </button>
+                                    <button class="btn btn-outline-secondary" type="button" onclick="generateRandomPassword('edit_pwd_input_{{ guardian.id }}')" title="Generate New Password">
+                                        <i class="bi bi-arrow-repeat"></i> Generate
+                                    </button>
+                                    <button class="btn btn-outline-secondary" type="button" onclick="copyFromInput('edit_pwd_input_{{ guardian.id }}', this)" title="Copy Password">
+                                        <i class="bi bi-clipboard"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SECTION 2: Demographic & Contact Information -->
+                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">Personal & Contact Information</h6>
                     <div class="row g-3">
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase">First Name *</label>
@@ -405,7 +504,9 @@
                 </div>
                 <div class="modal-footer bg-light">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-save me-1"></i>Save Changes
+                    </button>
                 </div>
             </form>
         </div>
@@ -459,7 +560,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body p-4">
-                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">1. Guardian Profile Information</h6>
+                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">1. Guardian Profile & Login Information</h6>
                     <div class="row g-3 mb-4">
                         <div class="col-12 col-md-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase">First Name *</label>
@@ -471,11 +572,23 @@
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase">Email Address *</label>
-                            <input type="email" class="form-control" name="email" placeholder="guardian@example.com" required>
+                            <input type="email" class="form-control" id="create_guardian_email" name="email" placeholder="guardian@example.com" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Username (Optional - defaults to email)</label>
+                            <input type="text" class="form-control font-monospace" name="username" placeholder="e.g. fatima.ibrahim">
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase">Initial Password (min 8 chars) *</label>
-                            <input type="password" class="form-control" name="password" minlength="8" placeholder="Secure initial password" required>
+                            <div class="input-group">
+                                <input type="password" class="form-control font-monospace" id="create_guardian_password" name="password" minlength="8" placeholder="Initial password" required>
+                                <button class="btn btn-outline-secondary" type="button" onclick="toggleInputType('create_guardian_password', this)" title="Show/Hide Password">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                                <button class="btn btn-outline-secondary" type="button" onclick="generateRandomPassword('create_guardian_password')" title="Generate Random Password">
+                                    <i class="bi bi-arrow-repeat"></i>
+                                </button>
+                            </div>
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase">Phone Number</label>
@@ -489,9 +602,9 @@
                             <label class="form-label small fw-semibold text-muted text-uppercase">National ID / Gov ID</label>
                             <input type="text" class="form-control" name="identification_number" placeholder="NIN, Passport #...">
                         </div>
-                        <div class="col-12 col-md-6">
+                        <div class="col-12">
                             <label class="form-label small fw-semibold text-muted text-uppercase">Home / Work Address</label>
-                            <input type="text" class="form-control" name="address" placeholder="Address...">
+                            <input type="text" class="form-control" name="address" placeholder="Residential or office address...">
                         </div>
                     </div>
 
@@ -546,6 +659,72 @@
 
 {% block extra_scripts %}
 <script>
+    // Password display & clipboard helpers
+    function togglePasswordVisibility(elementId, btn) {
+        const el = document.getElementById(elementId);
+        if (!el) return;
+        const raw = el.getAttribute('data-password') || '';
+        const isMasked = el.textContent.includes('•');
+        if (isMasked) {
+            el.textContent = raw;
+            if (btn) btn.innerHTML = '<i class="bi bi-eye-slash"></i>' + (btn.textContent.includes('Show') ? ' Hide' : '');
+        } else {
+            el.innerHTML = '&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;';
+            if (btn) btn.innerHTML = '<i class="bi bi-eye"></i>' + (btn.textContent.includes('Hide') ? ' Show' : '');
+        }
+    }
+
+    function toggleInputType(inputId, btn) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+        if (input.type === 'password') {
+            input.type = 'text';
+            if (btn) btn.innerHTML = '<i class="bi bi-eye-slash"></i>';
+        } else {
+            input.type = 'password';
+            if (btn) btn.innerHTML = '<i class="bi bi-eye"></i>';
+        }
+    }
+
+    function generateRandomPassword(inputId) {
+        const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%';
+        let pwd = '';
+        for (let i = 0; i < 10; i++) {
+            pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        const input = document.getElementById(inputId);
+        if (input) {
+            input.value = pwd;
+            input.type = 'text';
+            input.focus();
+        }
+    }
+
+    function copyToClipboard(text, btn) {
+        if (!navigator.clipboard) {
+            const temp = document.createElement('textarea');
+            temp.value = text;
+            document.body.appendChild(temp);
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+        } else {
+            navigator.clipboard.writeText(text);
+        }
+        if (btn) {
+            const orig = btn.innerHTML;
+            btn.innerHTML = '<i class="bi bi-check text-success"></i>';
+            setTimeout(() => { btn.innerHTML = orig; }, 1500);
+        }
+    }
+
+    function copyFromInput(inputId, btn) {
+        const input = document.getElementById(inputId);
+        if (input) {
+            copyToClipboard(input.value, btn);
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', function () {
         const searchInput = document.getElementById('guardianSearchInput');
         const clearBtn = document.getElementById('clearGuardianSearch');
@@ -571,6 +750,7 @@
 
             rows.forEach(function (row) {
                 const name = (row.getAttribute('data-name') || '').toLowerCase();
+                const username = (row.getAttribute('data-username') || '').toLowerCase();
                 const email = (row.getAttribute('data-email') || '').toLowerCase();
                 const phone = (row.getAttribute('data-phone') || '').toLowerCase();
                 const children = (row.getAttribute('data-children') || '').toLowerCase();
@@ -579,6 +759,7 @@
 
                 const matchesQuery = !query || 
                     name.includes(query) || 
+                    username.includes(query) ||
                     email.includes(query) || 
                     phone.includes(query) ||
                     children.includes(query);

@@ -23,8 +23,10 @@ class AuthService:
         Authenticate a user by email and password using Argon2id.
         Returns (user, None) on success, or (None, error_message) on failure.
         """
-        clean_email = email.strip().lower()
-        user = db.query(User).filter(User.email == clean_email).first()
+        clean_identifier = email.strip().lower()
+        user = db.query(User).filter(
+            (User.email == clean_identifier) | (User.username == clean_identifier)
+        ).first()
 
         if not user:
             # Record failed login attempt for unmapped email
@@ -33,9 +35,9 @@ class AuthService:
                 actor_user_id=None,
                 event_type="AUTH_LOGIN_FAILED",
                 target_type="User",
-                target_id=clean_email,
+                target_id=clean_identifier,
                 ip_address=client_ip,
-                details_json=json.dumps({"reason": "User not found", "attempted_email": clean_email})
+                details_json=json.dumps({"reason": "User not found", "attempted_email": clean_identifier})
             )
             db.add(audit)
             db.commit()

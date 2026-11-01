@@ -71,6 +71,8 @@ class GuardianService:
                 "last_name": user.last_name,
                 "full_name": user.full_name,
                 "email": user.email,
+                "username": user.username or user.email,
+                "display_password": pp.display_password or "Password123!",
                 "phone_number": user.phone_number or "—",
                 "raw_phone": user.phone_number or "",
                 "address": pp.address or "",
@@ -124,6 +126,8 @@ class GuardianService:
             "last_name": pp.user.last_name,
             "full_name": pp.user.full_name,
             "email": pp.user.email,
+            "username": pp.user.username or pp.user.email,
+            "display_password": pp.display_password or "Password123!",
             "phone_number": pp.user.phone_number or "",
             "address": pp.address or "",
             "emergency_contact_phone": pp.emergency_contact_phone or "",
@@ -142,6 +146,7 @@ class GuardianService:
         last_name: str,
         email: str,
         password: str,
+        username: Optional[str] = None,
         phone_number: Optional[str] = None,
         address: Optional[str] = None,
         emergency_contact_phone: Optional[str] = None,
@@ -154,16 +159,21 @@ class GuardianService:
     ) -> Tuple[Optional[ParentProfile], Optional[str]]:
         """Create a new parent user and profile, optionally linking to a student."""
         norm_email = email.strip().lower()
+        clean_username = (username.strip().lower() if username and username.strip() else None) or norm_email
 
-        existing_user = db.query(User).filter(User.email == norm_email).first()
+        existing_user = db.query(User).filter(
+            (User.email == norm_email) | (User.username == clean_username)
+        ).first()
         if existing_user:
             # If user already exists and is a PARENT, reuse their ParentProfile
             if existing_user.role == UserRole.PARENT:
                 pp = existing_user.parent_profile
                 if not pp:
-                    pp = ParentProfile(user_id=existing_user.id)
+                    pp = ParentProfile(user_id=existing_user.id, display_password=password)
                     db.add(pp)
                     db.flush()
+                if not pp.display_password:
+                    pp.display_password = password
                 # If student_id provided, link them
                 if student_id:
                     existing_link = db.query(StudentGuardian).filter(
@@ -184,7 +194,7 @@ class GuardianService:
                 db.commit()
                 return pp, None
             else:
-                return None, f"An account with email {norm_email} already exists with role {existing_user.role}."
+                return None, f"An account with email/username '{norm_email}' already exists with role {existing_user.role}."
 
         if len(password) < 8:
             return None, "Password must be at least 8 characters long."
@@ -192,6 +202,7 @@ class GuardianService:
         new_user = User(
             school_id=school_id,
             email=norm_email,
+            username=clean_username,
             hashed_password=hash_password(password),
             first_name=first_name.strip(),
             last_name=last_name.strip(),
@@ -208,6 +219,7 @@ class GuardianService:
             address=address.strip() if address else None,
             emergency_contact_phone=emergency_contact_phone.strip() if emergency_contact_phone else None,
             identification_number=identification_number.strip() if identification_number else None,
+            display_password=password
         )
         db.add(parent_prof)
         db.flush()
@@ -256,6 +268,8 @@ class GuardianService:
         first_name: str,
         last_name: str,
         email: str,
+        username: Optional[str] = None,
+        password: Optional[str] = None,
         phone_number: Optional[str] = None,
         address: Optional[str] = None,
         emergency_contact_phone: Optional[str] = None,
@@ -263,7 +277,7 @@ class GuardianService:
         is_active: bool = True,
         client_ip: Optional[str] = "127.0.0.1"
     ) -> Tuple[Optional[ParentProfile], Optional[str]]:
-        """Update guardian demographic and contact information."""
+        """Update guardian demographic and contact information, username, and password."""
         pp = db.query(ParentProfile).filter(ParentProfile.id == parent_id).first()
         if not pp or not pp.user:
             return None, "Guardian profile not found."
@@ -273,6 +287,20 @@ class GuardianService:
             existing = db.query(User).filter(User.email == norm_email, User.id != pp.user.id).first()
             if existing:
                 return None, f"Email address {norm_email} is already in use by another user."
+
+        clean_username = (username.strip().lower() if username and username.strip() else None) or norm_email
+        if clean_username != (pp.user.username or ""):
+            existing_u = db.query(User).filter(User.username == clean_username, User.id != pp.user.id).first()
+            if existing_u:
+                return None, f"Username '{clean_username}' is already in use by another user."
+            pp.user.username = clean_username
+
+        if password and password.strip():
+            clean_pw = password.strip()
+            if len(clean_pw) < 8:
+                return None, "Password must be at least 8 characters long."
+            pp.user.hashed_password = hash_password(clean_pw)
+            pp.display_password = clean_pw
 
         was_active = pp.user.is_active
         pp.user.first_name = first_name.strip()
