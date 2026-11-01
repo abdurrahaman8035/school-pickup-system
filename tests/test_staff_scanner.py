@@ -102,3 +102,98 @@ def test_scanner_mode_mismatch_rejected(client: TestClient):
     )
     assert val_resp.status_code == 400
     assert "Wrong scanner mode" in val_resp.json()["detail"]
+
+
+def test_staff_manual_entry_page_and_filter_structure(client: TestClient):
+    """Verify manual entry page loads with high-performance search filter and correct DOM attributes."""
+    client.post(
+        "/auth/login",
+        json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    resp = client.get("/staff/manual-entry")
+    assert resp.status_code == 200
+    html = resp.text
+
+    # Search filter and status tabs present
+    assert 'id="studentSearch"' in html
+    assert 'id="clearSearchBtn"' in html
+    assert 'filter-tab' in html
+    assert 'data-filter="NOT_ARRIVED"' in html
+    assert 'data-filter="ON_CAMPUS"' in html
+    assert 'data-filter="PICKED_UP"' in html
+
+    # Modals for check-in and release present
+    assert 'id="arrivalModal"' in html
+    assert 'id="releaseModal"' in html
+
+    # Students listed with searchable data attributes
+    assert 'data-name=' in html
+    assert 'data-admission=' in html
+    assert 'data-class=' in html
+    assert 'data-status=' in html
+
+    # Critical CSS check: student-item root element must NOT contain d-flex class
+    # which would override display: none due to Bootstrap's !important specificity
+    import re
+    student_item_classes = re.findall(r'class="([^"]*student-item[^"]*)"', html)
+    assert len(student_item_classes) > 0
+    for cls_str in student_item_classes:
+        classes = cls_str.split()
+        assert "d-flex" not in classes, f"student-item root element has 'd-flex' which breaks filtering: {cls_str}"
+
+
+def test_manual_arrival_and_pickup_endpoints(client: TestClient):
+    """Verify manual arrival check-in and manual release endpoints work directly."""
+    # 1. Login as staff
+    client.post(
+        "/auth/login",
+        json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    db: Session = SessionLocal()
+    from app.models.attendance import ArrivalRecord, PickupRecord
+    from datetime import date
+    student = db.query(Student).filter(Student.admission_number == "GWA/2026/003").first()
+    student_id = student.id
+
+    # Clean existing today records for clean test run
+    existing_arr = db.query(ArrivalRecord).filter(
+        ArrivalRecord.student_id == student_id,
+        ArrivalRecord.arrival_date == date.today()
+    ).first()
+    if existing_arr:
+        db.query(PickupRecord).filter(PickupRecord.arrival_id == existing_arr.id).delete()
+        db.delete(existing_arr)
+        db.commit()
+    db.close()
+
+    # 2. Test manual arrival
+    arr_resp = client.post(
+        "/staff/arrivals/manual",
+        json={
+            "student_id": student_id,
+            "notes": "Parent phone battery dead; manual check-in recorded by staff"
+        }
+    )
+    assert arr_resp.status_code == 200
+    assert arr_resp.json()["status"] == "ON_CAMPUS"
+
+    # 3. Test manual release
+    db = SessionLocal()
+    from app.models.user import ParentProfile
+    guardian_link = db.query(Student).filter(Student.id == student_id).first().guardian_links[0]
+    parent_profile_id = guardian_link.parent_id
+    db.close()
+
+    pickup_resp = client.post(
+        "/staff/pickups/manual",
+        json={
+            "student_id": student_id,
+            "parent_profile_id": parent_profile_id,
+            "notes": "Manual verified pickup release"
+        }
+    )
+    assert pickup_resp.status_code == 200
+    assert pickup_resp.json()["verification_outcome"] == "VERIFIED_GUARDIAN"
+

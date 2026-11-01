@@ -11,7 +11,7 @@ from app.database import get_db
 from app.dependencies import require_role
 from app.models.user import User, UserRole
 from app.models.student import Student
-from app.models.attendance import ArrivalStatus, PickupVerificationOutcome
+from app.models.attendance import ArrivalRecord, ArrivalStatus, PickupRecord, PickupVerificationOutcome
 from app.schemas.attendance import (
     ArrivalCreateRequest,
     ArrivalResponse,
@@ -306,28 +306,111 @@ async def list_today_pickups(
 
 
 # ==========================================
-# 5. Manual Lookup & Check-In
+# 5. Manual Lookup, Check-In & Release
 # ==========================================
 
 @router.get("/manual-entry")
 async def manual_entry_page(
     request: Request,
     db: Session = Depends(get_db),
+    success: Optional[str] = None,
+    error: Optional[str] = None,
     current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))
 ):
-    """Manual student lookup and check-in interface for phone-less or exception situations."""
+    """Manual student lookup and check-in/release interface for phone-less or exception situations."""
     students = (
         db.query(Student)
         .filter(Student.school_id == current_user.school_id, Student.is_active == True)
         .order_by(Student.last_name, Student.first_name)
         .all()
     )
+
+    # Query today's arrival records
+    today_arrivals = {
+        a.student_id: a
+        for a in db.query(ArrivalRecord).filter(
+            ArrivalRecord.school_id == current_user.school_id,
+            ArrivalRecord.arrival_date == date.today()
+        ).all()
+    }
+
+    # Query school administrators for emergency approval dropdown
+    admins = (
+        db.query(User)
+        .filter(
+            User.school_id == current_user.school_id,
+            User.role == UserRole.SCHOOL_ADMIN,
+            User.is_active == True
+        )
+        .all()
+    )
+
+    # Enrich students with real-time arrival/pickup status & authorized guardians
+    student_items = []
+    for s in students:
+        arr = today_arrivals.get(s.id)
+        status_code = "NOT_ARRIVED"
+        arrival_time_str = None
+        if arr:
+            status_code = arr.status.value if hasattr(arr.status, "value") else str(arr.status)
+            arrival_time_str = arr.arrival_time.strftime("%H:%M") if arr.arrival_time else None
+
+        guardians = []
+        for g in s.guardian_links:
+            if g.is_active and g.can_pickup and g.parent and g.parent.user:
+                rel = g.relationship_type.value if hasattr(g.relationship_type, "value") else str(g.relationship_type)
+                guardians.append({
+                    "parent_profile_id": g.parent_id,
+                    "name": g.parent.user.full_name,
+                    "relationship": rel.replace("_", " ").title(),
+                    "phone": g.parent.user.phone_number or ""
+                })
+
+        student_items.append({
+            "id": s.id,
+            "full_name": s.full_name,
+            "first_name": s.first_name,
+            "last_name": s.last_name,
+            "admission_number": s.admission_number,
+            "class_name": s.class_group.name if s.class_group else "General",
+            "gender": s.gender,
+            "status": status_code,
+            "arrival_time": arrival_time_str,
+            "guardians": guardians
+        })
+
     return templates.TemplateResponse(
         request=request,
         name="staff/manual_entry.html",
         context={
             "current_user": current_user,
             "students": students,
-            "today_date": date.today()
+            "student_items": student_items,
+            "admins": admins,
+            "today_date": date.today(),
+            "success": success,
+            "error": error
         }
     )
+
+
+@router.post("/arrivals/manual", response_model=ArrivalResponse)
+async def manual_arrival_alias(
+    req: ArrivalCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))
+):
+    """Direct alias for manual arrival check-in."""
+    return await confirm_arrival_endpoint(req=req, request=request, db=db, current_user=current_user)
+
+
+@router.post("/pickups/manual", response_model=PickupResponse)
+async def manual_pickup_alias(
+    req: PickupConfirmRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))
+):
+    """Direct alias for manual verified pickup release."""
+    return await confirm_pickup_endpoint(req=req, request=request, db=db, current_user=current_user)

@@ -4,82 +4,295 @@
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-12 col-lg-8">
+    <div class="col-12 col-lg-9">
+        <!-- Main Card -->
         <div class="card card-custom p-4 bg-white mb-4">
-            <div class="d-flex justify-content-between align-items-center mb-3 border-bottom pb-2">
+            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-3 border-bottom pb-3">
                 <div>
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="badge-role badge-staff d-inline-flex align-items-center">
+                            <i class="bi bi-pencil-square me-1"></i>Manual Gate Entry
+                        </span>
+                        <span class="badge bg-light text-muted border font-monospace">{{ current_user.school.code }}</span>
+                    </div>
                     <h3 class="fw-bold mb-0 text-dark">Manual Gate Check-In & Release</h3>
-                    <p class="text-muted small mb-0">Use when parent device is broken, discharged, or unavailable.</p>
+                    <p class="text-muted small mb-0">Direct attendance recording for dead batteries, missing phones, or supervisor exceptions.</p>
                 </div>
-                <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
-                    &larr; Hub
-                </a>
+                <div class="d-flex gap-2">
+                    <a href="/staff/scanner/dropoff" class="btn btn-outline-success btn-sm d-inline-flex align-items-center">
+                        <i class="bi bi-qr-code me-1"></i> Scanner
+                    </a>
+                    <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                        &larr; Hub
+                    </a>
+                </div>
             </div>
 
-            <!-- Student Search Filter -->
+            <!-- Flash Messages -->
+            {% if success %}
+            <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 mb-3" role="alert">
+                <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+                <div>{{ success }}</div>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+            {% endif %}
+            {% if error %}
+            <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 mb-3" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+                <div>{{ error }}</div>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+            {% endif %}
+
+            <!-- Search and Filter Bar -->
             <div class="mb-3">
-                <label for="studentSearch" class="form-label small fw-semibold text-muted text-uppercase mb-1">Filter Students:</label>
+                <label for="studentSearch" class="form-label small fw-semibold text-muted text-uppercase mb-1">Search & Filter Students:</label>
                 <div class="input-group">
                     <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                    <input type="text" id="studentSearch" class="form-control border-start-0 ps-0" placeholder="Search student name or admission number...">
+                    <input type="text" id="studentSearch" class="form-control border-start-0 border-end-0 ps-0" placeholder="Type student name, admission number, or class...">
+                    <button class="btn btn-outline-secondary border-start-0" type="button" id="clearSearchBtn" title="Clear filter" style="display: none;">
+                        <i class="bi bi-x-circle-fill text-muted"></i>
+                    </button>
                 </div>
+            </div>
+
+            <!-- Status Filter Tabs -->
+            <div class="d-flex gap-1.5 flex-wrap mb-3">
+                <button type="button" class="btn btn-sm btn-primary filter-tab active" data-filter="all">
+                    All Enrolled (<span id="countAll">{{ student_items|length }}</span>)
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-warning text-dark filter-tab" data-filter="NOT_ARRIVED">
+                    <i class="bi bi-clock me-1"></i>Not Arrived (<span id="countNotArrived">0</span>)
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-success filter-tab" data-filter="ON_CAMPUS">
+                    <i class="bi bi-check-circle me-1"></i>On Campus (<span id="countOnCampus">0</span>)
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary filter-tab" data-filter="PICKED_UP">
+                    <i class="bi bi-house-door me-1"></i>Picked Up (<span id="countPickedUp">0</span>)
+                </button>
+            </div>
+
+            <!-- Live Status Feedback Counter -->
+            <div class="d-flex justify-content-between align-items-center small text-muted mb-2 px-1">
+                <span id="resultsCount">Showing all students</span>
+                <span>Sorted alphabetically</span>
             </div>
 
             <!-- Student Directory List for Quick Selection -->
-            <div class="list-group mb-4" id="studentListGroup" style="max-height: 400px; overflow-y: auto;">
-                {% for student in students %}
-                <div class="list-group-item list-group-item-action d-flex justify-content-between align-items-center student-item py-2.5"
-                     data-name="{{ student.full_name|lower }}"
-                     data-admission="{{ student.admission_number|lower }}"
-                     data-id="{{ student.id }}">
-                    <div class="d-flex align-items-center gap-2.5">
-                        <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center" style="width: 34px; height: 34px; font-size: 0.85rem;">
-                            {{ student.first_name[0] if student.first_name else 'S' }}
+            <div class="list-group mb-3 border rounded-3" id="studentListGroup" style="max-height: 480px; overflow-y: auto;">
+                {% for s in student_items %}
+                <div class="list-group-item list-group-item-action student-item py-3 px-3 border-bottom"
+                     data-name="{{ s.full_name|lower }}"
+                     data-first="{{ s.first_name|lower }}"
+                     data-last="{{ s.last_name|lower }}"
+                     data-admission="{{ s.admission_number|lower }}"
+                     data-class="{{ s.class_name|lower }}"
+                     data-status="{{ s.status }}"
+                     data-id="{{ s.id }}">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <!-- Student Identity -->
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center shadow-sm" style="width: 40px; height: 40px; font-size: 0.95rem;">
+                                {{ s.first_name[0] if s.first_name else 'S' }}
+                            </div>
+                            <div>
+                                <div class="d-flex align-items-center gap-2 mb-0.5">
+                                    <h6 class="fw-bold mb-0 text-dark">{{ s.full_name }}</h6>
+                                    <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.72rem;">{{ s.admission_number }}</span>
+                                </div>
+                                <div class="text-muted small">
+                                    <i class="bi bi-mortarboard me-1"></i>{{ s.class_name }}
+                                    {% if s.status == 'ON_CAMPUS' and s.arrival_time %}
+                                        &bull; <span class="text-success"><i class="bi bi-clock me-0.5"></i>Arrived at {{ s.arrival_time }}</span>
+                                    {% elif s.status == 'PICKED_UP' %}
+                                        &bull; <span class="text-secondary"><i class="bi bi-check2-circle me-0.5"></i>Departed today</span>
+                                    {% endif %}
+                                </div>
+                            </div>
                         </div>
-                        <div>
-                            <h6 class="fw-bold mb-0 text-dark">{{ student.full_name }}</h6>
-                            <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.72rem;">{{ student.admission_number }}</span>
-                            <small class="text-muted">&bull; {{ student.class_group.name if student.class_group else "General" }}</small>
+
+                        <!-- Status Badge & Action Buttons -->
+                        <div class="d-flex align-items-center gap-2">
+                            {% if s.status == 'NOT_ARRIVED' %}
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2.5 py-1.5 rounded-pill small">
+                                    <i class="bi bi-circle me-1"></i>Not Arrived
+                                </span>
+                                <button type="button" class="btn btn-sm btn-success btn-arrival shadow-sm d-inline-flex align-items-center"
+                                        data-id="{{ s.id }}" data-name="{{ s.full_name }}" data-adm="{{ s.admission_number }}">
+                                    <i class="bi bi-box-arrow-in-right me-1.5"></i>Check-In
+                                </button>
+                            {% elif s.status == 'ON_CAMPUS' %}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1.5 rounded-pill small">
+                                    <span class="pulse-dot pulse-dot-success"></span>On Campus
+                                </span>
+                                <button type="button" class="btn btn-sm btn-primary btn-release shadow-sm d-inline-flex align-items-center"
+                                        data-id="{{ s.id }}" data-name="{{ s.full_name }}" data-adm="{{ s.admission_number }}"
+                                        data-guardians='{{ s.guardians|tojson }}'>
+                                    <i class="bi bi-shield-check me-1.5"></i>Release Child
+                                </button>
+                            {% elif s.status == 'PICKED_UP' %}
+                                <span class="badge bg-secondary-subtle text-secondary border px-2.5 py-1.5 rounded-pill small">
+                                    <i class="bi bi-check2-all me-1"></i>Picked Up
+                                </span>
+                                <button type="button" class="btn btn-sm btn-light border text-muted" disabled>
+                                    <i class="bi bi-check-lg me-1"></i>Released
+                                </button>
+                            {% endif %}
                         </div>
-                    </div>
-                    <div class="btn-group btn-group-sm">
-                        <button type="button" class="btn btn-outline-success btn-arrival" data-id="{{ student.id }}" data-name="{{ student.full_name }}">
-                            <i class="bi bi-box-arrow-in-right me-1"></i> Arrive
-                        </button>
                     </div>
                 </div>
                 {% endfor %}
             </div>
 
-            <div class="alert alert-light border small text-muted rounded-3">
-                <i class="bi bi-info-circle-fill text-primary me-1"></i>
-                <strong>Audit Compliance:</strong> Every manual gate entry requires a brief explanatory note and is permanently recorded under the logged-in staff member's credentials.
+            <!-- Empty Search Results Message (Hidden by default) -->
+            <div id="noResults" class="text-center py-5 text-muted d-none border rounded-3 bg-light mb-3">
+                <i class="bi bi-search fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                <h6 class="fw-bold text-dark mb-1">No matching students found</h6>
+                <p class="small text-muted mb-2" id="noResultsSubtext">Check the name or admission number spelling.</p>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="btnResetSearch">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Reset Filter
+                </button>
+            </div>
+
+            <!-- Audit Notice -->
+            <div class="alert alert-light border small text-muted rounded-3 mb-0">
+                <i class="bi bi-shield-lock-fill text-primary me-1"></i>
+                <strong>Audit Compliance:</strong> Every manual gate entry or child release is permanently recorded with your operator ID (<code>{{ current_user.email }}</code>) and requires an explanatory note.
             </div>
         </div>
     </div>
 </div>
 
-<!-- Arrival Modal -->
+<!-- Modal 1: Manual Arrival Check-In -->
 <div class="modal fade" id="arrivalModal" tabindex="-1" aria-labelledby="arrivalModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title fw-bold" id="arrivalModalLabel">
-                    <i class="bi bi-box-arrow-in-right me-2 text-success"></i>Record Manual Arrival
+                    <i class="bi bi-box-arrow-in-right me-2 text-success"></i>Manual Gate Arrival Check-In
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
-                <p>Confirming manual gate check-in for <strong id="modalStudentName" class="text-dark"></strong>.</p>
-                <input type="hidden" id="modalStudentId">
-                <div class="mb-3">
-                    <label for="arrivalNotes" class="form-label small fw-semibold text-muted text-uppercase">Reason / Observation Notes:</label>
-                    <textarea id="arrivalNotes" class="form-control" rows="2" placeholder="e.g. Brought by authorized mother; parent phone battery was flat."></textarea>
+                <div class="p-3 bg-success bg-opacity-10 border border-success border-opacity-25 rounded-3 mb-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-success text-white">Drop-Off</span>
+                        <strong class="text-dark fs-6" id="arrivalStudentName"></strong>
+                    </div>
+                    <div class="small text-muted font-monospace mt-1" id="arrivalStudentAdm"></div>
                 </div>
+                <input type="hidden" id="arrivalStudentId">
+                <div class="mb-3">
+                    <label for="arrivalNotes" class="form-label small fw-semibold text-muted text-uppercase">Reason / Staff Observation Note *</label>
+                    <textarea id="arrivalNotes" class="form-control" rows="3" placeholder="e.g. Brought by mother; phone battery was flat / device unavailable."></textarea>
+                    <div class="form-text small">This note is recorded in the immutable security audit trail.</div>
+                </div>
+                <div id="arrivalErrorAlert" class="alert alert-danger small d-none mb-0"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-success" id="btnSubmitArrivalModal">Confirm Arrival</button>
+                <button type="button" class="btn btn-success shadow-sm" id="btnSubmitArrivalModal">
+                    <i class="bi bi-check2-circle me-1.5"></i>Confirm Arrival Check-In
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal 2: Manual Pick-Up Release -->
+<div class="modal fade" id="releaseModal" tabindex="-1" aria-labelledby="releaseModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="releaseModalLabel">
+                    <i class="bi bi-shield-check me-2 text-primary"></i>Manual Child Departure Release
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="p-3 bg-primary bg-opacity-10 border border-primary border-opacity-25 rounded-3 mb-3">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-primary text-white">Pick-Up</span>
+                        <strong class="text-dark fs-6" id="releaseStudentName"></strong>
+                    </div>
+                    <div class="small text-muted font-monospace mt-1" id="releaseStudentAdm"></div>
+                </div>
+                <input type="hidden" id="releaseStudentId">
+
+                <!-- Mode Selection: Authorized Guardian vs Emergency Override -->
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold text-muted text-uppercase mb-1">Release Type:</label>
+                    <div class="d-flex gap-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="releaseType" id="typeGuardian" value="guardian" checked>
+                            <label class="form-check-label small fw-semibold text-dark" for="typeGuardian">
+                                Authorized Guardian
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="releaseType" id="typeOverride" value="override">
+                            <label class="form-check-label small fw-semibold text-danger" for="typeOverride">
+                                Emergency / Non-Guardian Override
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section A: Authorized Guardian Selector -->
+                <div id="guardianSection" class="mb-3">
+                    <label for="guardianSelect" class="form-label small fw-semibold text-muted text-uppercase">Select Present Guardian *</label>
+                    <select id="guardianSelect" class="form-select">
+                        <option value="">-- Choose verified guardian present at gate --</option>
+                    </select>
+                    <div class="form-text small" id="noGuardiansWarning" style="display: none;">
+                        <span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>No authorized pickup guardians found. Use Emergency Override if authorized by administrator.</span>
+                    </div>
+                </div>
+
+                <!-- Section B: Emergency Override Fields (Hidden by default) -->
+                <div id="overrideSection" class="p-3 bg-danger bg-opacity-10 border border-danger border-opacity-25 rounded-3 mb-3 d-none">
+                    <h6 class="fw-bold text-danger mb-2 small text-uppercase">Emergency Authorization Required</h6>
+                    
+                    <div class="mb-2">
+                        <label for="overrideAdminSelect" class="form-label small fw-semibold text-dark">Approving School Administrator *</label>
+                        <select id="overrideAdminSelect" class="form-select form-select-sm">
+                            <option value="">-- Select approving school administrator --</option>
+                            {% for adm in admins %}
+                            <option value="{{ adm.id }}">{{ adm.full_name }} ({{ adm.email }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label for="overrideCollectorName" class="form-label small fw-semibold text-dark">Collector Full Name *</label>
+                            <input type="text" id="overrideCollectorName" class="form-control form-control-sm" placeholder="e.g. Uncle Emeka Okafor">
+                        </div>
+                        <div class="col-6">
+                            <label for="overrideCollectorPhone" class="form-label small fw-semibold text-dark">Collector Phone Number</label>
+                            <input type="tel" id="overrideCollectorPhone" class="form-control form-control-sm" placeholder="+234...">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label for="overrideReason" class="form-label small fw-semibold text-dark">Emergency Justification *</label>
+                        <textarea id="overrideReason" class="form-control form-control-sm" rows="2" placeholder="e.g. Mother called school office confirming emergency pickup due to travel delay."></textarea>
+                    </div>
+                </div>
+
+                <!-- Common Notes Field -->
+                <div class="mb-3">
+                    <label for="releaseNotes" class="form-label small fw-semibold text-muted text-uppercase">Gate Release Notes</label>
+                    <textarea id="releaseNotes" class="form-control" rows="2" placeholder="e.g. Physical ID sighted; confirmed by staff at pickup zone."></textarea>
+                </div>
+
+                <div id="releaseErrorAlert" class="alert alert-danger small d-none mb-0"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary shadow-sm" id="btnSubmitReleaseModal">
+                    <i class="bi bi-shield-check me-1.5"></i>Execute Child Release
+                </button>
             </div>
         </div>
     </div>
@@ -90,47 +303,204 @@
 <script>
     (function() {
         var searchInput = document.getElementById('studentSearch');
-        var items = document.querySelectorAll('.student-item');
-        var arrivalModalEl = document.getElementById('arrivalModal');
-        var arrivalModal = new bootstrap.Modal(arrivalModalEl);
-        var modalStudentName = document.getElementById('modalStudentName');
-        var modalStudentId = document.getElementById('modalStudentId');
+        var clearBtn = document.getElementById('clearSearchBtn');
+        var btnResetSearch = document.getElementById('btnResetSearch');
+        var resultsCountEl = document.getElementById('resultsCount');
+        var noResultsEl = document.getElementById('noResults');
+        var noResultsSubtext = document.getElementById('noResultsSubtext');
+        var filterTabs = document.querySelectorAll('.filter-tab');
+        var items = Array.from(document.querySelectorAll('.student-item'));
+
+        // Modals
+        var arrivalModal = new bootstrap.Modal(document.getElementById('arrivalModal'));
+        var releaseModal = new bootstrap.Modal(document.getElementById('releaseModal'));
+
+        // Arrival Modal Elements
+        var arrivalStudentName = document.getElementById('arrivalStudentName');
+        var arrivalStudentAdm = document.getElementById('arrivalStudentAdm');
+        var arrivalStudentId = document.getElementById('arrivalStudentId');
         var arrivalNotes = document.getElementById('arrivalNotes');
+        var arrivalErrorAlert = document.getElementById('arrivalErrorAlert');
         var btnSubmitArrival = document.getElementById('btnSubmitArrivalModal');
 
-        // Search Filter
-        searchInput.addEventListener('input', function() {
-            var q = searchInput.value.toLowerCase().trim();
+        // Release Modal Elements
+        var releaseStudentName = document.getElementById('releaseStudentName');
+        var releaseStudentAdm = document.getElementById('releaseStudentAdm');
+        var releaseStudentId = document.getElementById('releaseStudentId');
+        var releaseNotes = document.getElementById('releaseNotes');
+        var releaseErrorAlert = document.getElementById('releaseErrorAlert');
+        var btnSubmitRelease = document.getElementById('btnSubmitReleaseModal');
+        var guardianSelect = document.getElementById('guardianSelect');
+        var noGuardiansWarning = document.getElementById('noGuardiansWarning');
+        var guardianSection = document.getElementById('guardianSection');
+        var overrideSection = document.getElementById('overrideSection');
+        var typeGuardianRadio = document.getElementById('typeGuardian');
+        var typeOverrideRadio = document.getElementById('typeOverride');
+        var overrideAdminSelect = document.getElementById('overrideAdminSelect');
+        var overrideCollectorName = document.getElementById('overrideCollectorName');
+        var overrideCollectorPhone = document.getElementById('overrideCollectorPhone');
+        var overrideReason = document.getElementById('overrideReason');
+
+        var currentStatusFilter = 'all';
+
+        // 1. Calculate & populate status counts
+        var countNotArrived = 0;
+        var countOnCampus = 0;
+        var countPickedUp = 0;
+
+        items.forEach(function(item) {
+            var st = item.getAttribute('data-status');
+            if (st === 'NOT_ARRIVED') countNotArrived++;
+            else if (st === 'ON_CAMPUS') countOnCampus++;
+            else if (st === 'PICKED_UP') countPickedUp++;
+        });
+
+        document.getElementById('countNotArrived').textContent = countNotArrived;
+        document.getElementById('countOnCampus').textContent = countOnCampus;
+        document.getElementById('countPickedUp').textContent = countPickedUp;
+
+        // 2. High-Performance Filtering Function
+        function filterStudents() {
+            var q = (searchInput.value || '').toLowerCase().trim();
+            var visibleCount = 0;
+
             items.forEach(function(item) {
-                var name = item.getAttribute('data-name');
-                var adm = item.getAttribute('data-admission');
-                if (name.indexOf(q) !== -1 || adm.indexOf(q) !== -1) {
-                    item.style.display = 'flex';
+                var name = (item.getAttribute('data-name') || '').toLowerCase();
+                var first = (item.getAttribute('data-first') || '').toLowerCase();
+                var last = (item.getAttribute('data-last') || '').toLowerCase();
+                var adm = (item.getAttribute('data-admission') || '').toLowerCase();
+                var cls = (item.getAttribute('data-class') || '').toLowerCase();
+                var st = item.getAttribute('data-status') || '';
+
+                var matchesText = !q || 
+                    name.indexOf(q) !== -1 || 
+                    first.indexOf(q) !== -1 || 
+                    last.indexOf(q) !== -1 || 
+                    adm.indexOf(q) !== -1 || 
+                    cls.indexOf(q) !== -1;
+
+                var matchesStatus = (currentStatusFilter === 'all') || (st === currentStatusFilter);
+
+                if (matchesText && matchesStatus) {
+                    item.classList.remove('d-none');
+                    visibleCount++;
                 } else {
-                    item.style.display = 'none';
+                    item.classList.add('d-none');
                 }
+            });
+
+            // Toggle Clear Search Button
+            clearBtn.style.display = q ? 'block' : 'none';
+
+            // Empty state feedback
+            if (visibleCount === 0) {
+                noResultsEl.classList.remove('d-none');
+                if (q) {
+                    noResultsSubtext.textContent = 'No students match "' + q + '". Check for typos or clear search.';
+                } else {
+                    noResultsSubtext.textContent = 'No students match the selected status category.';
+                }
+            } else {
+                noResultsEl.classList.add('d-none');
+            }
+
+            // Results count feedback
+            if (q || currentStatusFilter !== 'all') {
+                resultsCountEl.textContent = 'Showing ' + visibleCount + ' of ' + items.length + ' students';
+            } else {
+                resultsCountEl.textContent = 'Showing all ' + items.length + ' students';
+            }
+        }
+
+        // Search Input Listeners (input, keyup, search)
+        searchInput.addEventListener('input', filterStudents);
+        searchInput.addEventListener('keyup', filterStudents);
+        searchInput.addEventListener('search', filterStudents);
+
+        clearBtn.addEventListener('click', function() {
+            searchInput.value = '';
+            searchInput.focus();
+            filterStudents();
+        });
+
+        if (btnResetSearch) {
+            btnResetSearch.addEventListener('click', function() {
+                searchInput.value = '';
+                currentStatusFilter = 'all';
+                filterTabs.forEach(function(t) {
+                    t.classList.remove('btn-primary', 'active');
+                    if (t.getAttribute('data-filter') === 'all') {
+                        t.classList.add('btn-primary', 'active');
+                    } else {
+                        var f = t.getAttribute('data-filter');
+                        t.className = 'btn btn-sm filter-tab ' + (f === 'NOT_ARRIVED' ? 'btn-outline-warning text-dark' : (f === 'ON_CAMPUS' ? 'btn-outline-success' : 'btn-outline-secondary'));
+                    }
+                });
+                filterStudents();
+            });
+        }
+
+        // Status Tabs Listener
+        filterTabs.forEach(function(tab) {
+            tab.addEventListener('click', function() {
+                filterTabs.forEach(function(t) {
+                    t.classList.remove('active');
+                    var f = t.getAttribute('data-filter');
+                    if (f === 'all') {
+                        t.className = 'btn btn-sm filter-tab btn-outline-primary';
+                    } else if (f === 'NOT_ARRIVED') {
+                        t.className = 'btn btn-sm filter-tab btn-outline-warning text-dark';
+                    } else if (f === 'ON_CAMPUS') {
+                        t.className = 'btn btn-sm filter-tab btn-outline-success';
+                    } else if (f === 'PICKED_UP') {
+                        t.className = 'btn btn-sm filter-tab btn-outline-secondary';
+                    }
+                });
+
+                tab.classList.add('active');
+                var f = tab.getAttribute('data-filter');
+                if (f === 'all') tab.className = 'btn btn-sm filter-tab btn-primary active';
+                else if (f === 'NOT_ARRIVED') tab.className = 'btn btn-sm filter-tab btn-warning text-dark active';
+                else if (f === 'ON_CAMPUS') tab.className = 'btn btn-sm filter-tab btn-success active';
+                else if (f === 'PICKED_UP') tab.className = 'btn btn-sm filter-tab btn-secondary active';
+
+                currentStatusFilter = f;
+                filterStudents();
             });
         });
 
-        // Click Arrival Button
+        // 3. Manual Arrival Workflow
         document.querySelectorAll('.btn-arrival').forEach(function(btn) {
             btn.addEventListener('click', function() {
                 var id = btn.getAttribute('data-id');
                 var name = btn.getAttribute('data-name');
-                modalStudentId.value = id;
-                modalStudentName.textContent = name;
+                var adm = btn.getAttribute('data-adm');
+
+                arrivalStudentId.value = id;
+                arrivalStudentName.textContent = name;
+                arrivalStudentAdm.textContent = 'Admission: ' + adm;
                 arrivalNotes.value = '';
+                arrivalErrorAlert.classList.add('d-none');
+                btnSubmitArrival.disabled = false;
                 arrivalModal.show();
             });
         });
 
-        // Submit Manual Arrival
         btnSubmitArrival.addEventListener('click', function() {
-            var studentId = modalStudentId.value;
+            var studentId = arrivalStudentId.value;
             var notes = arrivalNotes.value.trim();
-            btnSubmitArrival.disabled = true;
 
-            fetch('/staff/arrivals/manual', {
+            if (!notes) {
+                arrivalErrorAlert.textContent = 'Please enter a brief observation note for audit compliance.';
+                arrivalErrorAlert.classList.remove('d-none');
+                arrivalNotes.focus();
+                return;
+            }
+
+            btnSubmitArrival.disabled = true;
+            btnSubmitArrival.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Recording...';
+
+            fetch('/staff/arrivals/confirm', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -138,24 +508,199 @@
                 },
                 body: JSON.stringify({
                     student_id: parseInt(studentId),
-                    notes: notes || 'Manual check-in at gate'
+                    notes: notes
                 })
             })
             .then(function(res) {
                 return res.json().then(function(data) {
-                    if (!res.ok) throw new Error(data.detail || 'Failed to record arrival');
+                    if (!res.ok) throw new Error(data.detail || 'Failed to record arrival check-in');
                     return data;
                 });
             })
             .then(function(data) {
                 arrivalModal.hide();
-                window.location.href = '/staff/arrivals?success=Arrival+recorded+successfully';
+                window.location.href = '/staff/manual-entry?success=' + encodeURIComponent('Manual check-in recorded for ' + data.student_name);
             })
             .catch(function(err) {
-                alert('Error: ' + err.message);
+                arrivalErrorAlert.textContent = err.message;
+                arrivalErrorAlert.classList.remove('d-none');
                 btnSubmitArrival.disabled = false;
+                btnSubmitArrival.innerHTML = '<i class="bi bi-check2-circle me-1.5"></i>Confirm Arrival Check-In';
             });
         });
+
+        // 4. Manual Release / Pick-Up Workflow
+        document.querySelectorAll('.btn-release').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                var id = btn.getAttribute('data-id');
+                var name = btn.getAttribute('data-name');
+                var adm = btn.getAttribute('data-adm');
+                var guardiansJson = btn.getAttribute('data-guardians') || '[]';
+
+                releaseStudentId.value = id;
+                releaseStudentName.textContent = name;
+                releaseStudentAdm.textContent = 'Admission: ' + adm;
+                releaseNotes.value = '';
+                releaseErrorAlert.classList.add('d-none');
+                btnSubmitRelease.disabled = false;
+
+                // Reset release type to guardian
+                typeGuardianRadio.checked = true;
+                guardianSection.classList.remove('d-none');
+                overrideSection.classList.add('d-none');
+
+                // Populate guardians dropdown
+                guardianSelect.innerHTML = '<option value="">-- Choose verified guardian present at gate --</option>';
+                var guardians = [];
+                try {
+                    guardians = JSON.parse(guardiansJson);
+                } catch(e) { guardians = []; }
+
+                if (guardians && guardians.length > 0) {
+                    guardians.forEach(function(g) {
+                        var opt = document.createElement('option');
+                        opt.value = g.parent_profile_id;
+                        opt.textContent = g.name + ' (' + g.relationship + ')' + (g.phone ? ' - ' + g.phone : '');
+                        guardianSelect.appendChild(opt);
+                    });
+                    noGuardiansWarning.style.display = 'none';
+                    guardianSelect.disabled = false;
+                } else {
+                    noGuardiansWarning.style.display = 'block';
+                    guardianSelect.disabled = true;
+                }
+
+                releaseModal.show();
+            });
+        });
+
+        // Toggle Release Type
+        typeGuardianRadio.addEventListener('change', function() {
+            if (this.checked) {
+                guardianSection.classList.remove('d-none');
+                overrideSection.classList.add('d-none');
+            }
+        });
+
+        typeOverrideRadio.addEventListener('change', function() {
+            if (this.checked) {
+                guardianSection.classList.add('d-none');
+                overrideSection.classList.remove('d-none');
+            }
+        });
+
+        btnSubmitRelease.addEventListener('click', function() {
+            var studentId = parseInt(releaseStudentId.value);
+            var isOverride = typeOverrideRadio.checked;
+            var notes = releaseNotes.value.trim();
+
+            releaseErrorAlert.classList.add('d-none');
+
+            if (!isOverride) {
+                // Guardian Release
+                var parentProfileId = guardianSelect.value;
+                if (!parentProfileId) {
+                    releaseErrorAlert.textContent = 'Please select the authorized guardian present at the gate.';
+                    releaseErrorAlert.classList.remove('d-none');
+                    guardianSelect.focus();
+                    return;
+                }
+
+                btnSubmitRelease.disabled = true;
+                btnSubmitRelease.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Verifying Release...';
+
+                fetch('/staff/pickups/confirm', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        student_id: studentId,
+                        parent_profile_id: parseInt(parentProfileId),
+                        notes: notes || 'Manual verified guardian release'
+                    })
+                })
+                .then(function(res) {
+                    return res.json().then(function(data) {
+                        if (!res.ok) throw new Error(data.detail || 'Failed to execute pickup release');
+                        return data;
+                    });
+                })
+                .then(function(data) {
+                    releaseModal.hide();
+                    window.location.href = '/staff/manual-entry?success=' + encodeURIComponent('Child ' + data.student_name + ' safely released to ' + data.collector_name);
+                })
+                .catch(function(err) {
+                    releaseErrorAlert.textContent = err.message;
+                    releaseErrorAlert.classList.remove('d-none');
+                    btnSubmitRelease.disabled = false;
+                    btnSubmitRelease.innerHTML = '<i class="bi bi-shield-check me-1.5"></i>Execute Child Release';
+                });
+            } else {
+                // Emergency Override Release
+                var approverAdminId = overrideAdminSelect.value;
+                var collectorName = overrideCollectorName.value.trim();
+                var collectorPhone = overrideCollectorPhone.value.trim();
+                var reason = overrideReason.value.trim();
+
+                if (!approverAdminId) {
+                    releaseErrorAlert.textContent = 'Please select the approving school administrator.';
+                    releaseErrorAlert.classList.remove('d-none');
+                    overrideAdminSelect.focus();
+                    return;
+                }
+                if (!collectorName) {
+                    releaseErrorAlert.textContent = 'Please enter the collector\'s full name.';
+                    releaseErrorAlert.classList.remove('d-none');
+                    overrideCollectorName.focus();
+                    return;
+                }
+                if (!reason) {
+                    releaseErrorAlert.textContent = 'Please provide an emergency justification reason.';
+                    releaseErrorAlert.classList.remove('d-none');
+                    overrideReason.focus();
+                    return;
+                }
+
+                btnSubmitRelease.disabled = true;
+                btnSubmitRelease.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Executing Override...';
+
+                fetch('/staff/pickups/emergency-override', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        student_id: studentId,
+                        approver_admin_user_id: parseInt(approverAdminId),
+                        collector_name: collectorName,
+                        collector_phone: collectorPhone || null,
+                        reason: reason
+                    })
+                })
+                .then(function(res) {
+                    return res.json().then(function(data) {
+                        if (!res.ok) throw new Error(data.detail || 'Failed to execute emergency override release');
+                        return data;
+                    });
+                })
+                .then(function(data) {
+                    releaseModal.hide();
+                    window.location.href = '/staff/manual-entry?success=' + encodeURIComponent('Emergency override release recorded for ' + data.student_name);
+                })
+                .catch(function(err) {
+                    releaseErrorAlert.textContent = err.message;
+                    releaseErrorAlert.classList.remove('d-none');
+                    btnSubmitRelease.disabled = false;
+                    btnSubmitRelease.innerHTML = '<i class="bi bi-shield-check me-1.5"></i>Execute Child Release';
+                });
+            }
+        });
+
+        // Initialize view
+        filterStudents();
     })();
 </script>
 {% endblock %}

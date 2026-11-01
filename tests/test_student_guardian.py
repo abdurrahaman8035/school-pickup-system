@@ -54,10 +54,16 @@ def test_admin_create_student_and_audit(client: TestClient):
         audit = db.query(AuditLog).filter(
             AuditLog.event_type == "STUDENT_CREATED",
             AuditLog.target_id == str(student_data["id"])
-        ).first()
+        ).order_by(AuditLog.id.desc()).first()
         assert audit is not None
         assert unique_adm in audit.details_json
     finally:
+        db.query(AuditLog).filter(
+            AuditLog.event_type == "STUDENT_CREATED",
+            AuditLog.target_id == str(student_data["id"])
+        ).delete()
+        db.query(Student).filter(Student.id == student_data["id"]).delete()
+        db.commit()
         db.close()
 
 
