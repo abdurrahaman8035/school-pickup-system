@@ -1,11 +1,69 @@
 """Automated tests for Parent Portal, child selection, and status tracking."""
 
+from datetime import date, datetime, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models.student import Student
+from app.models.user import User, UserRole, ParentProfile
+from app.models.attendance import ArrivalRecord, ArrivalStatus, PickupRecord, PickupVerificationOutcome
+
+
+@pytest.fixture(autouse=True)
+def setup_today_attendance():
+    """Ensure sample arrival/pickup records exist for the current date."""
+    db: Session = SessionLocal()
+    try:
+        today = date.today()
+        chioma = db.query(Student).filter(Student.admission_number == "GWA/2026/001").first()
+        femi = db.query(Student).filter(Student.admission_number == "GWA/2026/002").first()
+        if not chioma or not femi:
+            return
+
+        staff = db.query(User).filter(User.school_id == chioma.school_id, User.role == UserRole.STAFF).first()
+        parent = db.query(ParentProfile).first()
+
+        arr_chioma = db.query(ArrivalRecord).filter_by(student_id=chioma.id, arrival_date=today).first()
+        if not arr_chioma:
+            arr_chioma = ArrivalRecord(
+                school_id=chioma.school_id,
+                student_id=chioma.id,
+                arrival_date=today,
+                arrival_time=datetime.now(timezone.utc),
+                staff_id=staff.id,
+                status=ArrivalStatus.ON_CAMPUS
+            )
+            db.add(arr_chioma)
+
+        arr_femi = db.query(ArrivalRecord).filter_by(student_id=femi.id, arrival_date=today).first()
+        if not arr_femi:
+            arr_femi = ArrivalRecord(
+                school_id=femi.school_id,
+                student_id=femi.id,
+                arrival_date=today,
+                arrival_time=datetime.now(timezone.utc),
+                staff_id=staff.id,
+                status=ArrivalStatus.PICKED_UP
+            )
+            db.add(arr_femi)
+            db.flush()
+
+            pick_femi = PickupRecord(
+                school_id=femi.school_id,
+                student_id=femi.id,
+                arrival_id=arr_femi.id,
+                collector_parent_id=parent.id,
+                pickup_time=datetime.now(timezone.utc),
+                staff_id=staff.id,
+                verification_outcome=PickupVerificationOutcome.VERIFIED_GUARDIAN
+            )
+            db.add(pick_femi)
+
+        db.commit()
+    finally:
+        db.close()
 
 
 def test_parent_dashboard_multi_child(client: TestClient):

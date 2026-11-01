@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from app.config import get_settings
 from app.dependencies import get_current_user_optional
 from app.models.user import User
-from app.routes import auth, parent, staff, admin, platform
+from app.routes import auth, parent, staff, admin, platform, api_scanner
 
 # Configure logging
 logging.basicConfig(
@@ -68,6 +68,7 @@ app.include_router(parent.router)
 app.include_router(staff.router)
 app.include_router(admin.router)
 app.include_router(platform.router)
+app.include_router(api_scanner.router)
 
 
 @app.get("/", tags=["Root"])

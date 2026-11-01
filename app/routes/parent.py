@@ -1,16 +1,23 @@
-"""Parent portal routes for child status monitoring, selection, and history."""
+"""Parent portal routes for child status monitoring, selection, history, and QR pass generation."""
 
+from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.dependencies import require_role
 from app.models.user import User, UserRole, ParentProfile
+from app.models.student import Student
+from app.models.qr_pass import QRPassPurpose
+from app.schemas.qr import QRPassGenerateRequest, QRPassResponse
 from app.services.parent_service import ParentService
+from app.services.qr_service import QRService, ensure_utc
 
+settings = get_settings()
 router = APIRouter(prefix="/parent", tags=["Parent Portal"])
 templates = Jinja2Templates(directory="app/templates")
 
@@ -85,6 +92,121 @@ async def get_child_detail(
         }
     )
 
+
+# ==========================================
+# QR Pass Generation & Display Endpoints
+# ==========================================
+
+@router.get("/qr/generate")
+async def generate_qr_pass_page(
+    student_id: int,
+    purpose: QRPassPurpose,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.PARENT))
+):
+    """
+    Generate a purpose-specific QR pass and render the full-screen parent phone display.
+    """
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    parent_profile = ParentService.get_parent_profile(db, current_user.id)
+
+    student = db.query(Student).filter(Student.id == student_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found.")
+
+    qr_pass, raw_token, qr_data_uri = QRService.generate_qr_pass(
+        db=db,
+        school_id=student.school_id,
+        parent_profile_id=parent_profile.id,
+        student_id=student.id,
+        purpose=purpose,
+        client_ip=client_ip
+    )
+
+    now_utc = datetime.now(timezone.utc)
+    pass_expires_at = ensure_utc(qr_pass.expires_at)
+    seconds_remaining = max(0, int((pass_expires_at - now_utc).total_seconds()))
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return QRPassResponse(
+            id=qr_pass.id,
+            school_id=qr_pass.school_id,
+            student_id=student.id,
+            student_name=student.full_name,
+            student_admission=student.admission_number,
+            class_name=student.class_group.name if student.class_group else "Unassigned",
+            purpose=qr_pass.purpose.value if hasattr(qr_pass.purpose, "value") else str(qr_pass.purpose),
+            status=qr_pass.status.value if hasattr(qr_pass.status, "value") else str(qr_pass.status),
+            expires_at=qr_pass.expires_at,
+            seconds_remaining=seconds_remaining,
+            qr_data_uri=qr_data_uri,
+            raw_token=raw_token
+        ).model_dump()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="parent/qr_display.html",
+        context={
+            "current_user": current_user,
+            "student": student,
+            "purpose": purpose.value if hasattr(purpose, "value") else str(purpose),
+            "qr_pass": qr_pass,
+            "qr_data_uri": qr_data_uri,
+            "raw_token": raw_token,
+            "seconds_remaining": seconds_remaining
+        }
+    )
+
+
+@router.post("/qr/generate", response_model=QRPassResponse)
+async def generate_qr_pass_api(
+    req: QRPassGenerateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.PARENT))
+):
+    """JSON API endpoint to generate a short-lived QR pass."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    parent_profile = ParentService.get_parent_profile(db, current_user.id)
+
+    student = db.query(Student).filter(Student.id == req.student_id).first()
+    if not student:
+        raise HTTPException(status_code=404, detail="Student not found.")
+
+    qr_pass, raw_token, qr_data_uri = QRService.generate_qr_pass(
+        db=db,
+        school_id=student.school_id,
+        parent_profile_id=parent_profile.id,
+        student_id=student.id,
+        purpose=req.purpose,
+        client_ip=client_ip
+    )
+
+    now_utc = datetime.now(timezone.utc)
+    pass_expires_at = ensure_utc(qr_pass.expires_at)
+    seconds_remaining = max(0, int((pass_expires_at - now_utc).total_seconds()))
+
+    return QRPassResponse(
+        id=qr_pass.id,
+        school_id=qr_pass.school_id,
+        student_id=student.id,
+        student_name=student.full_name,
+        student_admission=student.admission_number,
+        class_name=student.class_group.name if student.class_group else "Unassigned",
+        purpose=qr_pass.purpose.value if hasattr(qr_pass.purpose, "value") else str(qr_pass.purpose),
+        status=qr_pass.status.value if hasattr(qr_pass.status, "value") else str(qr_pass.status),
+        expires_at=qr_pass.expires_at,
+        seconds_remaining=seconds_remaining,
+        qr_data_uri=qr_data_uri,
+        raw_token=raw_token
+    )
+
+
+# ==========================================
+# History & Profile Settings Endpoints
+# ==========================================
 
 @router.get("/history")
 async def get_history(

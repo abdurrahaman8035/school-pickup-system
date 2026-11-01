@@ -32,7 +32,7 @@ def verify_live_server():
                             "body": json.loads(raw_body)
                         }
                         break
-            except (urllib.error.URLError, ConnectionRefusedError):
+            except (urllib.error.URLError, ConnectionRefusedError, TimeoutError, OSError):
                 continue
 
         if not response_data:

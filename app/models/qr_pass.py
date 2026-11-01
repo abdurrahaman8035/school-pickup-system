@@ -73,7 +73,9 @@ class QRPass(Base, TimestampMixin):
         current_time = now or datetime.now(timezone.utc)
         if self.status != QRPassStatus.ACTIVE:
             return False
-        if current_time >= self.expires_at:
+        exp = self.expires_at if self.expires_at.tzinfo else self.expires_at.replace(tzinfo=timezone.utc)
+        cur = current_time if current_time.tzinfo else current_time.replace(tzinfo=timezone.utc)
+        if cur >= exp:
             return False
         return True
 

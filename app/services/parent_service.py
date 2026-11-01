@@ -108,9 +108,10 @@ class ParentService:
             active_qr = db.query(QRPass).filter(
                 QRPass.student_id == student.id,
                 QRPass.parent_id == parent_profile_id,
-                QRPass.status == QRPassStatus.ACTIVE,
-                QRPass.expires_at > now_utc
-            ).first()
+                QRPass.status == QRPassStatus.ACTIVE
+            ).order_by(QRPass.id.desc()).first()
+            if active_qr and not active_qr.is_valid_now(now_utc):
+                active_qr = None
 
             children.append({
                 "student_id": student.id,
