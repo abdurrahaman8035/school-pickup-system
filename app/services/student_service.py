@@ -30,6 +30,12 @@ class StudentService:
     """Manages students and class groups for a specific school tenant."""
 
     @staticmethod
+    def sanitize_csv_cell(val: Optional[str]) -> str:
+        """Sanitize field against spreadsheet formula injection."""
+        return sanitize_csv_field(val)
+
+
+    @staticmethod
     def list_students(
         db: Session,
         school_id: int,

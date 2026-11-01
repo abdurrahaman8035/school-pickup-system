@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block title %}Audit Trail & Compliance - {{ current_user.school.name }}{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <!-- Header -->
+    <div class="col-12">
+        <div class="card card-custom p-4 bg-white shadow-sm">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+                <div>
+                    <h3 class="fw-bold mb-1 text-dark">Immutable Security Audit Trail</h3>
+                    <p class="text-muted mb-0 small">
+                        Permanent compliance record of logins, permissions changes, arrivals, pickups, and exceptions.
+                    </p>
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="/admin/audit-logs/export/csv{% if selected_event %}?event_type={{ selected_event }}{% endif %}" class="btn btn-outline-success btn-sm rounded-pill px-3">
+                        <i class="bi bi-file-earmark-excel me-1"></i> Export Audit CSV
+                    </a>
+                    <a href="/admin/dashboard" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                        &larr; Admin Dashboard
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter Form -->
+    <div class="col-12">
+        <div class="card card-custom p-3 bg-white shadow-sm">
+            <form method="GET" action="/admin/audit-logs" class="row g-2 align-items-end">
+                <div class="col-8 col-md-6">
+                    <label class="form-label small fw-semibold text-muted mb-1">Filter by Event Type:</label>
+                    <select name="event_type" class="form-select form-select-sm">
+                        <option value="">All Audit Events</option>
+                        <option value="ARRIVAL_QR_CONFIRMED" {% if selected_event == 'ARRIVAL_QR_CONFIRMED' %}selected{% endif %}>ARRIVAL_QR_CONFIRMED</option>
+                        <option value="ARRIVAL_MANUAL_CONFIRMED" {% if selected_event == 'ARRIVAL_MANUAL_CONFIRMED' %}selected{% endif %}>ARRIVAL_MANUAL_CONFIRMED</option>
+                        <option value="PICKUP_CONFIRMED" {% if selected_event == 'PICKUP_CONFIRMED' %}selected{% endif %}>PICKUP_CONFIRMED</option>
+                        <option value="EMERGENCY_PICKUP_OVERRIDE" {% if selected_event == 'EMERGENCY_PICKUP_OVERRIDE' %}selected{% endif %}>EMERGENCY_PICKUP_OVERRIDE</option>
+                        <option value="QR_PASS_GENERATED" {% if selected_event == 'QR_PASS_GENERATED' %}selected{% endif %}>QR_PASS_GENERATED</option>
+                        <option value="GUARDIAN_LINK_CREATED" {% if selected_event == 'GUARDIAN_LINK_CREATED' %}selected{% endif %}>GUARDIAN_LINK_CREATED</option>
+                        <option value="GUARDIAN_AUTHORIZATION_UPDATED" {% if selected_event == 'GUARDIAN_AUTHORIZATION_UPDATED' %}selected{% endif %}>GUARDIAN_AUTHORIZATION_UPDATED</option>
+                        <option value="STAFF_USER_CREATED" {% if selected_event == 'STAFF_USER_CREATED' %}selected{% endif %}>STAFF_USER_CREATED</option>
+                        <option value="STAFF_USER_DEACTIVATED" {% if selected_event == 'STAFF_USER_DEACTIVATED' %}selected{% endif %}>STAFF_USER_DEACTIVATED</option>
+                        <option value="AUTH_LOGIN_SUCCESS" {% if selected_event == 'AUTH_LOGIN_SUCCESS' %}selected{% endif %}>AUTH_LOGIN_SUCCESS</option>
+                    </select>
+                </div>
+                <div class="col-4 col-md-3">
+                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                        <i class="bi bi-funnel me-1"></i> Filter
+                    </button>
+                </div>
+                {% if selected_event %}
+                <div class="col-12 col-md-3 text-md-end">
+                    <a href="/admin/audit-logs" class="small text-danger text-decoration-none">Clear filter</a>
+                </div>
+                {% endif %}
+            </form>
+        </div>
+    </div>
+
+    <!-- Audit Logs Table -->
+    <div class="col-12">
+        <div class="card card-custom p-4 bg-white shadow-sm">
+            <h5 class="fw-bold mb-3">Audit Events ({{ logs|length }})</h5>
+            {% if logs %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 font-monospace small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Timestamp</th>
+                                <th>Event Type</th>
+                                <th>Actor</th>
+                                <th>Target</th>
+                                <th>IP Address</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for l in logs %}
+                            <tr>
+                                <td>{{ l.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                                <td>
+                                    {% if 'EMERGENCY' in l.event_type %}
+                                        <span class="badge bg-danger text-white">{{ l.event_type }}</span>
+                                    {% elif 'PICKUP' in l.event_type %}
+                                        <span class="badge bg-primary text-white">{{ l.event_type }}</span>
+                                    {% elif 'ARRIVAL' in l.event_type %}
+                                        <span class="badge bg-success text-white">{{ l.event_type }}</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary text-white">{{ l.event_type }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ l.actor.full_name if l.actor else "System" }}</td>
+                                <td><code>{{ l.target_type }}:{{ l.target_id or "-" }}</code></td>
+                                <td>{{ l.ip_address or "-" }}</td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-dark py-0 btn-view-json" data-json="{{ l.details_json or '{}' }}">
+                                        Inspect
+                                    </button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-muted small mb-0">No audit events match the selected criteria.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- JSON Modal -->
+<div class="modal fade" id="jsonModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title font-monospace"><i class="bi bi-code-slash me-2"></i>Audit Event Details</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body bg-light">
+                <pre class="p-3 bg-white border rounded small mb-0" id="jsonCode" style="max-height: 400px; overflow-y: auto;"></pre>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function() {
+        var jsonModal = new bootstrap.Modal(document.getElementById('jsonModal'));
+        var jsonCode = document.getElementById('jsonCode');
+
+        document.querySelectorAll('.btn-view-json').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                var raw = btn.getAttribute('data-json');
+                try {
+                    var parsed = JSON.parse(raw);
+                    jsonCode.textContent = JSON.stringify(parsed, null, 2);
+                } catch(e) {
+                    jsonCode.textContent = raw;
+                }
+                jsonModal.show();
+            });
+        });
+    })();
+</script>
+{% endblock %}

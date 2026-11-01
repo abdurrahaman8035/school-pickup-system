@@ -22,6 +22,8 @@ from app.schemas.student import (
 )
 from app.services.student_service import StudentService
 from app.services.guardian_service import GuardianService
+from app.services.reporting_service import ReportingService
+from app.services.staff_service import StaffService
 
 router = APIRouter(prefix="/admin", tags=["School Administration"])
 templates = Jinja2Templates(directory="app/templates")
@@ -457,3 +459,302 @@ async def get_school_students_api(
         }
         for s in students
     ]
+
+
+# ==========================================
+# 7. Attendance & Pickup Reports
+# ==========================================
+
+@router.get("/reports/attendance")
+async def attendance_report_page(
+    request: Request,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    class_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """View gate arrival attendance reports with date filtering."""
+    parsed_start = date.fromisoformat(start_date) if start_date else date.today()
+    parsed_end = date.fromisoformat(end_date) if end_date else parsed_start
+
+    report = ReportingService.get_attendance_report(
+        db=db,
+        school_id=current_user.school_id,
+        start_date=parsed_start,
+        end_date=parsed_end,
+        class_id=class_id
+    )
+    classes = db.query(ClassGroup).filter(ClassGroup.school_id == current_user.school_id).all()
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return {
+            "start_date": str(parsed_start),
+            "end_date": str(parsed_end),
+            "total_arrivals": report["total_arrivals"],
+            "on_campus_count": report["on_campus_count"],
+            "picked_up_count": report["picked_up_count"],
+            "records_count": len(report["records"])
+        }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/reports_attendance.html",
+        context={
+            "current_user": current_user,
+            "report": report,
+            "classes": classes,
+            "start_date": str(parsed_start),
+            "end_date": str(parsed_end),
+            "selected_class_id": class_id
+        }
+    )
+
+
+@router.get("/reports/attendance/export/csv")
+async def export_attendance_csv(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Download attendance history CSV report with formula injection escaping."""
+    parsed_start = date.fromisoformat(start_date) if start_date else date.today()
+    parsed_end = date.fromisoformat(end_date) if end_date else parsed_start
+
+    csv_data = ReportingService.export_attendance_csv(
+        db=db,
+        school_id=current_user.school_id,
+        start_date=parsed_start,
+        end_date=parsed_end
+    )
+    filename = f"attendance_report_{parsed_start}_{parsed_end}.csv"
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+@router.get("/reports/pickups")
+async def pickups_report_page(
+    request: Request,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """View verified departure and pickup reports with collector audit."""
+    parsed_start = date.fromisoformat(start_date) if start_date else date.today()
+    parsed_end = date.fromisoformat(end_date) if end_date else parsed_start
+
+    pickups = ReportingService.get_pickups_report(
+        db=db,
+        school_id=current_user.school_id,
+        start_date=parsed_start,
+        end_date=parsed_end
+    )
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return {
+            "start_date": str(parsed_start),
+            "end_date": str(parsed_end),
+            "total_pickups": len(pickups)
+        }
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/reports_pickups.html",
+        context={
+            "current_user": current_user,
+            "pickups": pickups,
+            "start_date": str(parsed_start),
+            "end_date": str(parsed_end)
+        }
+    )
+
+
+@router.get("/reports/pickups/export/csv")
+async def export_pickups_csv(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Download verified pickup history CSV report."""
+    parsed_start = date.fromisoformat(start_date) if start_date else date.today()
+    parsed_end = date.fromisoformat(end_date) if end_date else parsed_start
+
+    csv_data = ReportingService.export_pickups_csv(
+        db=db,
+        school_id=current_user.school_id,
+        start_date=parsed_start,
+        end_date=parsed_end
+    )
+    filename = f"pickups_report_{parsed_start}_{parsed_end}.csv"
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
+
+# ==========================================
+# 8. Staff Management
+# ==========================================
+
+@router.get("/staff")
+async def list_staff_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """View all staff and gate operator accounts for this school."""
+    staff_members = StaffService.list_school_staff(db, current_user.school_id)
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return [
+            {
+                "id": u.id,
+                "email": u.email,
+                "full_name": u.full_name,
+                "role": u.role.value if hasattr(u.role, "value") else str(u.role),
+                "is_active": u.is_active
+            }
+            for u in staff_members
+        ]
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/staff_list.html",
+        context={
+            "current_user": current_user,
+            "staff_members": staff_members
+        }
+    )
+
+
+@router.post("/staff/create")
+async def create_staff_account(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Create a new staff or admin user account for this school."""
+    form = await request.form()
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    email = str(form.get("email", "")).strip()
+    password = str(form.get("password", "")).strip()
+    first_name = str(form.get("first_name", "")).strip()
+    last_name = str(form.get("last_name", "")).strip()
+    phone_number = str(form.get("phone_number", "")).strip() or None
+    role_str = str(form.get("role", "STAFF"))
+    role = UserRole(role_str)
+
+    new_staff = StaffService.create_staff_user(
+        db=db,
+        school_id=current_user.school_id,
+        creator_admin_id=current_user.id,
+        email=email,
+        password=password,
+        first_name=first_name,
+        last_name=last_name,
+        phone_number=phone_number,
+        role=role,
+        client_ip=client_ip
+    )
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return {"status": "success", "user_id": new_staff.id}
+
+    return RedirectResponse(url="/admin/staff", status_code=303)
+
+
+@router.post("/staff/{user_id}/toggle-active")
+async def toggle_staff_active_status(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Activate or deactivate a staff member."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    StaffService.toggle_staff_status(
+        db=db,
+        school_id=current_user.school_id,
+        target_user_id=user_id,
+        admin_user_id=current_user.id,
+        client_ip=client_ip
+    )
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return {"status": "success"}
+
+    return RedirectResponse(url="/admin/staff", status_code=303)
+
+
+# ==========================================
+# 9. Audit Trail & Compliance Explorer
+# ==========================================
+
+@router.get("/audit-logs")
+async def audit_logs_page(
+    request: Request,
+    event_type: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """View immutable security and gate operational audit events."""
+    logs = ReportingService.get_audit_logs(db, current_user.school_id, event_type=event_type, limit=100)
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return [
+            {
+                "id": l.id,
+                "event_type": l.event_type,
+                "actor_name": l.actor.full_name if l.actor else "System",
+                "target_type": l.target_type,
+                "target_id": l.target_id,
+                "timestamp": l.created_at.isoformat(),
+                "details": l.details_json
+            }
+            for l in logs
+        ]
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/audit_logs.html",
+        context={
+            "current_user": current_user,
+            "logs": logs,
+            "selected_event": event_type
+        }
+    )
+
+
+@router.get("/audit-logs/export/csv")
+async def export_audit_logs_csv(
+    event_type: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Download full audit trail CSV for compliance review."""
+    csv_data = ReportingService.export_audit_logs_csv(
+        db=db,
+        school_id=current_user.school_id,
+        event_type=event_type
+    )
+    filename = f"audit_trail_school_{current_user.school_id}_{date.today().isoformat()}.csv"
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"}
+    )
+
