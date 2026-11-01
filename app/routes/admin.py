@@ -63,6 +63,12 @@ async def admin_dashboard(
         Student.school_id == school_id
     ).order_by(Student.id.desc()).limit(10).all()
 
+    total_guardians = db.query(ParentProfile).join(User).filter(
+        (User.school_id == school_id) | (ParentProfile.id.in_(
+            db.query(StudentGuardian.parent_id).filter(StudentGuardian.school_id == school_id).distinct()
+        ))
+    ).distinct().count()
+
     is_json = request.headers.get("accept", "").startswith("application/json")
     if is_json:
         return {
@@ -71,6 +77,7 @@ async def admin_dashboard(
             "total_students": total_students,
             "total_classes": total_classes,
             "total_staff": total_staff,
+            "total_guardians": total_guardians,
             "on_campus_count": on_campus_count
         }
 
@@ -82,6 +89,7 @@ async def admin_dashboard(
             "total_students": total_students,
             "total_classes": total_classes,
             "total_staff": total_staff,
+            "total_guardians": total_guardians,
             "on_campus_count": on_campus_count,
             "recent_students": recent_students
         }
@@ -418,6 +426,306 @@ async def toggle_guardian_pickup(
     )
 
     return RedirectResponse(url=f"/admin/students/{target_link.student_id}", status_code=303)
+
+
+# ==========================================
+# 4B. Guardians Management Directory & Profiles
+# ==========================================
+
+@router.get("/guardians")
+async def list_guardians(
+    request: Request,
+    message: Optional[str] = None,
+    error: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN, UserRole.STAFF))
+):
+    """List guardians and linked children for school administration."""
+    school_id = current_user.school_id
+    guardians = GuardianService.list_guardians_for_school(db, school_id)
+    students = StudentService.list_students(db, school_id, is_active=True)
+
+    is_json = request.headers.get("accept", "").startswith("application/json")
+    if is_json:
+        return guardians
+
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/guardians_list.html",
+        context={
+            "request": request,
+            "current_user": current_user,
+            "guardians": guardians,
+            "students": students,
+            "relationship_types": list(GuardianRelationshipType),
+            "message": message,
+            "error": error
+        }
+    )
+
+
+@router.post("/guardians/create")
+async def create_guardian_route(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Create a new guardian and optionally link an enrolled student."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json") or request.headers.get("accept", "").startswith("application/json")
+
+    if request.headers.get("content-type", "").startswith("application/json"):
+        data = await request.json()
+        first_name = data.get("first_name", "")
+        last_name = data.get("last_name", "")
+        email = data.get("email", "")
+        password = data.get("password", "")
+        phone_number = data.get("phone_number")
+        address = data.get("address")
+        emergency_contact_phone = data.get("emergency_contact_phone")
+        identification_number = data.get("identification_number")
+        raw_student_id = data.get("student_id")
+        student_id = int(raw_student_id) if raw_student_id else None
+        relationship_str = data.get("relationship_type", "MOTHER")
+        can_pickup = bool(data.get("can_pickup", True))
+        can_dropoff = bool(data.get("can_dropoff", True))
+    else:
+        form = await request.form()
+        first_name = form.get("first_name", "")
+        last_name = form.get("last_name", "")
+        email = form.get("email", "")
+        password = form.get("password", "")
+        phone_number = form.get("phone_number") or None
+        address = form.get("address") or None
+        emergency_contact_phone = form.get("emergency_contact_phone") or None
+        identification_number = form.get("identification_number") or None
+        raw_student_id = form.get("student_id")
+        student_id = int(raw_student_id) if raw_student_id and str(raw_student_id).strip() else None
+        relationship_str = form.get("relationship_type", "MOTHER")
+        can_pickup = form.get("can_pickup") in ("true", "True", "on", "1", True)
+        can_dropoff = form.get("can_dropoff") in ("true", "True", "on", "1", True)
+
+    try:
+        rel_type = GuardianRelationshipType(relationship_str)
+    except Exception:
+        rel_type = GuardianRelationshipType.MOTHER
+
+    parent_prof, err = GuardianService.create_guardian(
+        db=db,
+        school_id=current_user.school_id,
+        actor_user_id=current_user.id,
+        first_name=first_name,
+        last_name=last_name,
+        email=email,
+        password=password,
+        phone_number=phone_number,
+        address=address,
+        emergency_contact_phone=emergency_contact_phone,
+        identification_number=identification_number,
+        student_id=student_id,
+        relationship_type=rel_type,
+        can_pickup=can_pickup,
+        can_dropoff=can_dropoff,
+        client_ip=client_ip
+    )
+
+    if err:
+        if is_json:
+            return JSONResponse(status_code=400, content={"detail": err})
+        return RedirectResponse(url=f"/admin/guardians?error={quote_plus(err)}", status_code=303)
+
+    if is_json:
+        return {"status": "success", "guardian_id": parent_prof.id, "message": "Guardian registered successfully."}
+
+    return RedirectResponse(url="/admin/guardians?message=Guardian+registered+successfully.", status_code=303)
+
+
+@router.get("/guardians/{parent_id}")
+async def get_guardian_route(
+    parent_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN, UserRole.STAFF))
+):
+    """Fetch guardian profile and linked children details."""
+    details = GuardianService.get_guardian_details(db, current_user.school_id, parent_id)
+    if not details:
+        raise HTTPException(status_code=404, detail="Guardian not found in your school.")
+    return details
+
+
+@router.post("/guardians/{parent_id}/edit")
+async def edit_guardian_route(
+    parent_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Update guardian contact information, address, and active state."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json") or request.headers.get("accept", "").startswith("application/json")
+
+    if request.headers.get("content-type", "").startswith("application/json"):
+        data = await request.json()
+        first_name = data.get("first_name", "")
+        last_name = data.get("last_name", "")
+        email = data.get("email", "")
+        phone_number = data.get("phone_number")
+        address = data.get("address")
+        emergency_contact_phone = data.get("emergency_contact_phone")
+        identification_number = data.get("identification_number")
+        is_active = bool(data.get("is_active", True))
+    else:
+        form = await request.form()
+        first_name = form.get("first_name", "")
+        last_name = form.get("last_name", "")
+        email = form.get("email", "")
+        phone_number = form.get("phone_number") or None
+        address = form.get("address") or None
+        emergency_contact_phone = form.get("emergency_contact_phone") or None
+        identification_number = form.get("identification_number") or None
+        is_active = form.get("is_active") in ("true", "True", "on", "1", True)
+
+    parent_prof, err = GuardianService.update_guardian(
+        db=db,
+        school_id=current_user.school_id,
+        parent_id=parent_id,
+        actor_user_id=current_user.id,
+        first_name=first_name,
+        last_name=last_name,
+        email=email,
+        phone_number=phone_number,
+        address=address,
+        emergency_contact_phone=emergency_contact_phone,
+        identification_number=identification_number,
+        is_active=is_active,
+        client_ip=client_ip
+    )
+
+    if err:
+        if is_json:
+            return JSONResponse(status_code=400, content={"detail": err})
+        return RedirectResponse(url=f"/admin/guardians?error={quote_plus(err)}", status_code=303)
+
+    if is_json:
+        return {"status": "success", "guardian_id": parent_prof.id, "message": "Guardian updated successfully."}
+
+    return RedirectResponse(url="/admin/guardians?message=Guardian+details+updated+successfully.", status_code=303)
+
+
+@router.post("/guardians/{parent_id}/delete")
+async def delete_guardian_route(
+    parent_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Delete or unlink a guardian and revoke all associated active QR passes."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json") or request.headers.get("accept", "").startswith("application/json")
+
+    success, msg = GuardianService.delete_guardian(
+        db=db,
+        school_id=current_user.school_id,
+        parent_id=parent_id,
+        actor_user_id=current_user.id,
+        client_ip=client_ip
+    )
+
+    if not success:
+        if is_json:
+            return JSONResponse(status_code=400, content={"detail": msg})
+        return RedirectResponse(url=f"/admin/guardians?error={quote_plus(msg)}", status_code=303)
+
+    if is_json:
+        return {"status": "success", "message": msg}
+
+    return RedirectResponse(url=f"/admin/guardians?message={quote_plus(msg)}", status_code=303)
+
+
+@router.post("/guardians/{parent_id}/link-child")
+async def link_child_to_guardian_route(
+    parent_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Link an enrolled student to an existing guardian."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json") or request.headers.get("accept", "").startswith("application/json")
+
+    if request.headers.get("content-type", "").startswith("application/json"):
+        data = await request.json()
+        student_id = int(data.get("student_id", 0))
+        relationship_str = data.get("relationship_type", "MOTHER")
+        can_pickup = bool(data.get("can_pickup", True))
+        can_dropoff = bool(data.get("can_dropoff", True))
+        restrictions_note = data.get("restrictions_note")
+    else:
+        form = await request.form()
+        student_id = int(form.get("student_id", 0))
+        relationship_str = form.get("relationship_type", "MOTHER")
+        can_pickup = form.get("can_pickup") in ("true", "True", "on", "1", True)
+        can_dropoff = form.get("can_dropoff") in ("true", "True", "on", "1", True)
+        restrictions_note = form.get("restrictions_note") or None
+
+    try:
+        rel_type = GuardianRelationshipType(relationship_str)
+    except Exception:
+        rel_type = GuardianRelationshipType.MOTHER
+
+    success, msg = GuardianService.link_child_to_guardian(
+        db=db,
+        school_id=current_user.school_id,
+        parent_id=parent_id,
+        student_id=student_id,
+        relationship_type=rel_type,
+        can_pickup=can_pickup,
+        can_dropoff=can_dropoff,
+        restrictions_note=restrictions_note,
+        actor_user_id=current_user.id,
+        client_ip=client_ip
+    )
+
+    if not success:
+        if is_json:
+            return JSONResponse(status_code=400, content={"detail": msg})
+        return RedirectResponse(url=f"/admin/guardians?error={quote_plus(msg)}", status_code=303)
+
+    if is_json:
+        return {"status": "success", "message": msg}
+
+    return RedirectResponse(url=f"/admin/guardians?message={quote_plus(msg)}", status_code=303)
+
+
+@router.post("/guardians/{parent_id}/unlink-child/{link_id}")
+async def unlink_child_from_guardian_route(
+    parent_id: int,
+    link_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Unlink a student from a guardian and revoke any active QR passes."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("content-type", "").startswith("application/json") or request.headers.get("accept", "").startswith("application/json")
+
+    success, msg = GuardianService.unlink_child_from_guardian(
+        db=db,
+        school_id=current_user.school_id,
+        link_id=link_id,
+        actor_user_id=current_user.id,
+        client_ip=client_ip
+    )
+
+    if not success:
+        if is_json:
+            return JSONResponse(status_code=400, content={"detail": msg})
+        return RedirectResponse(url=f"/admin/guardians?error={quote_plus(msg)}", status_code=303)
+
+    if is_json:
+        return {"status": "success", "message": msg}
+
+    return RedirectResponse(url=f"/admin/guardians?message={quote_plus(msg)}", status_code=303)
 
 
 # ==========================================

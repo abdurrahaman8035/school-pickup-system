@@ -24,9 +24,9 @@
 </div>
 
 <!-- Overview Metric Cards -->
-<div class="row g-3 mb-4">
-    <div class="col-6 col-lg-3">
-        <div class="stat-card">
+<div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-3 mb-4">
+    <div class="col">
+        <div class="stat-card h-100">
             <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
                     <div class="text-muted small fw-bold text-uppercase">Enrolled Students</div>
@@ -41,8 +41,24 @@
             </div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
-        <div class="stat-card">
+    <div class="col">
+        <div class="stat-card h-100">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">Guardians</div>
+                    <div class="h2 fw-bold text-dark mb-0 mt-1">{{ total_guardians }}</div>
+                </div>
+                <div class="stat-icon bg-danger bg-opacity-10 text-danger">
+                    <i class="bi bi-person-heart"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                <a href="/admin/guardians" class="text-decoration-none text-muted">View directory &rarr;</a>
+            </div>
+        </div>
+    </div>
+    <div class="col">
+        <div class="stat-card h-100">
             <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
                     <div class="text-muted small fw-bold text-uppercase">On Campus Today</div>
@@ -57,8 +73,8 @@
             </div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
-        <div class="stat-card">
+    <div class="col">
+        <div class="stat-card h-100">
             <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
                     <div class="text-muted small fw-bold text-uppercase">Active Classes</div>
@@ -73,8 +89,8 @@
             </div>
         </div>
     </div>
-    <div class="col-6 col-lg-3">
-        <div class="stat-card">
+    <div class="col">
+        <div class="stat-card h-100">
             <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
                     <div class="text-muted small fw-bold text-uppercase">Staff & Operators</div>
@@ -159,6 +175,9 @@
             <div class="d-grid gap-2">
                 <a href="/admin/students" class="btn btn-outline-primary text-start d-flex align-items-center py-2">
                     <i class="bi bi-person-lines-fill me-2.5 text-primary"></i> Student Directory
+                </a>
+                <a href="/admin/guardians" class="btn btn-outline-primary text-start d-flex align-items-center py-2">
+                    <i class="bi bi-person-heart me-2.5 text-danger"></i> Guardians Directory & Children
                 </a>
                 <a href="/admin/students/create" class="btn btn-outline-primary text-start d-flex align-items-center py-2">
                     <i class="bi bi-person-plus-fill me-2.5 text-primary"></i> Register New Student

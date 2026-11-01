@@ -357,3 +357,216 @@ def test_bulk_import_students_csv_html_form_redirect(client: TestClient):
     )
     assert resp.status_code == 303
     assert "/admin/students?message=" in resp.headers["location"]
+
+
+def test_guardians_page_renders_html_and_json(client: TestClient):
+    """Verify School Admin can view the Guardians directory in both HTML and JSON."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    # 1. HTML View
+    resp_html = client.get("/admin/guardians")
+    assert resp_html.status_code == 200
+    assert "Guardians &amp; Pickups Directory" in resp_html.text or "Guardians & Pickups Directory" in resp_html.text
+    assert "guardianSearchInput" in resp_html.text
+    assert "createGuardianModal" in resp_html.text
+
+    # 2. JSON View
+    resp_json = client.get("/admin/guardians", headers={"Accept": "application/json"})
+    assert resp_json.status_code == 200
+    guardians = resp_json.json()
+    assert isinstance(guardians, list)
+    assert len(guardians) >= 1
+    # Check structure
+    first = guardians[0]
+    assert "full_name" in first
+    assert "email" in first
+    assert "linked_children" in first
+
+
+def test_guardian_crud_and_child_linking_lifecycle(client: TestClient):
+    """
+    Test full lifecycle of Guardians management:
+    Create -> View -> Edit -> Link Child -> Unlink Child -> Delete.
+    """
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    db: Session = SessionLocal()
+    # Pick a student from Greenwood
+    student = db.query(Student).filter(Student.school_id == 1, Student.is_active == True).first()
+    student2 = db.query(Student).filter(Student.school_id == 1, Student.id != student.id).first()
+    db.close()
+
+    unique_email = f"guardian_{secrets.token_hex(4)}@example.com"
+
+    # 1. Create Guardian with child linked immediately
+    create_resp = client.post(
+        "/admin/guardians/create",
+        json={
+            "first_name": "Amina",
+            "last_name": "Bello",
+            "email": unique_email,
+            "password": "Password123!",
+            "phone_number": "+2348011223344",
+            "address": "42 Crescent Road, Abuja",
+            "emergency_contact_phone": "+2348099887766",
+            "identification_number": "NIN-99887766",
+            "student_id": student.id,
+            "relationship_type": "MOTHER",
+            "can_pickup": True,
+            "can_dropoff": True
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 200
+    created_data = create_resp.json()
+    guardian_id = created_data["guardian_id"]
+    assert guardian_id is not None
+
+    # 2. View Guardian Detail
+    detail_resp = client.get(f"/admin/guardians/{guardian_id}")
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()
+    assert detail["first_name"] == "Amina"
+    assert detail["email"] == unique_email
+    assert detail["children_count"] == 1
+    assert detail["linked_children"][0]["student_id"] == student.id
+
+    # 3. Edit Guardian Details
+    edit_resp = client.post(
+        f"/admin/guardians/{guardian_id}/edit",
+        json={
+            "first_name": "Amina",
+            "last_name": "Bello-Sani",
+            "email": unique_email,
+            "phone_number": "+2348099990000",
+            "address": "99 Updated Avenue, Abuja",
+            "emergency_contact_phone": "+2348099887766",
+            "identification_number": "NIN-99887766",
+            "is_active": True
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert edit_resp.status_code == 200
+
+    # Verify updated info
+    detail2 = client.get(f"/admin/guardians/{guardian_id}").json()
+    assert detail2["last_name"] == "Bello-Sani"
+    assert detail2["phone_number"] == "+2348099990000"
+
+    # 4. Link a second child
+    if student2:
+        link_resp = client.post(
+            f"/admin/guardians/{guardian_id}/link-child",
+            json={
+                "student_id": student2.id,
+                "relationship_type": "AUTHORIZED_RELATIVE",
+                "can_pickup": True,
+                "can_dropoff": False,
+                "restrictions_note": "Pickup on Fridays only"
+            },
+            headers={"Accept": "application/json"}
+        )
+        assert link_resp.status_code == 200
+        detail3 = client.get(f"/admin/guardians/{guardian_id}").json()
+        assert detail3["children_count"] == 2
+
+        # 5. Unlink the second child
+        link_to_remove = next(l for l in detail3["linked_children"] if l["student_id"] == student2.id)
+        unlink_resp = client.post(
+            f"/admin/guardians/{guardian_id}/unlink-child/{link_to_remove['link_id']}",
+            headers={"Accept": "application/json"}
+        )
+        assert unlink_resp.status_code == 200
+        detail4 = client.get(f"/admin/guardians/{guardian_id}").json()
+        assert detail4["children_count"] == 1
+
+    # 6. Delete Guardian
+    del_resp = client.post(
+        f"/admin/guardians/{guardian_id}/delete",
+        headers={"Accept": "application/json"}
+    )
+    assert del_resp.status_code == 200
+    assert del_resp.json()["status"] == "success"
+
+    # Verify guardian is no longer found
+    check_del = client.get(f"/admin/guardians/{guardian_id}")
+    assert check_del.status_code == 404
+
+
+def test_deleting_or_deactivating_guardian_revokes_active_qr_pass(client: TestClient):
+    """Verify that deactivating a guardian automatically revokes active QR passes."""
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    db: Session = SessionLocal()
+    student = db.query(Student).filter(Student.school_id == 1).first()
+    db.close()
+
+    unique_email = f"qr_guard_{secrets.token_hex(4)}@example.com"
+    create_resp = client.post(
+        "/admin/guardians/create",
+        json={
+            "first_name": "Tunde",
+            "last_name": "Bakare",
+            "email": unique_email,
+            "password": "Password123!",
+            "student_id": student.id,
+            "relationship_type": "FATHER",
+            "can_pickup": True
+        },
+        headers={"Accept": "application/json"}
+    )
+    guardian_id = create_resp.json()["guardian_id"]
+
+    # Issue an active QR pass directly in DB for this guardian
+    db = SessionLocal()
+    qr_pass = QRPass(
+        school_id=1,
+        student_id=student.id,
+        parent_id=guardian_id,
+        token_hash=secrets.token_hex(32),
+        purpose=QRPassPurpose.PICKUP,
+        status=QRPassStatus.ACTIVE,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=4)
+    )
+    db.add(qr_pass)
+    db.commit()
+    pass_id = qr_pass.id
+    db.close()
+
+    # Deactivating the guardian
+    edit_resp = client.post(
+        f"/admin/guardians/{guardian_id}/edit",
+        json={
+            "first_name": "Tunde",
+            "last_name": "Bakare",
+            "email": unique_email,
+            "is_active": False
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert edit_resp.status_code == 200
+
+    # Verify QR pass status changed to REVOKED
+    db = SessionLocal()
+    refreshed_pass = db.query(QRPass).filter(QRPass.id == pass_id).first()
+    assert refreshed_pass is not None
+    assert refreshed_pass.status == QRPassStatus.REVOKED
+    assert "deactivated" in (refreshed_pass.revocation_reason or "").lower()
+
+    # Now delete guardian cleanly
+    del_resp = client.post(
+        f"/admin/guardians/{guardian_id}/delete",
+        headers={"Accept": "application/json"}
+    )
+    assert del_resp.status_code == 200
+    db.close()
+

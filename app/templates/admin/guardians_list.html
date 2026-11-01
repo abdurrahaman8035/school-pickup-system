@@ -1,0 +1,652 @@
+{% extends "base.html" %}
+
+{% block title %}Guardians Directory &bull; {{ current_user.school.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2 pb-2 border-bottom">
+    <div>
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb small mb-1">
+                <li class="breadcrumb-item"><a href="/admin/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                <li class="breadcrumb-item active fw-semibold" aria-current="page">Guardians</li>
+            </ol>
+        </nav>
+        <h2 class="h3 fw-bold text-dark mb-0">Guardians & Pickups Directory</h2>
+        <p class="text-muted small mb-0">Manage parent accounts, authorized pickup guardians, and view their linked children</p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#createGuardianModal">
+            <i class="bi bi-person-plus-fill me-1.5"></i> Register Guardian
+        </button>
+        <a href="/admin/students" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+            <i class="bi bi-mortarboard me-1.5"></i> Students Roster
+        </a>
+    </div>
+</div>
+
+{% if message %}
+<div class="alert alert-success alert-dismissible fade show d-flex align-items-center mb-4 rounded-3 shadow-sm border-success-subtle" role="alert">
+    <i class="bi bi-check-circle-fill me-2 fs-5 text-success flex-shrink-0"></i>
+    <div>{{ message }}</div>
+    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
+
+{% if error %}
+<div class="alert alert-danger alert-dismissible fade show d-flex align-items-center mb-4 rounded-3 shadow-sm border-danger-subtle" role="alert">
+    <i class="bi bi-exclamation-triangle-fill me-2 fs-5 text-danger flex-shrink-0"></i>
+    <div>{{ error }}</div>
+    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
+
+<!-- Search and Filtering Bar -->
+<div class="card card-custom p-3 bg-white mb-4">
+    <div class="row g-2 align-items-center">
+        <div class="col-12 col-md-5">
+            <div class="input-group">
+                <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control border-start-0 border-end-0 ps-0" id="guardianSearchInput" placeholder="Search by guardian name, email, phone, child, or admission #..." autocomplete="off">
+                <button class="btn btn-outline-secondary border-start-0 text-muted px-2.5" type="button" id="clearGuardianSearch" style="display: none;" title="Clear search">
+                    <i class="bi bi-x-circle-fill"></i>
+                </button>
+            </div>
+        </div>
+        <div class="col-12 col-sm-6 col-md-3">
+            <select class="form-select" id="guardianRelationshipFilter">
+                <option value="">All Relationships</option>
+                <option value="MOTHER">Mother</option>
+                <option value="FATHER">Father</option>
+                <option value="LEGAL_GUARDIAN">Legal Guardian</option>
+                <option value="DESIGNATED_DRIVER">Designated Driver</option>
+                <option value="AUTHORIZED_RELATIVE">Authorized Relative</option>
+                <option value="OTHER">Other Representative</option>
+            </select>
+        </div>
+        <div class="col-12 col-sm-6 col-md-2">
+            <select class="form-select" id="guardianStatusFilter">
+                <option value="">All Statuses</option>
+                <option value="active">Active Only</option>
+                <option value="inactive">Inactive Only</option>
+            </select>
+        </div>
+        <div class="col-12 col-sm-6 col-md-2 d-grid">
+            <button type="button" class="btn btn-outline-secondary" id="resetGuardianFilters">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>Reset
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Guardians Directory Table -->
+<div class="card card-custom">
+    <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+        <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+            <i class="bi bi-person-heart me-2 text-danger"></i><span id="guardianCountBadge">Registered Guardians ({{ guardians|length }})</span>
+        </h5>
+        <span class="badge bg-light text-muted border">Authorized Contacts</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-modern table-hover align-middle mb-0" id="guardiansTable">
+            <thead>
+                <tr>
+                    <th>Guardian</th>
+                    <th>Contact Info</th>
+                    <th>Relationship</th>
+                    <th>Linked Children</th>
+                    <th>Status</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for guardian in guardians %}
+                {% set child_names_list = [] %}
+                {% set child_adm_list = [] %}
+                {% for child in guardian.linked_children %}
+                    {% set _ = child_names_list.append(child.student_name|lower) %}
+                    {% set _ = child_adm_list.append(child.admission_number|lower) %}
+                {% endfor %}
+                <tr class="guardian-item-row"
+                    data-name="{{ guardian.full_name|lower }}"
+                    data-email="{{ guardian.email|lower }}"
+                    data-phone="{{ guardian.raw_phone|lower }}"
+                    data-relationship="{{ guardian.primary_relationship|upper }}"
+                    data-children="{{ child_names_list|join(' ') }} {{ child_adm_list|join(' ') }}"
+                    data-status="{{ 'active' if guardian.is_active else 'inactive' }}">
+                    <td>
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="rounded-circle bg-danger bg-opacity-10 text-danger fw-bold d-flex align-items-center justify-content-center" style="width: 38px; height: 38px; font-size: 0.95rem;">
+                                {{ guardian.first_name[0] if guardian.first_name else 'G' }}
+                            </div>
+                            <div>
+                                <div class="fw-bold text-dark">{{ guardian.full_name }}</div>
+                                {% if guardian.identification_number %}
+                                <div class="text-muted small font-monospace"><i class="bi bi-card-heading me-1"></i>ID: {{ guardian.identification_number }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="small text-dark"><i class="bi bi-envelope me-1.5 text-muted"></i>{{ guardian.email }}</div>
+                        <div class="small text-muted"><i class="bi bi-telephone me-1.5 text-muted"></i>{{ guardian.phone_number }}</div>
+                        {% if guardian.address %}
+                        <div class="small text-muted text-truncate" style="max-width: 220px;" title="{{ guardian.address }}">
+                            <i class="bi bi-geo-alt me-1 text-muted"></i>{{ guardian.address }}
+                        </div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <span class="badge bg-secondary-subtle text-secondary border">
+                            {{ guardian.primary_relationship|replace('_', ' ')|title }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if guardian.linked_children %}
+                        <div class="d-flex flex-wrap gap-1 align-items-center">
+                            {% for child in guardian.linked_children %}
+                            <div class="d-inline-flex align-items-center gap-1 border rounded-pill px-2 py-0.5 bg-light small">
+                                <a href="/admin/students/{{ child.student_id }}" class="text-decoration-none fw-semibold text-primary">
+                                    {{ child.student_name }}
+                                </a>
+                                <span class="badge bg-white text-muted border font-monospace" style="font-size: 0.7rem;">{{ child.class_name }}</span>
+                                {% if child.can_pickup %}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle p-0 px-1" title="Pickup Authorized" style="font-size: 0.65rem;">
+                                    <i class="bi bi-check"></i> Pickup
+                                </span>
+                                {% else %}
+                                <span class="badge bg-secondary-subtle text-muted border p-0 px-1" title="Pickup Not Authorized" style="font-size: 0.65rem;">
+                                    No Pickup
+                                </span>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">
+                            <i class="bi bi-exclamation-circle me-1"></i>0 Children Linked
+                        </span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if guardian.is_active %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                <span class="pulse-dot pulse-dot-success"></span>Active
+                            </span>
+                        {% else %}
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                                <span class="pulse-dot pulse-dot-danger"></span>Inactive
+                            </span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-primary d-inline-flex align-items-center" data-bs-toggle="modal" data-bs-target="#viewChildrenModal_{{ guardian.id }}">
+                                <i class="bi bi-people me-1"></i>View Children ({{ guardian.children_count }})
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#editGuardianModal_{{ guardian.id }}" title="Edit Details">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteGuardianModal_{{ guardian.id }}" title="Delete Guardian">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6" class="text-center text-muted py-5">
+                        <i class="bi bi-person-x fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                        <div class="fw-semibold">No guardians registered for this school yet.</div>
+                        <div class="small">Click "Register Guardian" above to add parents and authorized contacts.</div>
+                    </td>
+                </tr>
+                {% endfor %}
+                <tr id="noLiveGuardianMatchRow" style="display: none;">
+                    <td colspan="6" class="text-center text-muted py-5">
+                        <i class="bi bi-search fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                        <div class="fw-semibold">No guardians found matching your search filters.</div>
+                        <div class="small text-muted mt-1">Try refining your search keyword or clearing the relationship filter.</div>
+                        <button type="button" class="btn btn-sm btn-outline-primary mt-3" id="resetLiveFiltersBtn">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i>Reset All Filters
+                        </button>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- ========================================== -->
+<!-- MODALS: View Children, Edit, Delete for Each Guardian -->
+<!-- ========================================== -->
+{% for guardian in guardians %}
+<!-- 1. View Children Modal -->
+<div class="modal fade" id="viewChildrenModal_{{ guardian.id }}" tabindex="-1" aria-labelledby="viewChildrenModalLabel_{{ guardian.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-circle bg-danger bg-opacity-10 text-danger fw-bold d-flex align-items-center justify-content-center" style="width: 36px; height: 36px;">
+                        {{ guardian.first_name[0] if guardian.first_name else 'G' }}
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0" id="viewChildrenModalLabel_{{ guardian.id }}">Children Linked to {{ guardian.full_name }}</h5>
+                        <div class="text-muted small">{{ guardian.email }} &bull; {{ guardian.phone_number }}</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <!-- Current Linked Children List -->
+                <div class="mb-4">
+                    <h6 class="fw-bold text-dark d-flex align-items-center justify-content-between pb-2 border-bottom">
+                        <span><i class="bi bi-mortarboard me-2 text-primary"></i>Currently Linked Children ({{ guardian.linked_children|length }})</span>
+                    </h6>
+                    {% if guardian.linked_children %}
+                    <div class="row g-3">
+                        {% for child in guardian.linked_children %}
+                        <div class="col-12 col-md-6">
+                            <div class="card card-custom p-3 h-100 bg-light border">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <div>
+                                        <a href="/admin/students/{{ child.student_id }}" class="fw-bold text-dark text-decoration-none fs-6">
+                                            {{ child.student_name }} &rarr;
+                                        </a>
+                                        <div class="text-muted small font-monospace">{{ child.admission_number }} &bull; {{ child.class_name }}</div>
+                                    </div>
+                                    <span class="badge bg-primary-subtle text-primary border">
+                                        {{ child.relationship|replace('_', ' ')|title }}
+                                    </span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1 my-2">
+                                    {% if child.can_pickup %}
+                                    <span class="badge bg-success text-white small"><i class="bi bi-check2-circle me-1"></i>Pickup Allowed</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary text-white small"><i class="bi bi-x-circle me-1"></i>Pickup Denied</span>
+                                    {% endif %}
+
+                                    {% if child.can_dropoff %}
+                                    <span class="badge bg-info text-white small"><i class="bi bi-check2-circle me-1"></i>Drop-Off Allowed</span>
+                                    {% else %}
+                                    <span class="badge bg-secondary text-white small"><i class="bi bi-x-circle me-1"></i>Drop-Off Denied</span>
+                                    {% endif %}
+                                </div>
+                                {% if child.restrictions_note %}
+                                <div class="small text-muted bg-white p-2 rounded border mb-2">
+                                    <i class="bi bi-info-circle me-1 text-warning"></i>{{ child.restrictions_note }}
+                                </div>
+                                {% endif %}
+                                <div class="mt-auto pt-2 border-top d-flex justify-content-end">
+                                    <form action="/admin/guardians/{{ guardian.id }}/unlink-child/{{ child.link_id }}" method="POST" onsubmit="return confirm('Are you sure you want to unlink {{ child.student_name }} from {{ guardian.full_name }}? All active pickup QR passes will be revoked immediately.');">
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">
+                                            <i class="bi bi-link-45deg me-1"></i>Unlink Child
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="alert alert-warning py-3 d-flex align-items-center mb-0">
+                        <i class="bi bi-exclamation-triangle-fill fs-5 me-2"></i>
+                        <div>No students currently linked to this guardian. Use the form below to link a student.</div>
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Link Another Child Section -->
+                <div class="card card-custom p-3 bg-white border">
+                    <h6 class="fw-bold text-dark mb-3 d-flex align-items-center">
+                        <i class="bi bi-plus-circle me-2 text-success"></i>Link An Enrolled Student
+                    </h6>
+                    <form action="/admin/guardians/{{ guardian.id }}/link-child" method="POST">
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Select Enrolled Student *</label>
+                                <select class="form-select" name="student_id" required>
+                                    <option value="">-- Choose Student --</option>
+                                    {% for s in students %}
+                                    <option value="{{ s.id }}">{{ s.full_name }} ({{ s.admission_number }}) - {{ s.class_group.name if s.class_group else 'Unassigned' }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Relationship *</label>
+                                <select class="form-select" name="relationship_type" required>
+                                    {% for r in relationship_types %}
+                                    <option value="{{ r.value }}">{{ r.value|replace('_', ' ')|title }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="form-check mt-1">
+                                    <input class="form-check-input" type="checkbox" name="can_pickup" id="modal_link_pickup_{{ guardian.id }}" checked>
+                                    <label class="form-check-label small fw-semibold" for="modal_link_pickup_{{ guardian.id }}">
+                                        Authorized for Student Pick-Up
+                                    </label>
+                                </div>
+                                <div class="form-check mt-1">
+                                    <input class="form-check-input" type="checkbox" name="can_dropoff" id="modal_link_dropoff_{{ guardian.id }}" checked>
+                                    <label class="form-check-label small fw-semibold" for="modal_link_dropoff_{{ guardian.id }}">
+                                        Authorized for Student Drop-Off
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Custody / Restriction Notes</label>
+                                <input type="text" class="form-control form-control-sm" name="restrictions_note" placeholder="Optional notes...">
+                            </div>
+                            <div class="col-12 text-end">
+                                <button type="submit" class="btn btn-success btn-sm px-3">
+                                    <i class="bi bi-link me-1"></i>Link Student to Guardian
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 2. Edit Guardian Modal -->
+<div class="modal fade" id="editGuardianModal_{{ guardian.id }}" tabindex="-1" aria-labelledby="editGuardianModalLabel_{{ guardian.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form action="/admin/guardians/{{ guardian.id }}/edit" method="POST">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title fw-bold" id="editGuardianModalLabel_{{ guardian.id }}">
+                        <i class="bi bi-pencil-square me-2 text-primary"></i>Edit Guardian Details
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">First Name *</label>
+                            <input type="text" class="form-control" name="first_name" value="{{ guardian.first_name }}" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Last Name *</label>
+                            <input type="text" class="form-control" name="last_name" value="{{ guardian.last_name }}" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Email Address *</label>
+                            <input type="email" class="form-control" name="email" value="{{ guardian.email }}" required>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Phone Number</label>
+                            <input type="text" class="form-control" name="phone_number" value="{{ guardian.raw_phone }}" placeholder="+234...">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Emergency Phone</label>
+                            <input type="text" class="form-control" name="emergency_contact_phone" value="{{ guardian.emergency_contact_phone }}" placeholder="+234...">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Residential Address</label>
+                            <textarea class="form-control" name="address" rows="2">{{ guardian.address }}</textarea>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">National ID / Gov ID</label>
+                            <input type="text" class="form-control" name="identification_number" value="{{ guardian.identification_number }}" placeholder="NIN, Passport #, Driver's License...">
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check form-switch mt-2">
+                                <input class="form-check-input" type="checkbox" role="switch" name="is_active" id="edit_active_{{ guardian.id }}" {% if guardian.is_active %}checked{% endif %}>
+                                <label class="form-check-label fw-semibold" for="edit_active_{{ guardian.id }}">Active Account Status</label>
+                                <div class="form-text small text-muted">Deactivating will immediately revoke any active pickup QR passes for this guardian.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Changes</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- 3. Delete Guardian Modal -->
+<div class="modal fade" id="deleteGuardianModal_{{ guardian.id }}" tabindex="-1" aria-labelledby="deleteGuardianModalLabel_{{ guardian.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form action="/admin/guardians/{{ guardian.id }}/delete" method="POST">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title fw-bold" id="deleteGuardianModalLabel_{{ guardian.id }}">
+                        <i class="bi bi-exclamation-triangle-fill me-2"></i>Delete Guardian
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4 text-center">
+                    <div class="rounded-circle bg-danger bg-opacity-10 text-danger d-inline-flex align-items-center justify-content-center p-3 mb-3">
+                        <i class="bi bi-trash fs-1"></i>
+                    </div>
+                    <h5 class="fw-bold mb-2">Delete {{ guardian.full_name }}?</h5>
+                    <p class="text-muted small mb-3">
+                        This action will safely remove this guardian from your school, unlink them from <strong>{{ guardian.children_count }} student(s)</strong>, and <strong>immediately revoke all active QR pickup passes</strong>.
+                    </p>
+                    <div class="alert alert-warning small text-start py-2 mb-0">
+                        <i class="bi bi-shield-lock-fill me-1"></i> This action is logged to the School Security Audit Trail.
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger">Yes, Delete Guardian</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endfor %}
+
+<!-- ========================================== -->
+<!-- GLOBAL MODAL: Register New Guardian -->
+<!-- ========================================== -->
+<div class="modal fade" id="createGuardianModal" tabindex="-1" aria-labelledby="createGuardianModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <form action="/admin/guardians/create" method="POST">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title fw-bold" id="createGuardianModalLabel">
+                        <i class="bi bi-person-plus-fill me-2 text-primary"></i>Register New Guardian
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">1. Guardian Profile Information</h6>
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">First Name *</label>
+                            <input type="text" class="form-control" name="first_name" placeholder="e.g. Fatima" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Last Name *</label>
+                            <input type="text" class="form-control" name="last_name" placeholder="e.g. Ibrahim" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Email Address *</label>
+                            <input type="email" class="form-control" name="email" placeholder="guardian@example.com" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Initial Password (min 8 chars) *</label>
+                            <input type="password" class="form-control" name="password" minlength="8" placeholder="Secure initial password" required>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Phone Number</label>
+                            <input type="text" class="form-control" name="phone_number" placeholder="+234 800 000 0000">
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Emergency Contact Phone</label>
+                            <input type="text" class="form-control" name="emergency_contact_phone" placeholder="+234 800 000 0000">
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">National ID / Gov ID</label>
+                            <input type="text" class="form-control" name="identification_number" placeholder="NIN, Passport #...">
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Home / Work Address</label>
+                            <input type="text" class="form-control" name="address" placeholder="Address...">
+                        </div>
+                    </div>
+
+                    <h6 class="fw-bold text-dark mb-3 pb-2 border-bottom">2. Link Enrolled Student (Optional)</h6>
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Select Student</label>
+                            <select class="form-select" name="student_id">
+                                <option value="">-- Do Not Link Any Student Yet --</option>
+                                {% for s in students %}
+                                <option value="{{ s.id }}">{{ s.full_name }} ({{ s.admission_number }}) - {{ s.class_group.name if s.class_group else 'Unassigned' }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Relationship</label>
+                            <select class="form-select" name="relationship_type">
+                                {% for r in relationship_types %}
+                                <option value="{{ r.value }}">{{ r.value|replace('_', ' ')|title }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <div class="d-flex gap-4">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="can_pickup" id="create_can_pickup" checked>
+                                    <label class="form-check-label small fw-semibold" for="create_can_pickup">
+                                        Authorized for Student Pick-Up
+                                    </label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="can_dropoff" id="create_can_dropoff" checked>
+                                    <label class="form-check-label small fw-semibold" for="create_can_dropoff">
+                                        Authorized for Student Drop-Off
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-person-check-fill me-1"></i>Create Guardian Account
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const searchInput = document.getElementById('guardianSearchInput');
+        const clearBtn = document.getElementById('clearGuardianSearch');
+        const relFilter = document.getElementById('guardianRelationshipFilter');
+        const statusFilter = document.getElementById('guardianStatusFilter');
+        const resetBtn = document.getElementById('resetGuardianFilters');
+        const resetLiveBtn = document.getElementById('resetLiveFiltersBtn');
+        const countBadge = document.getElementById('guardianCountBadge');
+        const noMatchRow = document.getElementById('noLiveGuardianMatchRow');
+        const rows = document.querySelectorAll('.guardian-item-row');
+        const totalCount = rows.length;
+
+        function filterGuardiansLive() {
+            const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+            const selectedRel = (relFilter ? relFilter.value : '').toUpperCase();
+            const selectedStatus = (statusFilter ? statusFilter.value : '').toLowerCase();
+
+            if (clearBtn) {
+                clearBtn.style.display = query.length > 0 ? 'inline-block' : 'none';
+            }
+
+            let visibleCount = 0;
+
+            rows.forEach(function (row) {
+                const name = (row.getAttribute('data-name') || '').toLowerCase();
+                const email = (row.getAttribute('data-email') || '').toLowerCase();
+                const phone = (row.getAttribute('data-phone') || '').toLowerCase();
+                const children = (row.getAttribute('data-children') || '').toLowerCase();
+                const rel = (row.getAttribute('data-relationship') || '').toUpperCase();
+                const status = (row.getAttribute('data-status') || '').toLowerCase();
+
+                const matchesQuery = !query || 
+                    name.includes(query) || 
+                    email.includes(query) || 
+                    phone.includes(query) ||
+                    children.includes(query);
+
+                const matchesRel = !selectedRel || rel === selectedRel;
+                const matchesStatus = !selectedStatus || status === selectedStatus;
+
+                if (matchesQuery && matchesRel && matchesStatus) {
+                    row.style.display = '';
+                    visibleCount++;
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+
+            if (countBadge) {
+                if (query || selectedRel || selectedStatus) {
+                    countBadge.textContent = `Registered Guardians (${visibleCount} of ${totalCount})`;
+                } else {
+                    countBadge.textContent = `Registered Guardians (${totalCount})`;
+                }
+            }
+
+            if (noMatchRow) {
+                noMatchRow.style.display = (visibleCount === 0 && totalCount > 0) ? '' : 'none';
+            }
+        }
+
+        function resetAllFilters() {
+            if (searchInput) searchInput.value = '';
+            if (relFilter) relFilter.value = '';
+            if (statusFilter) statusFilter.value = '';
+            filterGuardiansLive();
+            if (searchInput) searchInput.focus();
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', filterGuardiansLive);
+            searchInput.addEventListener('keyup', filterGuardiansLive);
+            searchInput.addEventListener('search', filterGuardiansLive);
+        }
+
+        if (relFilter) {
+            relFilter.addEventListener('change', filterGuardiansLive);
+        }
+
+        if (statusFilter) {
+            statusFilter.addEventListener('change', filterGuardiansLive);
+        }
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function () {
+                searchInput.value = '';
+                filterGuardiansLive();
+                searchInput.focus();
+            });
+        }
+
+        if (resetBtn) {
+            resetBtn.addEventListener('click', resetAllFilters);
+        }
+
+        if (resetLiveBtn) {
+            resetLiveBtn.addEventListener('click', resetAllFilters);
+        }
+
+        // Initialize on page load
+        filterGuardiansLive();
+    });
+</script>
+{% endblock extra_scripts %}
