@@ -282,3 +282,45 @@ def test_cross_school_pass_validation_strictly_blocked(client: TestClient):
     )
     assert val_resp.status_code == 403
     assert "Cross-school QR pass rejected" in val_resp.json()["detail"]
+
+
+def test_qr_pass_live_status_polling(client: TestClient):
+    """Verify parent can poll real-time status of their generated QR pass."""
+    client.post(
+        "/auth/login",
+        json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+    )
+
+    db: Session = SessionLocal()
+    chioma_id = None
+    try:
+        chioma = db.query(Student).filter(Student.admission_number == "GWA/2026/001").first()
+        chioma_id = chioma.id
+    finally:
+        db.close()
+
+    gen_resp = client.post(
+        "/parent/qr/generate",
+        json={"student_id": chioma_id, "purpose": "DROP_OFF"}
+    )
+    pass_id = gen_resp.json()["id"]
+
+    # Poll status as owner parent
+    status_resp = client.get(f"/parent/qr/{pass_id}/status")
+    assert status_resp.status_code == 200
+    status_data = status_resp.json()
+    assert status_data["pass_id"] == pass_id
+    assert status_data["status"] == "ACTIVE"
+    assert status_data["seconds_remaining"] > 0
+
+    # Starlight parent cannot query Greenwood parent's pass
+    client.get("/auth/logout")
+    login_aisha = client.post(
+        "/auth/login",
+        json={"email": "aisha.bello@example.ng", "password": "Password123!"}
+    )
+    assert login_aisha.status_code == 200
+    unauth_resp = client.get(f"/parent/qr/{pass_id}/status")
+    assert unauth_resp.status_code == 404
+
+

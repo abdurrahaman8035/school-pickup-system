@@ -204,6 +204,45 @@ async def generate_qr_pass_api(
     )
 
 
+@router.get("/qr/{pass_id}/status")
+async def check_qr_pass_status(
+    pass_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.PARENT))
+):
+    """
+    Check the real-time consumption and validity state of a specific QR pass.
+    Allows the parent's phone display to automatically transition to a confirmed
+    success state when scanned and processed by gate staff.
+    """
+    from app.models.qr_pass import QRPass, QRPassStatus
+
+    parent_profile = ParentService.get_parent_profile(db, current_user.id)
+    qr_pass = db.query(QRPass).filter(
+        QRPass.id == pass_id,
+        QRPass.parent_id == parent_profile.id
+    ).first()
+
+    if not qr_pass:
+        raise HTTPException(status_code=404, detail="QR Pass not found.")
+
+    now_utc = datetime.now(timezone.utc)
+    pass_expires_at = ensure_utc(qr_pass.expires_at)
+    seconds_remaining = max(0, int((pass_expires_at - now_utc).total_seconds()))
+
+    pass_status_str = qr_pass.status.value if hasattr(qr_pass.status, "value") else str(qr_pass.status)
+    if pass_status_str == QRPassStatus.ACTIVE.value and seconds_remaining <= 0:
+        pass_status_str = QRPassStatus.EXPIRED.value
+
+    return {
+        "pass_id": qr_pass.id,
+        "status": pass_status_str,
+        "seconds_remaining": seconds_remaining,
+        "used_at": qr_pass.used_at.isoformat() if qr_pass.used_at else None
+    }
+
+
+
 # ==========================================
 # History & Profile Settings Endpoints
 # ==========================================
