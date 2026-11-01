@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Register New School Tenant &bull; SchoolPass SaaS{% endblock %}
+{% block title %}Register New School Tenant &bull; SchoolPass{% endblock %}
 
 {% block content %}
 <div class="container py-2" style="max-width: 860px;">
@@ -106,18 +106,7 @@
                                     {% endif %}
                                 </div>
                                 <div class="small text-muted mt-1">
-                                    {% if p.code == 'STARTER' %}
-                                    Capacity: <strong>Up to 150 students</strong>
-                                    {% elif p.code in ['PRO', 'PROFESSIONAL'] %}
-                                    Capacity: <strong>151–500 students</strong>
-                                    {% elif p.code == 'ENTERPRISE' %}
-                                    Capacity: <strong>501–1,000 students</strong>
-                                    {% elif p.code == 'CUSTOM' %}
-                                    Capacity: <strong>Over 1,000 students</strong>
-                                    {% else %}
-                                    Limit: <strong>{{ p.max_students }}</strong> students
-                                    {% endif %}
-                                    &bull; <strong>{{ p.max_staff }}</strong> staff
+                                    Capacity: <strong>{{ p.capacity_display }}</strong> &bull; <strong>{{ p.max_staff }}</strong> staff
                                 </div>
                             </label>
                         </div>

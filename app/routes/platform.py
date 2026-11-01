@@ -593,11 +593,18 @@ async def create_subscription_plan(
     db: Session = Depends(get_db),
     name: Optional[str] = Form(None),
     code: Optional[str] = Form(None),
+    min_students: Optional[int] = Form(0),
     max_students: Optional[int] = Form(None),
     max_staff: Optional[int] = Form(None),
     price_dollars: Optional[float] = Form(None),
     price_naira: Optional[float] = Form(None),
     currency: Optional[str] = Form("USD"),
+    billing_interval: Optional[str] = Form("term"),
+    description: Optional[str] = Form(None),
+    feat_sms: Optional[bool] = Form(False),
+    feat_branding: Optional[bool] = Form(False),
+    feat_priority: Optional[bool] = Form(False),
+    feat_dedicated: Optional[bool] = Form(False),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
     """Create a new platform subscription plan priced in USD."""
@@ -609,10 +616,17 @@ async def create_subscription_plan(
             body = await request.json()
             name = body.get("name")
             code = body.get("code")
+            min_students = body.get("min_students", 0)
             max_students = body.get("max_students")
             max_staff = body.get("max_staff")
             price_dollars = body.get("price_dollars", body.get("price_naira"))
             currency = body.get("currency", "USD")
+            billing_interval = body.get("billing_interval", "term")
+            description = body.get("description")
+            feat_sms = body.get("feat_sms", False)
+            feat_branding = body.get("feat_branding", False)
+            feat_priority = body.get("feat_priority", False)
+            feat_dedicated = body.get("feat_dedicated", False)
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
@@ -624,15 +638,29 @@ async def create_subscription_plan(
             raise HTTPException(status_code=400, detail=err)
         return RedirectResponse(url=f"/platform/plans?error={err}", status_code=303)
 
+    features_json = json.dumps({
+        "qr_generation": True,
+        "reports": True,
+        "audit_export": True,
+        "sms_alerts": bool(feat_sms),
+        "custom_branding": bool(feat_branding),
+        "priority_support": bool(feat_priority),
+        "dedicated_manager": bool(feat_dedicated),
+    })
+
     plan, err = PlatformService.create_plan(
         db=db,
         super_admin=current_user,
         name=name,
         code=code,
+        min_students=int(min_students or 0),
         max_students=int(max_students),
         max_staff=int(max_staff),
         price_dollars=float(final_price),
         currency=currency or "USD",
+        billing_interval=billing_interval or "term",
+        description=description,
+        features_json=features_json,
         ip_address=client_ip,
     )
 
@@ -648,6 +676,9 @@ async def create_subscription_plan(
                 "id": plan.id,
                 "name": plan.name,
                 "code": plan.code,
+                "min_students": plan.min_students,
+                "max_students": plan.max_students,
+                "capacity_display": plan.capacity_display,
                 "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
                 "currency": plan.currency,
             }
@@ -676,10 +707,15 @@ async def get_subscription_plan(
         "id": p.id,
         "name": p.name,
         "code": p.code,
+        "min_students": getattr(p, "min_students", 0) or 0,
         "max_students": p.max_students,
+        "capacity_display": p.capacity_display,
         "max_staff": p.max_staff,
         "price_dollars": details["price_dollars"],
         "currency": p.currency,
+        "billing_interval": getattr(p, "billing_interval", "term") or "term",
+        "description": getattr(p, "description", None),
+        "features_json": p.features_json,
         "is_active": p.is_active,
         "enrolled_count": details["enrolled_count"],
     }
@@ -692,12 +728,19 @@ async def update_subscription_plan(
     db: Session = Depends(get_db),
     name: Optional[str] = Form(None),
     code: Optional[str] = Form(None),
+    min_students: Optional[int] = Form(None),
     max_students: Optional[int] = Form(None),
     max_staff: Optional[int] = Form(None),
     price_dollars: Optional[float] = Form(None),
     price_naira: Optional[float] = Form(None),
     is_active: Optional[bool] = Form(True),
     currency: Optional[str] = Form("USD"),
+    billing_interval: Optional[str] = Form("term"),
+    description: Optional[str] = Form(None),
+    feat_sms: Optional[bool] = Form(False),
+    feat_branding: Optional[bool] = Form(False),
+    feat_priority: Optional[bool] = Form(False),
+    feat_dedicated: Optional[bool] = Form(False),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
     """Update an existing subscription plan tier's parameters."""
@@ -709,11 +752,18 @@ async def update_subscription_plan(
             body = await request.json()
             name = body.get("name")
             code = body.get("code")
+            min_students = body.get("min_students")
             max_students = body.get("max_students")
             max_staff = body.get("max_staff")
             price_dollars = body.get("price_dollars", body.get("price_naira"))
             is_active = body.get("is_active", True)
             currency = body.get("currency", "USD")
+            billing_interval = body.get("billing_interval", "term")
+            description = body.get("description")
+            feat_sms = body.get("feat_sms", False)
+            feat_branding = body.get("feat_branding", False)
+            feat_priority = body.get("feat_priority", False)
+            feat_dedicated = body.get("feat_dedicated", False)
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
@@ -725,15 +775,29 @@ async def update_subscription_plan(
             raise HTTPException(status_code=400, detail=err)
         return RedirectResponse(url=f"/platform/plans?error={err}", status_code=303)
 
+    features_json = json.dumps({
+        "qr_generation": True,
+        "reports": True,
+        "audit_export": True,
+        "sms_alerts": bool(feat_sms),
+        "custom_branding": bool(feat_branding),
+        "priority_support": bool(feat_priority),
+        "dedicated_manager": bool(feat_dedicated),
+    })
+
     plan, err = PlatformService.update_plan(
         db=db,
         super_admin=current_user,
         plan_id=plan_id,
         name=name,
         code=code,
+        min_students=int(min_students) if min_students is not None else None,
         max_students=int(max_students),
         max_staff=int(max_staff),
         price_dollars=float(final_price),
+        billing_interval=billing_interval or "term",
+        description=description,
+        features_json=features_json,
         is_active=bool(is_active),
         currency=currency or "USD",
         ip_address=client_ip,
@@ -751,6 +815,9 @@ async def update_subscription_plan(
                 "id": plan.id,
                 "name": plan.name,
                 "code": plan.code,
+                "min_students": plan.min_students,
+                "max_students": plan.max_students,
+                "capacity_display": plan.capacity_display,
                 "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
                 "currency": plan.currency,
                 "is_active": plan.is_active,

@@ -36,6 +36,27 @@ SessionLocal = sessionmaker(
     future=True
 )
 
+def ensure_subscription_columns():
+    """Ensure newly introduced columns on subscription_plans exist for SQLite."""
+    if "sqlite" in settings.DATABASE_URL:
+        try:
+            with engine.connect() as conn:
+                from sqlalchemy import text
+                res = conn.execute(text("PRAGMA table_info(subscription_plans)")).fetchall()
+                cols = [r[1] for r in res]
+                if cols:  # table exists
+                    if "min_students" not in cols:
+                        conn.execute(text("ALTER TABLE subscription_plans ADD COLUMN min_students INTEGER DEFAULT 0"))
+                    if "description" not in cols:
+                        conn.execute(text("ALTER TABLE subscription_plans ADD COLUMN description VARCHAR(255)"))
+                    if "billing_interval" not in cols:
+                        conn.execute(text("ALTER TABLE subscription_plans ADD COLUMN billing_interval VARCHAR(50) DEFAULT 'term'"))
+                    conn.commit()
+        except Exception:
+            pass
+
+ensure_subscription_columns()
+
 # Dependency to provide a database session in FastAPI routes
 def get_db() -> Generator[Session, None, None]:
     """Provide a transactional database session scope."""

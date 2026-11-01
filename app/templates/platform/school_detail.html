@@ -273,7 +273,7 @@
                                 <select name="plan_id" class="form-select form-select-sm">
                                     {% for p in available_plans %}
                                     <option value="{{ p.id }}" {% if p.id == plan.id %}selected{% endif %}>
-                                        {{ p.name }} ({% if p.price_dollars > 0 %}${{ "{:,.2f}".format(p.price_dollars) if p.price_dollars % 1 != 0 else "{:,}".format(p.price_dollars|int) }}{% else %}Custom{% endif %}/term &bull; {% if p.code == 'STARTER' %}up to 150 students{% elif p.code in ['PRO', 'PROFESSIONAL'] %}151–500 students{% elif p.code == 'ENTERPRISE' %}501–1,000 students{% elif p.code == 'CUSTOM' %}over 1,000 students{% else %}max {{ p.max_students }} students{% endif %})
+                                        {{ p.name }} ({% if p.price_dollars > 0 %}${{ "{:,.2f}".format(p.price_dollars) if p.price_dollars % 1 != 0 else "{:,}".format(p.price_dollars|int) }}{% else %}Custom{% endif %}/term &bull; {{ p.capacity_display|lower }})
                                     </option>
                                     {% endfor %}
                                 </select>

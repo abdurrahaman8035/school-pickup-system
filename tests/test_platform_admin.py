@@ -370,6 +370,62 @@ def test_super_admin_edit_subscription_plan(super_admin_client: TestClient):
     assert plan_info["currency"] == "USD"
 
 
+def test_super_admin_edit_plan_capacity_range_min_max_and_attributes(super_admin_client: TestClient):
+    """
+    Verify Super Admin can edit min_students, max_students, description, billing interval,
+    and feature entitlements, and that capacity (e.g. 501–1,000 students) reflects dynamically.
+    """
+    # 1. Fetch the Enterprise plan
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    assert plans_resp.status_code == 200
+    plans = plans_resp.json()
+    enterprise = next((p for p in plans if p["code"] == "ENTERPRISE"), None)
+    assert enterprise is not None, "Enterprise plan must exist"
+    ent_id = enterprise["id"]
+
+    # 2. Update Enterprise via form submission with min=501, max=1000, and other attributes
+    edit_resp = super_admin_client.post(
+        f"/platform/plans/{ent_id}/edit",
+        data={
+            "name": "Enterprise Plus",
+            "code": "ENTERPRISE",
+            "min_students": "501",
+            "max_students": "1000",
+            "max_staff": "120",
+            "price_dollars": "59.99",
+            "billing_interval": "term",
+            "description": "501–1,000 students capacity",
+            "feat_sms": "true",
+            "feat_branding": "true",
+            "feat_priority": "true",
+            "feat_dedicated": "true",
+            "is_active": "true",
+            "currency": "USD"
+        },
+        follow_redirects=False
+    )
+    assert edit_resp.status_code == 303
+
+    # 3. Verify JSON details reflect min, max, and capacity "501–1,000 students"
+    get_resp = super_admin_client.get(f"/platform/plans/{ent_id}")
+    assert get_resp.status_code == 200
+    data = get_resp.json()
+    assert data["name"] == "Enterprise Plus"
+    assert data["min_students"] == 501
+    assert data["max_students"] == 1000
+    assert data["capacity_display"] == "501–1,000 students"
+    assert data["max_staff"] == 120
+    assert data["price_dollars"] == 59.99
+    assert data["billing_interval"] == "term"
+    assert "501–1,000" in data["description"]
+
+    # 4. Verify HTML list view reflects the updated capacity
+    html_resp = super_admin_client.get("/platform/plans")
+    assert html_resp.status_code == 200
+    assert "501–1,000 students" in html_resp.text
+    assert "Enterprise Plus" in html_resp.text
+
+
 def test_super_admin_delete_subscription_plan_enrolled_schools_prevented(super_admin_client: TestClient):
     """
     Verify deletion protection:

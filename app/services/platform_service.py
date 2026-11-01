@@ -667,13 +667,19 @@ class PlatformService:
                 "id": p.id,
                 "name": p.name,
                 "code": p.code,
+                "min_students": getattr(p, "min_students", 0) or 0,
                 "max_students": p.max_students,
+                "capacity_display": p.capacity_display,
                 "max_staff": p.max_staff,
                 "price_cents": p.price_kobo,
                 "price_dollars": round(p.price_kobo / 100.0, 2) if (p.price_kobo % 100 != 0) else (p.price_kobo // 100),
                 "price_kobo": p.price_kobo,
                 "price_naira": round(p.price_kobo / 100.0, 2) if (p.price_kobo % 100 != 0) else (p.price_kobo // 100),
                 "currency": p.currency or "USD",
+                "billing_interval": getattr(p, "billing_interval", "term") or "term",
+                "description": getattr(p, "description", None) or p.capacity_display,
+                "features_json": p.features_json,
+                "features_dict": p.features_dict,
                 "is_active": p.is_active,
                 "enrolled_count": enrolled,
             })
@@ -696,6 +702,14 @@ class PlatformService:
         return {
             "plan": plan,
             "enrolled_count": enrolled,
+            "min_students": getattr(plan, "min_students", 0) or 0,
+            "max_students": plan.max_students,
+            "capacity_display": plan.capacity_display,
+            "max_staff": plan.max_staff,
+            "billing_interval": getattr(plan, "billing_interval", "term") or "term",
+            "description": getattr(plan, "description", None),
+            "features_json": plan.features_json,
+            "features_dict": plan.features_dict,
             "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
             "price_cents": plan.price_kobo,
             "price_naira": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
@@ -710,6 +724,10 @@ class PlatformService:
         max_students: int,
         max_staff: int,
         price_dollars: Union[float, int],
+        min_students: int = 0,
+        billing_interval: str = "term",
+        description: Optional[str] = None,
+        features_json: Optional[str] = None,
         currency: str = "USD",
         price_naira: Optional[Union[float, int]] = None,
         ip_address: str = "127.0.0.1",
@@ -726,10 +744,14 @@ class PlatformService:
         plan = SubscriptionPlan(
             name=name.strip(),
             code=clean_code,
+            min_students=int(min_students) if min_students is not None else 0,
             max_students=max_students,
             max_staff=max_staff,
             price_kobo=int(round(final_price_dollars * 100)),  # stored in cents
             currency=currency.strip().upper() if currency else "USD",
+            billing_interval=billing_interval or "term",
+            description=description.strip() if description else None,
+            features_json=features_json,
             is_active=True,
         )
         db.add(plan)
@@ -745,6 +767,9 @@ class PlatformService:
             details_json=json.dumps({
                 "plan_name": plan.name,
                 "code": plan.code,
+                "min_students": plan.min_students,
+                "max_students": plan.max_students,
+                "capacity": plan.capacity_display,
                 "price_dollars": final_price_dollars,
                 "currency": plan.currency,
             }),
@@ -765,6 +790,10 @@ class PlatformService:
         max_students: int,
         max_staff: int,
         price_dollars: Union[float, int],
+        min_students: Optional[int] = None,
+        billing_interval: Optional[str] = "term",
+        description: Optional[str] = None,
+        features_json: Optional[str] = None,
         is_active: bool = True,
         currency: str = "USD",
         ip_address: str = "127.0.0.1",
@@ -783,7 +812,9 @@ class PlatformService:
         old_details = {
             "name": plan.name,
             "code": plan.code,
+            "min_students": getattr(plan, "min_students", 0),
             "max_students": plan.max_students,
+            "capacity": plan.capacity_display,
             "max_staff": plan.max_staff,
             "price_dollars": round(plan.price_kobo / 100.0, 2) if (plan.price_kobo % 100 != 0) else (plan.price_kobo // 100),
             "is_active": plan.is_active,
@@ -792,10 +823,18 @@ class PlatformService:
         final_price = float(price_dollars)
         plan.name = name.strip()
         plan.code = clean_code
+        if min_students is not None:
+            plan.min_students = int(min_students)
         plan.max_students = max_students
         plan.max_staff = max_staff
         plan.price_kobo = int(round(final_price * 100))  # cents
         plan.currency = currency.strip().upper() if currency else "USD"
+        if billing_interval is not None:
+            plan.billing_interval = billing_interval
+        if description is not None:
+            plan.description = description.strip() if description else None
+        if features_json is not None:
+            plan.features_json = features_json
         plan.is_active = is_active
 
         audit = AuditLog(
@@ -811,7 +850,9 @@ class PlatformService:
                 "new": {
                     "name": plan.name,
                     "code": plan.code,
+                    "min_students": plan.min_students,
                     "max_students": plan.max_students,
+                    "capacity": plan.capacity_display,
                     "max_staff": plan.max_staff,
                     "price_dollars": final_price,
                     "is_active": plan.is_active,
