@@ -189,6 +189,7 @@ class ParentService:
             "relationship": link.relationship_type.value if hasattr(link.relationship_type, "value") else str(link.relationship_type),
             "can_dropoff": link.can_dropoff,
             "can_pickup": link.can_pickup,
+            "is_authorized_pickup_now": link.is_currently_authorized_for_pickup(datetime.now(timezone.utc)),
             "restrictions_note": link.restrictions_note,
             "attendance": attendance,
             "history": history

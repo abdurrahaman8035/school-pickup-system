@@ -235,3 +235,98 @@ def test_parent_settings_update(client: TestClient):
     )
     assert resp.status_code == 303
     assert "settings" in resp.headers["location"]
+
+
+def test_parent_qr_buttons_disabled_based_on_campus_status(client: TestClient):
+    """
+    Verify:
+    1. If a child is ON_CAMPUS (Chioma):
+       - Drop-off QR button is DISABLED ("On Campus").
+       - Pick-up QR button is ENABLED.
+    2. If a child is NOT_ARRIVED (Tunde):
+       - Drop-off QR button is ENABLED.
+       - Pick-up QR button is DISABLED ("Not on Campus").
+    3. If a child is PICKED_UP (Femi):
+       - Both buttons are DISABLED ("Picked Up").
+    """
+    # 1. Login as Funke Adeyemi (has Chioma: ON_CAMPUS, and Femi: PICKED_UP)
+    client.post(
+        "/auth/login",
+        json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+    )
+
+    resp = client.get("/parent/dashboard")
+    assert resp.status_code == 200
+    html = resp.text
+
+    db: Session = SessionLocal()
+    chioma = db.query(Student).filter(Student.admission_number == "GWA/2026/001").first()
+    femi = db.query(Student).filter(Student.admission_number == "GWA/2026/002").first()
+    tunde = db.query(Student).filter(Student.admission_number == "GWA/2026/003").first()
+    chioma_id = chioma.id
+    femi_id = femi.id
+    tunde_id = tunde.id
+    db.close()
+
+    # Chioma is ON_CAMPUS:
+    # Drop-off QR must be disabled
+    assert 'title="Child is already on campus; drop-off pass disabled"' in html
+    # Pick-up QR must be active for Chioma
+    assert f"/parent/qr/generate?student_id={chioma_id}&amp;purpose=PICKUP" in html or f"/parent/qr/generate?student_id={chioma_id}&purpose=PICKUP" in html
+    assert f"/parent/qr/generate?student_id={chioma_id}&amp;purpose=DROP_OFF" not in html
+    assert f"/parent/qr/generate?student_id={chioma_id}&purpose=DROP_OFF" not in html
+
+    # Femi is PICKED_UP:
+    # Neither dropoff nor pickup should be active
+    assert f"/parent/qr/generate?student_id={femi_id}&amp;purpose=DROP_OFF" not in html
+    assert f"/parent/qr/generate?student_id={femi_id}&purpose=DROP_OFF" not in html
+    assert f"/parent/qr/generate?student_id={femi_id}&amp;purpose=PICKUP" not in html
+    assert f"/parent/qr/generate?student_id={femi_id}&purpose=PICKUP" not in html
+
+    # Also test Child Detail view for Chioma
+    detail_resp = client.get(f"/parent/children/{chioma_id}")
+    assert detail_resp.status_code == 200
+    detail_html = detail_resp.text
+    assert 'title="Child is already on campus; drop-off pass disabled"' in detail_html
+    assert f"/parent/qr/generate?student_id={chioma_id}&amp;purpose=PICKUP" in detail_html or f"/parent/qr/generate?student_id={chioma_id}&purpose=PICKUP" in detail_html
+    assert f"/parent/qr/generate?student_id={chioma_id}&amp;purpose=DROP_OFF" not in detail_html
+    assert f"/parent/qr/generate?student_id={chioma_id}&purpose=DROP_OFF" not in detail_html
+
+    # 2. Login as Babatunde Bakare (has Tunde: NOT_ARRIVED)
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "babatunde.bakare@example.ng", "password": "Password123!"}
+    )
+
+    # Ensure Tunde has no arrival record today
+    db = SessionLocal()
+    from app.models.attendance import ArrivalRecord, PickupRecord
+    db.query(PickupRecord).filter(PickupRecord.student_id == tunde_id).delete()
+    db.query(ArrivalRecord).filter(ArrivalRecord.student_id == tunde_id, ArrivalRecord.arrival_date == date.today()).delete()
+    db.commit()
+    db.close()
+
+    tunde_resp = client.get("/parent/dashboard")
+    assert tunde_resp.status_code == 200
+    tunde_html = tunde_resp.text
+
+    # Tunde is NOT_ARRIVED:
+    # Drop-off QR must be active
+    assert (f"/parent/qr/generate?student_id={tunde_id}&amp;purpose=DROP_OFF" in tunde_html or 
+            f"/parent/qr/generate?student_id={tunde_id}&purpose=DROP_OFF" in tunde_html)
+    # Pick-up QR must be disabled
+    assert f"/parent/qr/generate?student_id={tunde_id}&amp;purpose=PICKUP" not in tunde_html
+    assert f"/parent/qr/generate?student_id={tunde_id}&purpose=PICKUP" not in tunde_html
+    assert 'title="Child has not arrived on campus yet; pick-up pass disabled"' in tunde_html
+
+    # Also test Child Detail view for Tunde
+    tunde_detail = client.get(f"/parent/children/{tunde_id}")
+    assert tunde_detail.status_code == 200
+    tunde_detail_html = tunde_detail.text
+    assert (f"/parent/qr/generate?student_id={tunde_id}&amp;purpose=DROP_OFF" in tunde_detail_html or
+            f"/parent/qr/generate?student_id={tunde_id}&purpose=DROP_OFF" in tunde_detail_html)
+    assert f"/parent/qr/generate?student_id={tunde_id}&amp;purpose=PICKUP" not in tunde_detail_html
+    assert f"/parent/qr/generate?student_id={tunde_id}&purpose=PICKUP" not in tunde_detail_html
+    assert 'title="Child has not arrived on campus yet; pick-up pass disabled"' in tunde_detail_html
+

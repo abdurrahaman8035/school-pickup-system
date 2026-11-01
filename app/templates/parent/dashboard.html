@@ -84,28 +84,50 @@
 
                     <!-- QR Pass Generation Actions -->
                     <div class="row g-2 pt-2 border-top">
+                        <!-- Drop-Off QR Action (Disabled if child is already on campus or picked up) -->
                         <div class="col-6">
-                            {% if child.can_dropoff %}
+                            {% if not child.can_dropoff %}
+                            <button class="btn btn-light w-100 btn-touch text-muted border" disabled title="Drop-off authorization inactive">
+                                <i class="bi bi-slash-circle me-1"></i> Drop-Off Inactive
+                            </button>
+                            {% elif child.attendance.status == 'ON_CAMPUS' %}
+                            <button class="btn btn-light w-100 btn-touch text-muted border" disabled title="Child is already on campus; drop-off pass disabled">
+                                <i class="bi bi-check-circle text-success me-1.5"></i> On Campus
+                            </button>
+                            {% elif child.attendance.status == 'PICKED_UP' %}
+                            <button class="btn btn-light w-100 btn-touch text-muted border" disabled title="Child was already picked up today">
+                                <i class="bi bi-check2-all text-secondary me-1.5"></i> Picked Up
+                            </button>
+                            {% else %}
                             <a href="/parent/qr/generate?student_id={{ child.student_id }}&purpose=DROP_OFF" class="btn btn-outline-success w-100 btn-touch d-flex align-items-center justify-content-center shadow-sm">
                                 <i class="bi bi-box-arrow-in-right fs-5 me-2"></i>
                                 <span>Drop-Off QR</span>
                             </a>
-                            {% else %}
-                            <button class="btn btn-light w-100 btn-touch text-muted border" disabled>
-                                Drop-Off Inactive
-                            </button>
                             {% endif %}
                         </div>
 
+                        <!-- Pick-Up QR Action (Disabled if child has not arrived on campus yet) -->
                         <div class="col-6">
-                            {% if child.can_pickup and child.is_authorized_pickup_now %}
+                            {% if not child.can_pickup or not child.is_authorized_pickup_now %}
+                            <button class="btn btn-light w-100 btn-touch text-danger border-danger-subtle" disabled title="Pickup authorization revoked or restricted">
+                                <i class="bi bi-slash-circle me-1"></i> Pick-Up Revoked
+                            </button>
+                            {% elif child.attendance.status == 'NOT_ARRIVED' or child.attendance.status == 'ABSENT' %}
+                            <button class="btn btn-light w-100 btn-touch text-muted border" disabled title="Child has not arrived on campus yet; pick-up pass disabled">
+                                <i class="bi bi-dash-circle text-warning me-1.5"></i> Not on Campus
+                            </button>
+                            {% elif child.attendance.status == 'PICKED_UP' %}
+                            <button class="btn btn-light w-100 btn-touch text-muted border" disabled title="Child was already picked up today">
+                                <i class="bi bi-check2-all text-secondary me-1.5"></i> Picked Up
+                            </button>
+                            {% elif child.attendance.status == 'ON_CAMPUS' %}
                             <a href="/parent/qr/generate?student_id={{ child.student_id }}&purpose=PICKUP" class="btn btn-primary w-100 btn-touch d-flex align-items-center justify-content-center shadow-sm">
                                 <i class="bi bi-qr-code fs-5 me-2"></i>
                                 <span>Pick-Up QR</span>
                             </a>
                             {% else %}
-                            <button class="btn btn-light w-100 btn-touch text-danger border-danger-subtle" disabled title="Pickup authorization revoked or restricted">
-                                <i class="bi bi-slash-circle me-1"></i> Pick-Up Revoked
+                            <button class="btn btn-light w-100 btn-touch text-muted border" disabled>
+                                Not Available
                             </button>
                             {% endif %}
                         </div>
