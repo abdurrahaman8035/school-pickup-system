@@ -1,23 +1,29 @@
 {% extends "base.html" %}
 
-{% block title %}Staff Operations Dashboard - {{ school.name }}{% endblock %}
+{% block title %}Staff Operations Dashboard &bull; {{ school.name }}{% endblock %}
 
 {% block content %}
 <div class="row g-3 mb-4">
     <!-- Header Banner -->
     <div class="col-12">
-        <div class="card card-custom p-4 bg-white border-0 shadow-sm">
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+        <div class="card card-custom p-4 bg-white border">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
                 <div>
-                    <h3 class="fw-bold mb-1 text-dark">Gate Operations Hub</h3>
-                    <p class="text-muted mb-0">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                        <span class="badge-role badge-staff d-inline-flex align-items-center">
+                            <i class="bi bi-qr-code me-1"></i>Gate Operations Terminal
+                        </span>
+                        <span class="badge bg-light text-muted border font-monospace">{{ school.code }}</span>
+                    </div>
+                    <h2 class="h3 fw-bold mb-1 text-dark">Gate Operations Hub</h2>
+                    <p class="text-muted mb-0 small">
                         <i class="bi bi-calendar3 me-1"></i>{{ today_date.strftime('%A, %d %B %Y') }} &bull;
                         <i class="bi bi-building me-1"></i>{{ school.name }}
                     </p>
                 </div>
                 <div>
-                    <a href="/staff/manual-entry" class="btn btn-outline-secondary rounded-pill px-3">
-                        <i class="bi bi-pencil-square me-1"></i> Manual Check-In
+                    <a href="/staff/manual-entry" class="btn btn-outline-secondary d-inline-flex align-items-center shadow-sm">
+                        <i class="bi bi-pencil-square me-1.5"></i> Manual Check-In
                     </a>
                 </div>
             </div>
@@ -26,40 +32,76 @@
 
     <!-- Attendance Metric Summary Cards -->
     <div class="col-6 col-md-3">
-        <div class="card card-custom p-3 bg-white border-start border-4 border-success shadow-sm">
-            <div class="text-muted small text-uppercase fw-semibold">Arrived Today</div>
-            <div class="fs-2 fw-bold text-success">{{ metrics.total_arrived }}</div>
-            <div class="text-muted small">{{ metrics.attendance_rate_pct }}% of {{ metrics.total_enrolled }} students</div>
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">Arrived Today</div>
+                    <div class="h2 fw-bold text-success mb-0 mt-1">{{ metrics.total_arrived }}</div>
+                </div>
+                <div class="stat-icon bg-success bg-opacity-10 text-success">
+                    <i class="bi bi-box-arrow-in-right"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                {{ metrics.attendance_rate_pct }}% of {{ metrics.total_enrolled }} students
+            </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="card card-custom p-3 bg-white border-start border-4 border-primary shadow-sm">
-            <div class="text-muted small text-uppercase fw-semibold">On Campus Now</div>
-            <div class="fs-2 fw-bold text-primary">{{ metrics.on_campus_count }}</div>
-            <div class="text-muted small">Awaiting departure</div>
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">On Campus Now</div>
+                    <div class="h2 fw-bold text-primary mb-0 mt-1">{{ metrics.on_campus_count }}</div>
+                </div>
+                <div class="stat-icon bg-primary bg-opacity-10 text-primary">
+                    <i class="bi bi-geo-alt-fill"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                <span class="text-primary fw-semibold"><span class="pulse-dot pulse-dot-success"></span>Awaiting departure</span>
+            </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="card card-custom p-3 bg-white border-start border-4 border-info shadow-sm">
-            <div class="text-muted small text-uppercase fw-semibold">Picked Up Today</div>
-            <div class="fs-2 fw-bold text-info">{{ metrics.picked_up_count }}</div>
-            <div class="text-muted small">Safely released</div>
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">Picked Up Today</div>
+                    <div class="h2 fw-bold text-info mb-0 mt-1">{{ metrics.picked_up_count }}</div>
+                </div>
+                <div class="stat-icon bg-info bg-opacity-10 text-info">
+                    <i class="bi bi-shield-check"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                Safely released to guardians
+            </div>
         </div>
     </div>
     <div class="col-6 col-md-3">
-        <div class="card card-custom p-3 bg-white border-start border-4 border-warning shadow-sm">
-            <div class="text-muted small text-uppercase fw-semibold">Not Yet Arrived</div>
-            <div class="fs-2 fw-bold text-warning">{{ metrics.not_arrived_count }}</div>
-            <div class="text-muted small">Remaining expected</div>
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">Not Yet Arrived</div>
+                    <div class="h2 fw-bold text-warning mb-0 mt-1">{{ metrics.not_arrived_count }}</div>
+                </div>
+                <div class="stat-icon bg-warning bg-opacity-10 text-warning">
+                    <i class="bi bi-hourglass-split"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                Remaining expected today
+            </div>
         </div>
     </div>
 
     <!-- Primary Action Launchers -->
     <div class="col-12 col-md-6">
-        <div class="card card-custom p-4 bg-success bg-opacity-10 border border-success border-opacity-25 shadow-sm h-100">
+        <div class="card card-custom p-4 bg-success bg-opacity-10 border border-success border-opacity-25 shadow-sm h-100 card-hover">
             <div class="d-flex align-items-center mb-3">
-                <div class="rounded-circle bg-success text-white p-3 me-3">
-                    <i class="bi bi-box-arrow-in-right fs-2"></i>
+                <div class="rounded-3 bg-success text-white p-3 me-3 shadow-sm d-flex align-items-center justify-content-center" style="width: 52px; height: 52px;">
+                    <i class="bi bi-box-arrow-in-right fs-3"></i>
                 </div>
                 <div>
                     <h4 class="fw-bold mb-1 text-success">Drop-Off Arrival Scanner</h4>
@@ -67,16 +109,16 @@
                 </div>
             </div>
             <a href="/staff/scanner/dropoff" class="btn btn-success btn-touch w-100 shadow-sm mt-auto">
-                <i class="bi bi-qr-code-scan me-2 fs-5"></i> Open Drop-Off Scanner
+                <i class="bi bi-qr-code-scan me-2 fs-5"></i> Launch Drop-Off Scanner
             </a>
         </div>
     </div>
 
     <div class="col-12 col-md-6">
-        <div class="card card-custom p-4 bg-primary bg-opacity-10 border border-primary border-opacity-25 shadow-sm h-100">
+        <div class="card card-custom p-4 bg-primary bg-opacity-10 border border-primary border-opacity-25 shadow-sm h-100 card-hover">
             <div class="d-flex align-items-center mb-3">
-                <div class="rounded-circle bg-primary text-white p-3 me-3">
-                    <i class="bi bi-shield-check fs-2"></i>
+                <div class="rounded-3 bg-primary text-white p-3 me-3 shadow-sm d-flex align-items-center justify-content-center" style="width: 52px; height: 52px;">
+                    <i class="bi bi-shield-check fs-3"></i>
                 </div>
                 <div>
                     <h4 class="fw-bold mb-1 text-primary">Student Release Scanner</h4>
@@ -84,22 +126,24 @@
                 </div>
             </div>
             <a href="/staff/scanner/pickup" class="btn btn-primary btn-touch w-100 shadow-sm mt-auto">
-                <i class="bi bi-camera-fill me-2 fs-5"></i> Open Pick-Up Scanner
+                <i class="bi bi-camera-fill me-2 fs-5"></i> Launch Pickup Scanner
             </a>
         </div>
     </div>
 
     <!-- Daily Roster & Log Feeds -->
     <div class="col-12 col-lg-6">
-        <div class="card card-custom p-4 bg-white shadow-sm h-100">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0">Recent Arrivals</h5>
+        <div class="card card-custom shadow-sm h-100">
+            <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                    <i class="bi bi-box-arrow-in-right text-success me-2"></i>Recent Arrivals
+                </h5>
                 <a href="/staff/arrivals" class="small text-decoration-none">View All &rarr;</a>
             </div>
             {% if recent_arrivals %}
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light small">
+                    <table class="table table-modern table-hover align-middle mb-0">
+                        <thead>
                             <tr>
                                 <th>Student</th>
                                 <th>Class</th>
@@ -111,16 +155,18 @@
                             {% for a in recent_arrivals %}
                             <tr>
                                 <td>
-                                    <strong>{{ a.student.full_name }}</strong><br>
-                                    <small class="text-muted">{{ a.student.admission_number }}</small>
+                                    <div class="fw-bold text-dark">{{ a.student.full_name }}</div>
+                                    <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.72rem;">{{ a.student.admission_number }}</span>
                                 </td>
-                                <td class="small">{{ a.student.class_group.name if a.student.class_group else "-" }}</td>
-                                <td class="small">{{ a.arrival_time.strftime('%H:%M') }}</td>
+                                <td><span class="badge bg-secondary-subtle text-secondary border">{{ a.student.class_group.name if a.student.class_group else "-" }}</span></td>
+                                <td class="small fw-semibold text-dark">{{ a.arrival_time.strftime('%H:%M') }}</td>
                                 <td>
                                     {% if a.status.value == 'ON_CAMPUS' or a.status == 'ON_CAMPUS' %}
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">On Campus</span>
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                            <span class="pulse-dot pulse-dot-success"></span>On Campus
+                                        </span>
                                     {% else %}
-                                        <span class="badge bg-secondary rounded-pill">Picked Up</span>
+                                        <span class="badge bg-secondary-subtle text-secondary border px-2 py-1">Picked Up</span>
                                     {% endif %}
                                 </td>
                             </tr>
@@ -129,24 +175,26 @@
                     </table>
                 </div>
             {% else %}
-                <p class="text-muted small mb-0">No arrivals recorded yet today.</p>
+                <div class="p-4 text-center text-muted small">No arrivals recorded yet today.</div>
             {% endif %}
         </div>
     </div>
 
     <div class="col-12 col-lg-6">
-        <div class="card card-custom p-4 bg-white shadow-sm h-100">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0">Recent Pickups</h5>
+        <div class="card card-custom shadow-sm h-100">
+            <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                    <i class="bi bi-shield-check text-primary me-2"></i>Recent Pickups
+                </h5>
                 <a href="/staff/pickups" class="small text-decoration-none">View All &rarr;</a>
             </div>
             {% if recent_pickups %}
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light small">
+                    <table class="table table-modern table-hover align-middle mb-0">
+                        <thead>
                             <tr>
                                 <th>Student</th>
-                                <th>Collected By</th>
+                                <th>Collector</th>
                                 <th>Time</th>
                                 <th>Outcome</th>
                             </tr>
@@ -155,18 +203,22 @@
                             {% for p in recent_pickups %}
                             <tr>
                                 <td>
-                                    <strong>{{ p.student.full_name }}</strong><br>
-                                    <small class="text-muted">{{ p.student.admission_number }}</small>
+                                    <div class="fw-bold text-dark">{{ p.student.full_name }}</div>
+                                    <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.72rem;">{{ p.student.admission_number }}</span>
                                 </td>
-                                <td class="small">
+                                <td class="small text-dark">
                                     {{ p.collector.user.full_name if p.collector and p.collector.user else "Emergency Override" }}
                                 </td>
-                                <td class="small">{{ p.pickup_time.strftime('%H:%M') }}</td>
+                                <td class="small fw-semibold text-dark">{{ p.pickup_time.strftime('%H:%M') }}</td>
                                 <td>
                                     {% if p.verification_outcome.value == 'VERIFIED_GUARDIAN' or p.verification_outcome == 'VERIFIED_GUARDIAN' %}
-                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill">Verified</span>
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
+                                            <i class="bi bi-check-circle me-1"></i>Verified
+                                        </span>
                                     {% else %}
-                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill">Override</span>
+                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">
+                                            <i class="bi bi-shield-exclamation me-1"></i>Override
+                                        </span>
                                     {% endif %}
                                 </td>
                             </tr>
@@ -175,7 +227,7 @@
                     </table>
                 </div>
             {% else %}
-                <p class="text-muted small mb-0">No pickups recorded yet today.</p>
+                <div class="p-4 text-center text-muted small">No pickups recorded yet today.</div>
             {% endif %}
         </div>
     </div>

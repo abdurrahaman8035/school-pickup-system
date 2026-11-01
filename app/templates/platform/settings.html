@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 
-{% block title %}Platform Global Settings | SchoolPass SaaS{% endblock %}
+{% block title %}Platform Global Settings &bull; SchoolPass SaaS{% endblock %}
 
 {% block content %}
 <div class="container py-2" style="max-width: 800px;">
     <!-- Breadcrumb -->
     <nav aria-label="breadcrumb">
         <ol class="breadcrumb small mb-2">
-            <li class="breadcrumb-item"><a href="/platform/dashboard">Platform</a></li>
-            <li class="breadcrumb-item active" aria-current="page">Global Settings</li>
+            <li class="breadcrumb-item"><a href="/platform/dashboard" class="text-decoration-none text-muted">Platform</a></li>
+            <li class="breadcrumb-item active fw-semibold" aria-current="page">Global Settings</li>
         </ol>
     </nav>
 
@@ -21,8 +21,9 @@
 
     <!-- Flash Messages -->
     {% if success %}
-    <div class="alert alert-success alert-dismissible fade show" role="alert">
-        <i class="bi bi-check-circle-fill me-2"></i>{{ success }}
+    <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 mb-4" role="alert">
+        <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+        <div>{{ success }}</div>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
     {% endif %}
@@ -30,34 +31,34 @@
     <form method="post" action="/platform/settings">
         <!-- Configuration Card -->
         <div class="card card-custom mb-4">
-            <div class="card-header bg-white py-3">
-                <h5 class="card-title mb-0 fw-bold text-primary">
-                    <i class="bi bi-gear-fill me-2"></i>Global Platform Parameters
+            <div class="card-header bg-white py-3.5 border-bottom">
+                <h5 class="card-title mb-0 fw-bold text-dark d-flex align-items-center">
+                    <i class="bi bi-gear-fill me-2 text-primary"></i>Global Platform Parameters
                 </h5>
             </div>
-            <div class="card-body">
+            <div class="card-body p-4">
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <label class="form-label fw-semibold">Platform Support Email</label>
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Platform Support Email</label>
                         <input type="email" name="support_email" class="form-control" value="{{ settings.support_email or 'support@schoolpass.ng' }}">
                         <div class="form-text small">Presented to administrators for technical assistance.</div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label fw-semibold">Default School Trial Period (Days)</label>
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Default School Trial Period (Days)</label>
                         <input type="number" name="trial_days" class="form-control" min="7" max="90" value="{{ settings.trial_days or '30' }}">
                         <div class="form-text small">Duration granted to newly registered schools.</div>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label fw-semibold">Default Platform Currency</label>
-                        <input type="text" name="currency" class="form-control" value="USD ($ US Dollars)" readonly>
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Default Platform Currency</label>
+                        <input type="text" name="currency" class="form-control bg-light" value="USD ($ US Dollars)" readonly>
                     </div>
                     <div class="col-md-6">
-                        <label class="form-label fw-semibold">QR Pass Default Lifetime (Minutes)</label>
-                        <input type="number" name="qr_expiry_minutes" class="form-control" value="10" readonly>
+                        <label class="form-label small fw-semibold text-muted text-uppercase">QR Pass Default Lifetime (Minutes)</label>
+                        <input type="number" name="qr_expiry_minutes" class="form-control bg-light" value="10" readonly>
                         <div class="form-text small">Enforced cryptographically by the backend token engine.</div>
                     </div>
                     <div class="col-12">
-                        <label class="form-label fw-semibold">Platform System Announcement (Broadcast)</label>
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Platform System Announcement (Broadcast)</label>
                         <textarea name="system_announcement" class="form-control" rows="3" placeholder="Leave empty if no global broadcast is active...">{{ settings.system_announcement or '' }}</textarea>
                         <div class="form-text small">Optional banner displayed across staff and parent portals.</div>
                     </div>
@@ -66,28 +67,28 @@
         </div>
 
         <!-- Privacy & Compliance Card -->
-        <div class="card card-custom mb-4 border-start border-warning border-4">
-            <div class="card-header bg-white py-3">
-                <h5 class="card-title mb-0 fw-bold text-dark">
+        <div class="card card-custom mb-4 border-start border-4 border-warning">
+            <div class="card-header bg-white py-3.5 border-bottom">
+                <h5 class="card-title mb-0 fw-bold text-dark d-flex align-items-center">
                     <i class="bi bi-shield-check me-2 text-warning"></i>Tenant Privacy & Exceptional Access Policy
                 </h5>
             </div>
-            <div class="card-body">
+            <div class="card-body p-4">
                 <p class="text-muted small mb-2">
                     In compliance with multi-tenant data protection standards, <strong>Platform Super Administrators do not have default access to individual student identities, emergency medical records, or guardian phone directories</strong>.
                 </p>
                 <div class="form-check form-switch mt-3">
                     <input class="form-check-input" type="checkbox" role="switch" id="strictPrivacy" checked disabled>
-                    <label class="form-check-label fw-semibold small" for="strictPrivacy">
+                    <label class="form-check-label fw-semibold small text-dark" for="strictPrivacy">
                         Strict Tenant Privacy Isolation Active (Enforced by Database Scope & Session Boundaries)
                     </label>
                 </div>
             </div>
         </div>
 
-        <div class="d-flex justify-content-end gap-2">
-            <button type="submit" class="btn btn-primary px-4 fw-semibold">
-                <i class="bi bi-check-circle me-1"></i>Save Platform Settings
+        <div class="d-flex justify-content-end gap-2 mb-4">
+            <button type="submit" class="btn btn-primary px-4 fw-semibold shadow-sm">
+                <i class="bi bi-check-circle me-1.5"></i>Save Platform Settings
             </button>
         </div>
     </form>

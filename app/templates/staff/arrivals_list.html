@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Today's Gate Arrivals - {{ current_user.school.name }}{% endblock %}
+{% block title %}Today's Gate Arrivals &bull; {{ current_user.school.name }}{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
     <div class="col-12 col-lg-10">
-        <div class="card card-custom p-4 bg-white shadow-sm mb-4">
+        <div class="card card-custom p-4 bg-white mb-4">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3 border-bottom pb-3">
                 <div>
                     <h3 class="fw-bold mb-1 text-dark">Gate Arrivals Roster</h3>
@@ -14,10 +14,10 @@
                     </p>
                 </div>
                 <div class="d-flex gap-2">
-                    <a href="/staff/scanner/dropoff" class="btn btn-success btn-sm rounded-pill px-3">
-                        <i class="bi bi-qr-code-scan me-1"></i> Open Drop-Off Scanner
+                    <a href="/staff/scanner/dropoff" class="btn btn-success btn-sm d-inline-flex align-items-center shadow-sm">
+                        <i class="bi bi-qr-code-scan me-1.5"></i> Open Drop-Off Scanner
                     </a>
-                    <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                    <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
                         &larr; Hub
                     </a>
                 </div>
@@ -25,8 +25,8 @@
 
             {% if arrivals %}
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle">
-                        <thead class="table-light small">
+                    <table class="table table-modern table-hover align-middle">
+                        <thead>
                             <tr>
                                 <th>#</th>
                                 <th>Student</th>
@@ -43,30 +43,30 @@
                             <tr>
                                 <td class="text-muted small">{{ loop.index }}</td>
                                 <td>
-                                    <strong>{{ a.student.full_name }}</strong>
+                                    <strong class="text-dark">{{ a.student.full_name }}</strong>
                                 </td>
-                                <td><code>{{ a.student.admission_number }}</code></td>
-                                <td>{{ a.student.class_group.name if a.student.class_group else "General" }}</td>
-                                <td>{{ a.arrival_time.strftime('%H:%M:%S') }}</td>
-                                <td class="small">{{ a.staff.full_name if a.staff else "Staff" }}</td>
+                                <td><span class="badge bg-light text-dark border font-monospace">{{ a.student.admission_number }}</span></td>
+                                <td><span class="badge bg-secondary-subtle text-secondary border">{{ a.student.class_group.name if a.student.class_group else "General" }}</span></td>
+                                <td class="small fw-semibold text-dark">{{ a.arrival_time.strftime('%H:%M:%S') }}</td>
+                                <td class="small text-dark">{{ a.staff.full_name if a.staff else "Staff" }}</td>
                                 <td>
                                     {% if a.status.value == 'ON_CAMPUS' or a.status == 'ON_CAMPUS' %}
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">
-                                            <i class="bi bi-check-circle-fill me-1"></i> On Campus
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                            <span class="pulse-dot pulse-dot-success"></span>On Campus
                                         </span>
                                     {% else %}
-                                        <span class="badge bg-secondary-subtle text-secondary border rounded-pill">
+                                        <span class="badge bg-secondary-subtle text-secondary border px-2 py-1">
                                             <i class="bi bi-box-arrow-right me-1"></i> Picked Up
                                         </span>
                                     {% endif %}
                                 </td>
                                 <td>
                                     {% if a.qr_pass_id %}
-                                        <span class="badge bg-light text-dark border">
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
                                             <i class="bi bi-qr-code me-1"></i> QR Pass
                                         </span>
                                     {% else %}
-                                        <span class="badge bg-light text-secondary border">
+                                        <span class="badge bg-light text-secondary border px-2 py-1">
                                             <i class="bi bi-pencil me-1"></i> Manual
                                         </span>
                                     {% endif %}
@@ -81,8 +81,8 @@
                     <i class="bi bi-box-arrow-in-right text-muted fs-1 mb-2"></i>
                     <h5 class="fw-bold text-dark">No Arrivals Recorded Yet Today</h5>
                     <p class="text-muted small">Begin scanning parent drop-off QR codes at the gate.</p>
-                    <a href="/staff/scanner/dropoff" class="btn btn-success btn-sm px-4">
-                        <i class="bi bi-qr-code-scan me-1"></i> Launch Drop-Off Scanner
+                    <a href="/staff/scanner/dropoff" class="btn btn-success btn-sm px-4 shadow-sm">
+                        <i class="bi bi-qr-code-scan me-1.5"></i> Launch Drop-Off Scanner
                     </a>
                 </div>
             {% endif %}

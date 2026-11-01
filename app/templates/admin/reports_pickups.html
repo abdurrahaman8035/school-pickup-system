@@ -1,24 +1,30 @@
 {% extends "base.html" %}
 
-{% block title %}Verified Pickup Reports - {{ current_user.school.name }}{% endblock %}
+{% block title %}Verified Pickup Reports &bull; {{ current_user.school.name }}{% endblock %}
 
 {% block content %}
 <div class="row g-3 mb-4">
     <!-- Header -->
     <div class="col-12">
-        <div class="card card-custom p-4 bg-white shadow-sm">
+        <div class="card card-custom p-4 bg-white">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
                 <div>
-                    <h3 class="fw-bold mb-1 text-dark">Verified Pickup & Release Audit</h3>
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb small mb-1">
+                            <li class="breadcrumb-item"><a href="/admin/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                            <li class="breadcrumb-item active fw-semibold" aria-current="page">Pickup Reports</li>
+                        </ol>
+                    </nav>
+                    <h2 class="h3 fw-bold mb-1 text-dark">Verified Pickup & Release Audit</h2>
                     <p class="text-muted mb-0 small">
                         Detailed departures, collector verification history, and emergency override logs.
                     </p>
                 </div>
                 <div class="d-flex gap-2">
-                    <a href="/admin/reports/pickups/export/csv?start_date={{ start_date }}&end_date={{ end_date }}" class="btn btn-outline-success btn-sm rounded-pill px-3">
-                        <i class="bi bi-file-earmark-excel me-1"></i> Export CSV
+                    <a href="/admin/reports/pickups/export/csv?start_date={{ start_date }}&end_date={{ end_date }}" class="btn btn-outline-success btn-sm d-inline-flex align-items-center shadow-sm">
+                        <i class="bi bi-file-earmark-excel me-1.5"></i> Export CSV
                     </a>
-                    <a href="/admin/dashboard" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                    <a href="/admin/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
                         &larr; Admin Dashboard
                     </a>
                 </div>
@@ -28,14 +34,14 @@
 
     <!-- Filter Form -->
     <div class="col-12">
-        <div class="card card-custom p-3 bg-white shadow-sm">
+        <div class="card card-custom p-3 bg-white">
             <form method="GET" action="/admin/reports/pickups" class="row g-2 align-items-end">
                 <div class="col-5 col-md-4">
-                    <label class="form-label small fw-semibold text-muted mb-1">From Date:</label>
+                    <label class="form-label small fw-semibold text-muted text-uppercase mb-1">From Date:</label>
                     <input type="date" name="start_date" class="form-control form-control-sm" value="{{ start_date }}">
                 </div>
                 <div class="col-5 col-md-4">
-                    <label class="form-label small fw-semibold text-muted mb-1">To Date:</label>
+                    <label class="form-label small fw-semibold text-muted text-uppercase mb-1">To Date:</label>
                     <input type="date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
                 </div>
                 <div class="col-2 col-md-4">
@@ -49,14 +55,19 @@
 
     <!-- Pickups Table -->
     <div class="col-12">
-        <div class="card card-custom p-4 bg-white shadow-sm">
-            <h5 class="fw-bold mb-3">Departure Transactions ({{ pickups|length }})</h5>
+        <div class="card card-custom">
+            <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                    <i class="bi bi-shield-check text-primary me-2"></i>Departure Transactions ({{ pickups|length }})
+                </h5>
+                <span class="badge bg-light text-muted border">Verified Releases</span>
+            </div>
             {% if pickups %}
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light small">
+                    <table class="table table-modern table-hover align-middle mb-0">
+                        <thead>
                             <tr>
-                                <th>Date & Time</th>
+                                <th>Timestamp</th>
                                 <th>Student</th>
                                 <th>Class</th>
                                 <th>Authorized Collector</th>
@@ -68,37 +79,40 @@
                         <tbody>
                             {% for p in pickups %}
                             <tr>
-                                <td class="small">{{ p.pickup_time.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                                <td class="small text-muted">{{ p.pickup_time.strftime('%Y-%m-%d %H:%M:%S') }}</td>
                                 <td>
-                                    <strong>{{ p.student.full_name }}</strong><br>
-                                    <small class="text-muted">{{ p.student.admission_number }}</small>
+                                    <div class="fw-bold text-dark">{{ p.student.full_name }}</div>
+                                    <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.72rem;">{{ p.student.admission_number }}</span>
                                 </td>
-                                <td class="small">{{ p.student.class_group.name if p.student.class_group else "-" }}</td>
+                                <td><span class="badge bg-secondary-subtle text-secondary border">{{ p.student.class_group.name if p.student.class_group else "-" }}</span></td>
                                 <td>
-                                    <strong>
+                                    <strong class="text-dark">
                                         {{ p.collector.user.full_name if p.collector and p.collector.user else "Emergency / Non-Guardian" }}
                                     </strong>
                                 </td>
                                 <td>
                                     {% if p.verification_outcome.value == 'VERIFIED_GUARDIAN' or p.verification_outcome == 'VERIFIED_GUARDIAN' %}
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
                                             <i class="bi bi-shield-check me-1"></i> Verified Guardian
                                         </span>
                                     {% else %}
-                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill">
+                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">
                                             <i class="bi bi-exclamation-triangle-fill me-1"></i> Emergency Override
                                         </span>
                                     {% endif %}
                                 </td>
-                                <td class="small">{{ p.staff.full_name if p.staff else "Staff" }}</td>
-                                <td class="small text-muted">{{ p.notes or "-" }}</td>
+                                <td class="small text-dark">{{ p.staff.full_name if p.staff else "Staff" }}</td>
+                                <td class="small text-muted">{{ p.notes or "—" }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>
                     </table>
                 </div>
             {% else %}
-                <p class="text-muted small mb-0">No departures recorded for this date range.</p>
+                <div class="p-5 text-center text-muted">
+                    <i class="bi bi-box-arrow-right fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                    No pickup records found for this period.
+                </div>
             {% endif %}
         </div>
     </div>

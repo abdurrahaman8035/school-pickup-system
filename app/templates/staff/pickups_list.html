@@ -1,11 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Today's Student Pickups - {{ current_user.school.name }}{% endblock %}
+{% block title %}Today's Student Pickups &bull; {{ current_user.school.name }}{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
     <div class="col-12 col-lg-10">
-        <div class="card card-custom p-4 bg-white shadow-sm mb-4">
+        <div class="card card-custom p-4 bg-white mb-4">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3 border-bottom pb-3">
                 <div>
                     <h3 class="fw-bold mb-1 text-dark">Completed Pickups & Departures</h3>
@@ -14,10 +14,10 @@
                     </p>
                 </div>
                 <div class="d-flex gap-2">
-                    <a href="/staff/scanner/pickup" class="btn btn-primary btn-sm rounded-pill px-3">
-                        <i class="bi bi-shield-check me-1"></i> Open Pick-Up Scanner
+                    <a href="/staff/scanner/pickup" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm">
+                        <i class="bi bi-shield-check me-1.5"></i> Open Pick-Up Scanner
                     </a>
-                    <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                    <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
                         &larr; Hub
                     </a>
                 </div>
@@ -25,8 +25,8 @@
 
             {% if pickups %}
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle">
-                        <thead class="table-light small">
+                    <table class="table table-modern table-hover align-middle">
+                        <thead>
                             <tr>
                                 <th>#</th>
                                 <th>Student</th>
@@ -42,30 +42,30 @@
                             <tr>
                                 <td class="text-muted small">{{ loop.index }}</td>
                                 <td>
-                                    <strong>{{ p.student.full_name }}</strong>
+                                    <strong class="text-dark">{{ p.student.full_name }}</strong>
                                 </td>
-                                <td><code>{{ p.student.admission_number }}</code></td>
+                                <td><span class="badge bg-light text-dark border font-monospace">{{ p.student.admission_number }}</span></td>
                                 <td>
-                                    <strong>
+                                    <strong class="text-dark">
                                         {{ p.collector.user.full_name if p.collector and p.collector.user else "Emergency / Non-Guardian" }}
                                     </strong>
                                     {% if p.notes %}
                                         <div class="text-muted small">{{ p.notes }}</div>
                                     {% endif %}
                                 </td>
-                                <td>{{ p.pickup_time.strftime('%H:%M:%S') }}</td>
-                                <td class="small">{{ p.staff.full_name if p.staff else "Staff" }}</td>
+                                <td class="small fw-semibold text-dark">{{ p.pickup_time.strftime('%H:%M:%S') }}</td>
+                                <td class="small text-dark">{{ p.staff.full_name if p.staff else "Staff" }}</td>
                                 <td>
                                     {% if p.verification_outcome.value == 'VERIFIED_GUARDIAN' or p.verification_outcome == 'VERIFIED_GUARDIAN' %}
-                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
                                             <i class="bi bi-shield-check me-1"></i> Verified Guardian
                                         </span>
                                     {% elif p.verification_outcome.value == 'EMERGENCY_OVERRIDE' or p.verification_outcome == 'EMERGENCY_OVERRIDE' %}
-                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill">
+                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1">
                                             <i class="bi bi-exclamation-triangle-fill me-1"></i> Emergency Override
                                         </span>
                                     {% else %}
-                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill">
+                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
                                             Rejected
                                         </span>
                                     {% endif %}
@@ -80,8 +80,8 @@
                     <i class="bi bi-shield-check text-muted fs-1 mb-2"></i>
                     <h5 class="fw-bold text-dark">No Student Pickups Recorded Yet Today</h5>
                     <p class="text-muted small">Pickups will appear here as staff verify and release students at the gate.</p>
-                    <a href="/staff/scanner/pickup" class="btn btn-primary btn-sm px-4">
-                        <i class="bi bi-shield-check me-1"></i> Launch Pick-Up Scanner
+                    <a href="/staff/scanner/pickup" class="btn btn-primary btn-sm px-4 shadow-sm">
+                        <i class="bi bi-shield-check me-1.5"></i> Launch Pick-Up Scanner
                     </a>
                 </div>
             {% endif %}

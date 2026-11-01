@@ -4,111 +4,371 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta http-equiv="X-UA-Compatible" content="ie=edge">
-    <title>{% block title %}School Drop-Off & Pickup Management SaaS{% endblock %}</title>
+    <title>{% block title %}SchoolPass SaaS &bull; Secure Drop-Off & Pickup Management{% endblock %}</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+    
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    
     <style>
         :root {
-            --primary-blue: #0d6efd;
-            --primary-dark: #0a4ebd;
-            --success-green: #198754;
-            --danger-red: #dc3545;
-            --surface-bg: #f8f9fa;
+            --brand-primary: #4f46e5;
+            --brand-primary-hover: #4338ca;
+            --brand-primary-light: #eef2ff;
+            --brand-accent: #06b6d4;
+            --brand-success: #10b981;
+            --brand-warning: #f59e0b;
+            --brand-danger: #f43f5e;
+            --brand-dark: #0f172a;
+            --brand-slate: #1e293b;
+            --surface-bg: #f8fafc;
+            --surface-card: #ffffff;
+            --border-color: #e2e8f0;
+            --text-heading: #0f172a;
+            --text-body: #334155;
+            --text-muted: #64748b;
         }
+
         body {
             background-color: var(--surface-bg);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            color: var(--text-body);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             min-height: 100vh;
             display: flex;
             flex-direction: column;
+            letter-spacing: -0.011em;
+            -webkit-font-smoothing: antialiased;
         }
-        .navbar-brand {
+
+        h1, h2, h3, h4, h5, h6, .navbar-brand, .font-heading {
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            color: var(--text-heading);
             font-weight: 700;
-            letter-spacing: -0.5px;
+            letter-spacing: -0.025em;
         }
+
+        /* Modern Dark Slate Navbar */
+        .navbar-modern {
+            background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.25);
+        }
+
+        .brand-badge {
+            background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%);
+            width: 36px;
+            height: 36px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 10px;
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(79, 70, 229, 0.4);
+        }
+
+        .navbar-brand {
+            font-size: 1.15rem;
+            color: #ffffff !important;
+            display: flex;
+            align-items: center;
+            gap: 0.65rem;
+        }
+
+        .navbar-modern .nav-link {
+            color: #94a3b8 !important;
+            font-size: 0.88rem;
+            font-weight: 500;
+            padding: 0.5rem 0.85rem !important;
+            border-radius: 8px;
+            transition: all 0.2s ease-in-out;
+            display: inline-flex;
+            align-items: center;
+        }
+
+        .navbar-modern .nav-link:hover {
+            color: #ffffff !important;
+            background-color: rgba(255, 255, 255, 0.08);
+        }
+
+        .navbar-modern .nav-link.active {
+            color: #ffffff !important;
+            background-color: rgba(79, 70, 229, 0.4);
+            font-weight: 600;
+        }
+
+        /* Modern Card System */
         .card-custom {
-            border: none;
-            border-radius: 12px;
-            box-shadow: 0 4px 14px rgba(0,0,0,0.06);
+            background-color: var(--surface-card);
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
         }
+
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+        }
+
+        /* Interactive Elements & Buttons */
+        .btn {
+            font-weight: 600;
+            border-radius: 9px;
+            padding: 0.5rem 1rem;
+            font-size: 0.9rem;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .btn-primary {
+            background-color: var(--brand-primary);
+            border-color: var(--brand-primary);
+            box-shadow: 0 1px 2px 0 rgba(79, 70, 229, 0.2);
+        }
+
+        .btn-primary:hover, .btn-primary:focus {
+            background-color: var(--brand-primary-hover);
+            border-color: var(--brand-primary-hover);
+            box-shadow: 0 4px 12px 0 rgba(79, 70, 229, 0.35);
+        }
+
         .btn-touch {
             min-height: 48px;
-            font-weight: 600;
-            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
         }
+
+        /* Form Controls */
+        .form-control, .form-select {
+            border-radius: 9px;
+            border: 1px solid var(--border-color);
+            padding: 0.6rem 0.85rem;
+            font-size: 0.92rem;
+            transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+        }
+
+        .form-control:focus, .form-select:focus {
+            border-color: var(--brand-primary);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
+        }
+
+        /* Badges & Indicators */
+        .badge-role {
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.35rem 0.75rem;
+            border-radius: 9999px;
+            letter-spacing: 0.025em;
+        }
+
+        .badge-superadmin {
+            background-color: #ffe4e6;
+            color: #be123c;
+            border: 1px solid #fecdd3;
+        }
+
+        .badge-schooladmin {
+            background-color: #e0e7ff;
+            color: #4338ca;
+            border: 1px solid #c7d2fe;
+        }
+
+        .badge-staff {
+            background-color: #d1fae5;
+            color: #065f46;
+            border: 1px solid #a7f3d0;
+        }
+
+        .badge-parent {
+            background-color: #e0f2fe;
+            color: #0369a1;
+            border: 1px solid #bae6fd;
+        }
+
+        /* Stat Metrics Card */
+        .stat-card {
+            background-color: #ffffff;
+            border: 1px solid var(--border-color);
+            border-radius: 14px;
+            padding: 1.25rem;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+            transition: all 0.2s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 16px -2px rgba(0, 0, 0, 0.06);
+        }
+
+        .stat-icon {
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.35rem;
+        }
+
+        /* Modern Table */
+        .table-modern {
+            margin-bottom: 0;
+        }
+
+        .table-modern thead th {
+            background-color: #f8fafc;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            border-top: none;
+            border-bottom: 1px solid var(--border-color);
+            padding: 0.85rem 1rem;
+        }
+
+        .table-modern tbody td {
+            padding: 0.9rem 1rem;
+            vertical-align: middle;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.9rem;
+        }
+
+        .table-modern tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .table-hover tbody tr:hover {
+            background-color: #f8fafc;
+        }
+
+        /* Modal Polish */
+        .modal-content {
+            border-radius: 16px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+
+        .modal-header {
+            border-bottom: 1px solid var(--border-color);
+            padding: 1.25rem 1.5rem;
+        }
+
+        .modal-body {
+            padding: 1.5rem;
+        }
+
+        .modal-footer {
+            border-top: 1px solid var(--border-color);
+            padding: 1.15rem 1.5rem;
+        }
+
+        /* Pulse Dot Indicator */
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 6px;
+        }
+
+        .pulse-dot-success {
+            background-color: var(--brand-success);
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+        }
+
+        .pulse-dot-danger {
+            background-color: var(--brand-danger);
+            box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.25);
+        }
+
         footer {
             margin-top: auto;
+            border-top: 1px solid var(--border-color);
+            background-color: #ffffff;
         }
     </style>
     {% block extra_head %}{% endblock %}
 </head>
 <body>
     <!-- Navigation Bar -->
-    <nav class="navbar navbar-expand-lg navbar-dark bg-primary sticky-top shadow-sm">
-        <div class="container-fluid px-3">
-            <a class="navbar-brand d-flex align-items-center" href="/">
-                <i class="bi bi-shield-check me-2 fs-4"></i>
-                <span>SchoolPass SaaS</span>
+    <nav class="navbar navbar-expand-lg navbar-dark navbar-modern sticky-top">
+        <div class="container-fluid px-3 px-lg-4">
+            <a class="navbar-brand" href="/">
+                <span class="brand-badge">
+                    <i class="bi bi-shield-check fs-5"></i>
+                </span>
+                <span class="fw-bold tracking-tight">SchoolPass<span class="text-primary-subtle fw-normal">SaaS</span></span>
             </a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="Toggle navigation">
+            
+            <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="Toggle navigation">
                 <span class="navbar-toggler-icon"></span>
             </button>
+            
             <div class="collapse navbar-collapse" id="mainNavbar">
                 {% if current_user %}
                     {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
-                    <ul class="navbar-nav me-auto">
+                    <ul class="navbar-nav me-auto ps-lg-3 gap-1">
                         {% if urole == 'SUPER_ADMIN' %}
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/platform/dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/platform/schools"><i class="bi bi-building me-1"></i>Schools</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/platform/plans"><i class="bi bi-tag me-1"></i>Plans</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/platform/audit-logs"><i class="bi bi-journal-text me-1"></i>Audit Trail</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/platform/settings"><i class="bi bi-gear me-1"></i>Settings</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/platform/dashboard"><i class="bi bi-speedometer2 me-1.5"></i>Dashboard</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/platform/schools"><i class="bi bi-building me-1.5"></i>Schools</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/platform/plans"><i class="bi bi-tag me-1.5"></i>Plans</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/platform/audit-logs"><i class="bi bi-journal-text me-1.5"></i>Audit Trail</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/platform/settings"><i class="bi bi-gear me-1.5"></i>Settings</a></li>
                         {% elif urole == 'SCHOOL_ADMIN' %}
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/admin/dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/admin/students"><i class="bi bi-mortarboard me-1"></i>Students</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/admin/staff"><i class="bi bi-people me-1"></i>Staff</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/admin/reports/attendance"><i class="bi bi-bar-chart me-1"></i>Attendance</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/admin/reports/pickups"><i class="bi bi-box-arrow-right me-1"></i>Pickups</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/admin/audit-logs"><i class="bi bi-journal-text me-1"></i>Audits</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/admin/dashboard"><i class="bi bi-speedometer2 me-1.5"></i>Dashboard</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/admin/students"><i class="bi bi-mortarboard me-1.5"></i>Students</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/admin/staff"><i class="bi bi-people me-1.5"></i>Staff</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/admin/reports/attendance"><i class="bi bi-bar-chart me-1.5"></i>Attendance</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/admin/reports/pickups"><i class="bi bi-box-arrow-right me-1.5"></i>Pickups</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/admin/audit-logs"><i class="bi bi-journal-text me-1.5"></i>Audits</a></li>
                         {% elif urole == 'STAFF' %}
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/staff/dashboard"><i class="bi bi-speedometer2 me-1"></i>Dashboard</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/staff/scanner/dropoff"><i class="bi bi-qr-code me-1"></i>Drop-Off Scanner</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/staff/scanner/pickup"><i class="bi bi-camera-fill me-1"></i>Pickup Scanner</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/staff/arrivals"><i class="bi bi-card-checklist me-1"></i>Arrivals</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/staff/pickups"><i class="bi bi-box-arrow-right me-1"></i>Pickups</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/staff/dashboard"><i class="bi bi-speedometer2 me-1.5"></i>Dashboard</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/staff/scanner/dropoff"><i class="bi bi-qr-code me-1.5"></i>Drop-Off Scanner</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/staff/scanner/pickup"><i class="bi bi-camera-fill me-1.5"></i>Pickup Scanner</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/staff/arrivals"><i class="bi bi-card-checklist me-1.5"></i>Arrivals</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/staff/pickups"><i class="bi bi-box-arrow-right me-1.5"></i>Pickups</a></li>
                         {% elif urole == 'PARENT' %}
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/parent/dashboard"><i class="bi bi-house me-1"></i>My Children</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/parent/history"><i class="bi bi-clock-history me-1"></i>History</a></li>
-                            <li class="nav-item"><a class="nav-link text-white-50" href="/parent/settings"><i class="bi bi-person-gear me-1"></i>Settings</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/parent/dashboard"><i class="bi bi-house me-1.5"></i>My Children</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/parent/history"><i class="bi bi-clock-history me-1.5"></i>History</a></li>
+                            <li class="nav-item"><a class="nav-link" href="/parent/settings"><i class="bi bi-person-gear me-1.5"></i>Settings</a></li>
                         {% endif %}
                     </ul>
                 {% endif %}
-                <ul class="navbar-nav ms-auto align-items-lg-center">
+                
+                <ul class="navbar-nav ms-auto align-items-lg-center gap-2">
                     {% if current_user %}
-                        <li class="nav-item me-lg-3 my-1">
-                            <span class="badge bg-light text-primary px-3 py-2 rounded-pill">
-                                <i class="bi bi-person-fill me-1"></i>
-                                {{ current_user.full_name }} ({{ current_user.role.value if current_user.role.value is defined else current_user.role }})
+                        {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
+                        <li class="nav-item">
+                            <span class="badge-role {% if urole == 'SUPER_ADMIN' %}badge-superadmin{% elif urole == 'SCHOOL_ADMIN' %}badge-schooladmin{% elif urole == 'STAFF' %}badge-staff{% else %}badge-parent{% endif %} d-inline-flex align-items-center">
+                                <i class="bi {% if urole == 'SUPER_ADMIN' %}bi-shield-shaded{% elif urole == 'SCHOOL_ADMIN' %}bi-building{% elif urole == 'STAFF' %}bi-qr-code{% else %}bi-person-heart{% endif %} me-1.5"></i>
+                                {{ current_user.full_name }} &bull; {{ urole|replace('_', ' ')|title }}
                             </span>
                         </li>
                         {% if current_user.school %}
-                        <li class="nav-item me-lg-3 my-1">
-                            <span class="badge bg-dark text-white px-2 py-2">
-                                <i class="bi bi-building me-1"></i>{{ current_user.school.name }}
+                        <li class="nav-item">
+                            <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small">
+                                <i class="bi bi-mortarboard me-1"></i>{{ current_user.school.name }}
                             </span>
                         </li>
                         {% endif %}
-                        <li class="nav-item my-1">
-                            <a class="btn btn-outline-light btn-sm" href="/auth/logout">
-                                <i class="bi bi-box-arrow-right me-1"></i>Sign Out
+                        <li class="nav-item ms-lg-1">
+                            <a class="btn btn-sm btn-outline-light d-inline-flex align-items-center" href="/auth/logout">
+                                <i class="bi bi-box-arrow-right me-1.5"></i>Sign Out
                             </a>
                         </li>
                     {% else %}
-                        <li class="nav-item my-1">
-                            <a class="btn btn-light btn-sm text-primary fw-bold px-3" href="/auth/login">
-                                <i class="bi bi-box-arrow-in-right me-1"></i>Sign In
+                        <li class="nav-item">
+                            <a class="btn btn-sm btn-primary d-inline-flex align-items-center px-3" href="/auth/login">
+                                <i class="bi bi-box-arrow-in-right me-1.5"></i>Sign In
                             </a>
                         </li>
                     {% endif %}
@@ -123,9 +383,15 @@
     </main>
 
     <!-- Footer -->
-    <footer class="bg-white py-3 border-top text-center text-muted small">
-        <div class="container">
-            <span>&copy; 2026 School Drop-Off & Pickup Management SaaS. Secure parent-phone QR verification platform.</span>
+    <footer class="py-3.5 text-center text-muted small">
+        <div class="container d-flex flex-column flex-sm-row justify-content-between align-items-center gap-2">
+            <div>
+                &copy; 2026 <strong>SchoolPass SaaS</strong> &bull; Secure Parent-Phone QR Verification & Attendance System.
+            </div>
+            <div class="d-flex gap-3 text-muted">
+                <span>Multi-Tenant Enterprise Security</span>
+                <span>Argon2id Encrypted</span>
+            </div>
         </div>
     </footer>
 

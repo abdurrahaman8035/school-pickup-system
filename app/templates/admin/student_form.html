@@ -1,47 +1,49 @@
 {% extends "base.html" %}
 
-{% block title %}{% if student %}Edit {{ student.full_name }}{% else %}Register Student{% endif %} - {{ current_user.school.name }}{% endblock %}
+{% block title %}{% if student %}Edit {{ student.full_name }}{% else %}Register Student{% endif %} &bull; {{ current_user.school.name }}{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
     <div class="col-12 col-md-8 col-lg-6">
-        <div class="card card-custom p-4 bg-white">
+        <div class="card card-custom p-4 p-md-5 bg-white border">
             <nav aria-label="breadcrumb">
-                <ol class="breadcrumb mb-2">
-                    <li class="breadcrumb-item"><a href="/admin/dashboard">Dashboard</a></li>
-                    <li class="breadcrumb-item"><a href="/admin/students">Students</a></li>
-                    <li class="breadcrumb-item active" aria-current="page">{% if student %}Edit Student{% else %}Register Student{% endif %}</li>
+                <ol class="breadcrumb small mb-2">
+                    <li class="breadcrumb-item"><a href="/admin/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                    <li class="breadcrumb-item"><a href="/admin/students" class="text-decoration-none text-muted">Students</a></li>
+                    <li class="breadcrumb-item active fw-semibold" aria-current="page">{% if student %}Edit Student{% else %}Register Student{% endif %}</li>
                 </ol>
             </nav>
-            <h3 class="fw-bold mb-4">{% if student %}Edit Student{% else %}Register New Student{% endif %}</h3>
+            <h3 class="fw-bold mb-4 text-dark">{% if student %}Edit Student{% else %}Register New Student{% endif %}</h3>
 
             {% if error %}
-            <div class="alert alert-danger" role="alert">
-                {{ error }}
+            <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 mb-4" role="alert">
+                <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+                <div>{{ error }}</div>
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
             </div>
             {% endif %}
 
             <form method="POST" action="{% if student %}/admin/students/{{ student.id }}/edit{% else %}/admin/students/create{% endif %}">
                 <div class="mb-3">
-                    <label for="admission_number" class="form-label fw-semibold">Admission / Student ID Number</label>
-                    <input type="text" class="form-control" id="admission_number" name="admission_number" value="{{ student.admission_number if student else '' }}" placeholder="e.g. GWA/2026/045" required {% if student %}readonly{% endif %}>
-                    <div class="form-text">Must be unique within your school.</div>
+                    <label for="admission_number" class="form-label small fw-semibold text-muted text-uppercase">Admission / Student ID Number</label>
+                    <input type="text" class="form-control font-monospace" id="admission_number" name="admission_number" value="{{ student.admission_number if student else '' }}" placeholder="e.g. GWA/2026/045" required {% if student %}readonly{% endif %}>
+                    <div class="form-text small">Must be unique within your school.</div>
                 </div>
 
                 <div class="row g-2 mb-3">
                     <div class="col-6">
-                        <label for="first_name" class="form-label fw-semibold">First Name</label>
+                        <label for="first_name" class="form-label small fw-semibold text-muted text-uppercase">First Name</label>
                         <input type="text" class="form-control" id="first_name" name="first_name" value="{{ student.first_name if student else '' }}" placeholder="e.g. Chioma" required>
                     </div>
                     <div class="col-6">
-                        <label for="last_name" class="form-label fw-semibold">Last Name</label>
+                        <label for="last_name" class="form-label small fw-semibold text-muted text-uppercase">Last Name</label>
                         <input type="text" class="form-control" id="last_name" name="last_name" value="{{ student.last_name if student else '' }}" placeholder="e.g. Adeyemi" required>
                     </div>
                 </div>
 
                 <div class="row g-2 mb-3">
                     <div class="col-6">
-                        <label for="gender" class="form-label fw-semibold">Gender</label>
+                        <label for="gender" class="form-label small fw-semibold text-muted text-uppercase">Gender</label>
                         <select class="form-select" id="gender" name="gender">
                             <option value="">-- Optional --</option>
                             <option value="Female" {% if student and student.gender == "Female" %}selected{% endif %}>Female</option>
@@ -49,7 +51,7 @@
                         </select>
                     </div>
                     <div class="col-6">
-                        <label for="class_group_id" class="form-label fw-semibold">Class Group</label>
+                        <label for="class_group_id" class="form-label small fw-semibold text-muted text-uppercase">Class Group</label>
                         <select class="form-select" id="class_group_id" name="class_group_id">
                             <option value="">-- Select Class --</option>
                             {% for c in classes %}
@@ -62,13 +64,13 @@
                 {% if student %}
                 <div class="mb-4 form-check form-switch">
                     <input class="form-check-input" type="checkbox" role="switch" id="is_active" name="is_active" {% if student.is_active %}checked{% endif %}>
-                    <label class="form-check-label fw-semibold" for="is_active">Student is Currently Enrolled (Active)</label>
+                    <label class="form-check-label small fw-semibold text-dark" for="is_active">Student is Currently Enrolled (Active)</label>
                 </div>
                 {% endif %}
 
-                <div class="d-flex justify-content-between pt-2">
+                <div class="d-flex justify-content-between pt-3 border-top">
                     <a href="{% if student %}/admin/students/{{ student.id }}{% else %}/admin/students{% endif %}" class="btn btn-outline-secondary">Cancel</a>
-                    <button type="submit" class="btn btn-primary px-4">
+                    <button type="submit" class="btn btn-primary px-4 shadow-sm">
                         {% if student %}Save Changes{% else %}Save & Register Student{% endif %}
                     </button>
                 </div>

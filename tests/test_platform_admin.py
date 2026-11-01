@@ -441,6 +441,91 @@ def test_super_admin_audit_logs_explorer_and_csv(super_admin_client: TestClient)
     assert "PLATFORM" in csv_text or "AUTH" in csv_text
 
 
+def test_super_admin_edit_school_profile(super_admin_client: TestClient):
+    """Verify Super Admin can edit institution details, timezone, and contact info."""
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    plan_id = plans_resp.json()[0]["id"]
+
+    # 1. Create school
+    create_resp = super_admin_client.post(
+        "/platform/schools/create",
+        json={
+            "name": f"Initial Name {unique_suffix}",
+            "code": f"EDT-{unique_suffix}",
+            "contact_email": f"initial.{unique_suffix.lower()}@school.edu.ng",
+            "plan_id": plan_id,
+            "admin_first_name": "Initial",
+            "admin_last_name": "Admin",
+            "admin_email": f"initial.{unique_suffix.lower()}@school.edu.ng",
+            "admin_password": "Password123!",
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 201
+    school_id = create_resp.json()["id"]
+
+    # 2. Edit school
+    edit_resp = super_admin_client.post(
+        f"/platform/schools/{school_id}/edit",
+        json={
+            "name": f"Renamed Academy {unique_suffix}",
+            "code": f"EDT-{unique_suffix}",
+            "contact_email": f"updated.{unique_suffix.lower()}@school.edu.ng",
+            "contact_phone": "+2348011223344",
+            "address": "45 New Admiralty Way, Lekki",
+            "timezone": "Africa/Lagos",
+            "is_active": True,
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert edit_resp.status_code == 200
+    assert edit_resp.json()["name"] == f"Renamed Academy {unique_suffix}"
+
+    # 3. Verify via GET
+    get_resp = super_admin_client.get(f"/platform/schools/{school_id}", headers={"Accept": "application/json"})
+    assert get_resp.status_code == 200
+    assert get_resp.json()["name"] == f"Renamed Academy {unique_suffix}"
+    assert get_resp.json()["contact_email"] == f"updated.{unique_suffix.lower()}@school.edu.ng"
+
+
+def test_super_admin_delete_school_lifecycle(super_admin_client: TestClient):
+    """Verify Super Admin can permanently delete a school and all associated data in order."""
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    plan_id = plans_resp.json()[0]["id"]
+
+    # 1. Create school
+    create_resp = super_admin_client.post(
+        "/platform/schools/create",
+        json={
+            "name": f"To Delete School {unique_suffix}",
+            "code": f"DELSCH-{unique_suffix}",
+            "contact_email": f"del.{unique_suffix.lower()}@school.edu.ng",
+            "plan_id": plan_id,
+            "admin_first_name": "Del",
+            "admin_last_name": "Admin",
+            "admin_email": f"del.{unique_suffix.lower()}@school.edu.ng",
+            "admin_password": "Password123!",
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 201
+    school_id = create_resp.json()["id"]
+
+    # 2. Delete school
+    del_resp = super_admin_client.post(
+        f"/platform/schools/{school_id}/delete",
+        headers={"Accept": "application/json"}
+    )
+    assert del_resp.status_code == 200
+    assert "deleted" in del_resp.json()["message"].lower()
+
+    # 3. Verify school is gone
+    get_resp = super_admin_client.get(f"/platform/schools/{school_id}", headers={"Accept": "application/json"})
+    assert get_resp.status_code == 404
+
+
 def test_rbac_non_super_admins_blocked_from_platform_routes(client: TestClient):
     """Verify School Admin, Staff, and Parent roles are strictly forbidden from platform control."""
     roles_to_test = [

@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.models.school import School, SchoolSetting
 from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus
-from app.models.user import User, UserRole
-from app.models.student import Student
+from app.models.user import User, UserRole, ParentProfile, StaffProfile
+from app.models.student import Student, ClassGroup, StudentGuardian
 from app.models.attendance import ArrivalRecord, PickupRecord
+from app.models.qr_pass import QRPass
 from app.models.audit import AuditLog
 from app.security.hashing import hash_password
 from app.services.student_service import sanitize_csv_field
@@ -372,6 +373,141 @@ class PlatformService:
         db.refresh(new_school)
 
         return new_school, None
+
+    @staticmethod
+    def update_school(
+        db: Session,
+        super_admin: User,
+        school_id: int,
+        name: str,
+        code: str,
+        contact_email: str,
+        contact_phone: Optional[str],
+        address: Optional[str],
+        timezone_str: str,
+        is_active: bool,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[Optional[School], Optional[str]]:
+        """Update institution profile, contact info, and active state."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if not school:
+            return None, "School institution not found."
+
+        clean_code = code.strip().upper()
+        if clean_code != school.code:
+            existing = db.query(School).filter(School.code == clean_code).first()
+            if existing:
+                return None, f"School code '{clean_code}' is already registered to another institution."
+
+        old_data = {
+            "name": school.name,
+            "code": school.code,
+            "contact_email": school.contact_email,
+            "is_active": school.is_active,
+        }
+
+        school.name = name.strip()
+        school.code = clean_code
+        school.contact_email = contact_email.strip().lower()
+        school.contact_phone = contact_phone.strip() if contact_phone else None
+        school.address = address.strip() if address else None
+        school.timezone = timezone_str or "Africa/Lagos"
+        school.is_active = is_active
+
+        audit = AuditLog(
+            school_id=school.id,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_SCHOOL_UPDATED",
+            target_type="School",
+            target_id=str(school.id),
+            ip_address=ip_address,
+            details_json=json.dumps({
+                "old": old_data,
+                "new": {
+                    "name": school.name,
+                    "code": school.code,
+                    "contact_email": school.contact_email,
+                    "is_active": school.is_active,
+                }
+            }),
+        )
+        db.add(audit)
+        db.commit()
+        db.refresh(school)
+
+        return school, None
+
+    @staticmethod
+    def delete_school(
+        db: Session,
+        super_admin: User,
+        school_id: int,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[bool, str]:
+        """
+        Permanently delete a school tenant and all its associated institutional data.
+        Deletes in strict dependency order to satisfy foreign key constraints.
+        """
+        school = db.query(School).filter(School.id == school_id).first()
+        if not school:
+            return False, "School institution not found."
+
+        school_name = school.name
+        school_code = school.code
+
+        # 1. Pickup records
+        db.query(PickupRecord).filter(PickupRecord.school_id == school_id).delete(synchronize_session=False)
+
+        # 2. Arrival records
+        db.query(ArrivalRecord).filter(ArrivalRecord.school_id == school_id).delete(synchronize_session=False)
+
+        # 3. QR passes
+        db.query(QRPass).filter(QRPass.school_id == school_id).delete(synchronize_session=False)
+
+        # 4. Student Guardian links
+        student_ids = [s[0] for s in db.query(Student.id).filter(Student.school_id == school_id).all()]
+        if student_ids:
+            db.query(StudentGuardian).filter(StudentGuardian.student_id.in_(student_ids)).delete(synchronize_session=False)
+
+        # 5. Students
+        db.query(Student).filter(Student.school_id == school_id).delete(synchronize_session=False)
+
+        # 6. Class groups
+        db.query(ClassGroup).filter(ClassGroup.school_id == school_id).delete(synchronize_session=False)
+
+        # 7. Parent & Staff profiles of users in this school
+        user_ids = [u[0] for u in db.query(User.id).filter(User.school_id == school_id).all()]
+        if user_ids:
+            db.query(ParentProfile).filter(ParentProfile.user_id.in_(user_ids)).delete(synchronize_session=False)
+            db.query(StaffProfile).filter(StaffProfile.user_id.in_(user_ids)).delete(synchronize_session=False)
+
+        # 8. Users in this school
+        db.query(User).filter(User.school_id == school_id).delete(synchronize_session=False)
+
+        # 9. School subscriptions & settings
+        db.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).delete(synchronize_session=False)
+        db.query(SchoolSetting).filter(SchoolSetting.school_id == school_id).delete(synchronize_session=False)
+
+        # 10. School audit logs
+        db.query(AuditLog).filter(AuditLog.school_id == school_id).delete(synchronize_session=False)
+
+        # 11. Finally, delete the School record
+        db.delete(school)
+
+        # 12. Record global audit entry
+        global_audit = AuditLog(
+            school_id=None,
+            actor_user_id=super_admin.id,
+            event_type="PLATFORM_SCHOOL_DELETED",
+            target_type="School",
+            target_id=str(school_id),
+            ip_address=ip_address,
+            details_json=json.dumps({"name": school_name, "code": school_code}),
+        )
+        db.add(global_audit)
+        db.commit()
+
+        return True, f"Institution '{school_name}' ({school_code}) has been permanently deleted."
 
     @staticmethod
     def update_school_status(

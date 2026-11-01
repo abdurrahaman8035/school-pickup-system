@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Platform Control Dashboard | SchoolPass SaaS{% endblock %}
+{% block title %}Platform Control Dashboard &bull; SchoolPass SaaS{% endblock %}
 
 {% block content %}
 <div class="container-fluid px-0">
@@ -8,118 +8,134 @@
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-2 border-bottom">
         <div>
             <div class="d-flex align-items-center gap-2 mb-1">
-                <span class="badge bg-danger text-uppercase px-2 py-1"><i class="bi bi-shield-lock-fill me-1"></i>Platform Super Admin</span>
+                <span class="badge-role badge-superadmin d-inline-flex align-items-center">
+                    <i class="bi bi-shield-shaded me-1"></i>Platform Super Admin
+                </span>
                 <span class="text-muted small">Multi-Tenant Global Oversight</span>
             </div>
             <h2 class="h3 fw-bold text-dark mb-0">Platform Executive Dashboard</h2>
         </div>
         <div class="mt-3 mt-md-0 d-flex gap-2 flex-wrap">
-            <a href="/platform/schools/create" class="btn btn-primary btn-sm d-flex align-items-center shadow-sm">
-                <i class="bi bi-plus-circle me-1"></i>Register School
+            <a href="/platform/schools/create" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm">
+                <i class="bi bi-plus-circle me-1.5"></i>Register School
             </a>
-            <a href="/platform/plans" class="btn btn-outline-secondary btn-sm d-flex align-items-center">
-                <i class="bi bi-tag me-1"></i>Manage Plans
+            <a href="/platform/plans" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                <i class="bi bi-tag me-1.5"></i>Manage Plans
             </a>
-            <a href="/platform/audit-logs" class="btn btn-outline-secondary btn-sm d-flex align-items-center">
-                <i class="bi bi-journal-text me-1"></i>Global Audits
+            <a href="/platform/audit-logs" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                <i class="bi bi-journal-text me-1.5"></i>Global Audits
             </a>
         </div>
     </div>
 
     <!-- Alert / Flash Messages -->
     {% if success %}
-    <div class="alert alert-success alert-dismissible fade show" role="alert">
-        <i class="bi bi-check-circle-fill me-2"></i>{{ success }}
+    <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 mb-4" role="alert">
+        <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+        <div>{{ success }}</div>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
     {% endif %}
     {% if error %}
-    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-        <i class="bi bi-exclamation-triangle-fill me-2"></i>{{ error }}
+    <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 mb-4" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+        <div>{{ error }}</div>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
     {% endif %}
 
-    <!-- 4 KPI Cards -->
+    <!-- 4 Modern Stat Cards -->
     <div class="row g-3 mb-4">
         <!-- Schools -->
         <div class="col-sm-6 col-xl-3">
-            <div class="card card-custom h-100 border-start border-primary border-4">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
                         <span class="text-muted small fw-bold text-uppercase">Total Schools</span>
-                        <span class="badge bg-primary-subtle text-primary p-2 rounded-3"><i class="bi bi-building fs-5"></i></span>
+                        <div class="h2 fw-bold text-dark mb-0 mt-1">{{ metrics.total_schools }}</div>
                     </div>
-                    <div class="h2 fw-bold mb-1">{{ metrics.total_schools }}</div>
-                    <div class="small text-muted">
-                        <span class="text-success fw-semibold">{{ metrics.active_schools }} active</span>
-                        {% if metrics.suspended_schools > 0 %}
-                        &bull; <span class="text-danger fw-semibold">{{ metrics.suspended_schools }} suspended</span>
-                        {% endif %}
+                    <div class="stat-icon bg-primary bg-opacity-10 text-primary">
+                        <i class="bi bi-buildings"></i>
                     </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    <span class="text-success fw-semibold"><i class="bi bi-check2-circle me-0.5"></i>{{ metrics.active_schools }} active</span>
+                    {% if metrics.suspended_schools > 0 %}
+                    &bull; <span class="text-danger fw-semibold">{{ metrics.suspended_schools }} suspended</span>
+                    {% endif %}
                 </div>
             </div>
         </div>
 
         <!-- Students -->
         <div class="col-sm-6 col-xl-3">
-            <div class="card card-custom h-100 border-start border-success border-4">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <span class="text-muted small fw-bold text-uppercase">Platform Students</span>
-                        <span class="badge bg-success-subtle text-success p-2 rounded-3"><i class="bi bi-mortarboard fs-5"></i></span>
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Total Enrolled</span>
+                        <div class="h2 fw-bold text-dark mb-0 mt-1">{{ metrics.total_students }}</div>
                     </div>
-                    <div class="h2 fw-bold mb-1">{{ metrics.total_students }}</div>
-                    <div class="small text-muted">Across {{ metrics.total_schools }} institutions</div>
+                    <div class="stat-icon bg-success bg-opacity-10 text-success">
+                        <i class="bi bi-mortarboard"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    Across {{ metrics.total_schools }} managed school tenants
                 </div>
             </div>
         </div>
 
         <!-- Today's Gate Traffic -->
         <div class="col-sm-6 col-xl-3">
-            <div class="card card-custom h-100 border-start border-info border-4">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                        <span class="text-muted small fw-bold text-uppercase">Today's Gate Events</span>
-                        <span class="badge bg-info-subtle text-info p-2 rounded-3"><i class="bi bi-qr-code-scan fs-5"></i></span>
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Today's Gate Traffic</span>
+                        <div class="h2 fw-bold text-dark mb-0 mt-1">{{ metrics.total_arrivals_today + metrics.total_pickups_today }}</div>
                     </div>
-                    <div class="h2 fw-bold mb-1">{{ metrics.total_arrivals_today + metrics.total_pickups_today }}</div>
-                    <div class="small text-muted">
-                        <span class="text-primary">{{ metrics.total_arrivals_today }} arrivals</span> &bull; 
-                        <span class="text-success">{{ metrics.total_pickups_today }} pickups</span>
+                    <div class="stat-icon bg-info bg-opacity-10 text-info">
+                        <i class="bi bi-qr-code-scan"></i>
                     </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    <span class="text-primary fw-semibold">{{ metrics.total_arrivals_today }} arrivals</span> &bull; 
+                    <span class="text-success fw-semibold">{{ metrics.total_pickups_today }} pickups</span>
                 </div>
             </div>
         </div>
 
         <!-- Platform Revenue per Term -->
         <div class="col-sm-6 col-xl-3">
-            <div class="card card-custom h-100 border-start border-warning border-4">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
+            <div class="stat-card">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
                         <span class="text-muted small fw-bold text-uppercase">Platform Revenue</span>
-                        <span class="badge bg-warning-subtle text-warning p-2 rounded-3"><i class="bi bi-cash-stack fs-5"></i></span>
+                        <div class="h2 fw-bold text-dark mb-0 mt-1">${{ "{:,}".format(metrics.total_mrr_dollars) }}</div>
                     </div>
-                    <div class="h2 fw-bold mb-1">${{ "{:,}".format(metrics.total_mrr_dollars) }}</div>
-                    <div class="small text-muted">
-                        Per academic term &bull; <span class="text-info fw-semibold">{{ metrics.total_trial_schools }} on trial</span>
+                    <div class="stat-icon bg-warning bg-opacity-10 text-warning">
+                        <i class="bi bi-cash-stack"></i>
                     </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    Per academic term &bull; <span class="text-info fw-semibold">{{ metrics.total_trial_schools }} on trial</span>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Middle Section: Tier Breakdown & Quick Stats -->
-    <div class="row g-3 mb-4">
+    <!-- Middle Section: Institutions Breakdown & Plan Distribution -->
+    <div class="row g-4 mb-4">
         <div class="col-lg-8">
             <div class="card card-custom h-100">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0 fw-bold"><i class="bi bi-building-check me-2 text-primary"></i>Enrolled Schools</h5>
-                    <a href="/platform/schools" class="btn btn-outline-primary btn-sm">View All Schools &rarr;</a>
+                <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                        <i class="bi bi-building-check me-2 text-primary"></i>Registered Institutions
+                    </h5>
+                    <a href="/platform/schools" class="btn btn-outline-primary btn-sm">View All &rarr;</a>
                 </div>
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead class="table-light small text-uppercase">
+                    <table class="table table-modern table-hover align-middle mb-0">
+                        <thead>
                             <tr>
                                 <th>School Name</th>
                                 <th>Code</th>
@@ -133,29 +149,33 @@
                             <tr>
                                 <td>
                                     <div class="fw-bold text-dark">{{ s.name }}</div>
-                                    <small class="text-muted">{{ s.timezone }}</small>
+                                    <small class="text-muted"><i class="bi bi-globe me-1"></i>{{ s.timezone }}</small>
                                 </td>
-                                <td><code>{{ s.code }}</code></td>
+                                <td><span class="badge bg-light text-dark border font-monospace">{{ s.code }}</span></td>
                                 <td>
-                                    <small>{{ s.contact_email }}</small><br>
+                                    <div class="small text-dark">{{ s.contact_email }}</div>
                                     <small class="text-muted">{{ s.contact_phone or "No phone" }}</small>
                                 </td>
                                 <td>
                                     {% if s.is_active %}
-                                    <span class="badge bg-success-subtle text-success border border-success-subtle">Active</span>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                        <span class="pulse-dot pulse-dot-success"></span>Active
+                                    </span>
                                     {% else %}
-                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Suspended</span>
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                                        <span class="pulse-dot pulse-dot-danger"></span>Suspended
+                                    </span>
                                     {% endif %}
                                 </td>
                                 <td class="text-end">
-                                    <a href="/platform/schools/{{ s.id }}" class="btn btn-sm btn-outline-secondary">
+                                    <a href="/platform/schools/{{ s.id }}" class="btn btn-sm btn-outline-primary">
                                         <i class="bi bi-sliders me-1"></i>Manage
                                     </a>
                                 </td>
                             </tr>
                             {% else %}
                             <tr>
-                                <td colspan="5" class="text-center py-4 text-muted">No schools registered yet.</td>
+                                <td colspan="5" class="text-center py-4 text-muted">No institutions registered yet.</td>
                             </tr>
                             {% endfor %}
                         </tbody>
@@ -167,18 +187,20 @@
         <!-- Plan Breakdown -->
         <div class="col-lg-4">
             <div class="card card-custom h-100">
-                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-                    <h5 class="card-title mb-0 fw-bold"><i class="bi bi-pie-chart me-2 text-primary"></i>Plan Distribution</h5>
-                    <a href="/platform/plans" class="btn btn-link btn-sm text-decoration-none">Manage Plans</a>
+                <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                        <i class="bi bi-pie-chart me-2 text-primary"></i>Plan Distribution
+                    </h5>
+                    <a href="/platform/plans" class="btn btn-sm btn-link text-decoration-none">Manage Plans</a>
                 </div>
                 <div class="card-body">
                     {% for plan_name, info in metrics.plan_breakdown.items() %}
-                    <div class="mb-3">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <span class="fw-semibold">{{ plan_name }}</span>
+                    <div class="mb-3.5">
+                        <div class="d-flex justify-content-between align-items-center mb-1.5">
+                            <span class="fw-semibold text-dark">{{ plan_name }}</span>
                             <span class="badge bg-light text-dark border">{{ info.count }} school{{ "s" if info.count != 1 else "" }}</span>
                         </div>
-                        <div class="progress" style="height: 8px;">
+                        <div class="progress" style="height: 8px; border-radius: 9999px;">
                             <div class="progress-bar bg-primary" role="progressbar" 
                                  style="width: {{ (info.count / metrics.total_schools * 100) if metrics.total_schools > 0 else 0 }}%">
                             </div>
@@ -186,7 +208,7 @@
                         <div class="small text-muted mt-1">${{ "{:,}".format(info.price_dollars) }} / term</div>
                     </div>
                     {% else %}
-                    <p class="text-muted small">No plans defined.</p>
+                    <p class="text-muted small">No subscription plans defined.</p>
                     {% endfor %}
                 </div>
             </div>
@@ -195,15 +217,17 @@
 
     <!-- Recent Platform Audit Trail -->
     <div class="card card-custom">
-        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
-            <h5 class="card-title mb-0 fw-bold"><i class="bi bi-shield-shaded me-2 text-danger"></i>Platform Security Audit Trail</h5>
+        <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                <i class="bi bi-shield-shaded me-2 text-danger"></i>Platform Security Audit Trail
+            </h5>
             <a href="/platform/audit-logs" class="btn btn-outline-secondary btn-sm">Full Audit Trail &rarr;</a>
         </div>
         <div class="table-responsive">
-            <table class="table table-sm table-hover align-middle mb-0">
-                <thead class="table-light small text-uppercase">
+            <table class="table table-modern table-hover align-middle mb-0">
+                <thead>
                     <tr>
-                        <th>Time (UTC)</th>
+                        <th>Timestamp</th>
                         <th>Event</th>
                         <th>School</th>
                         <th>Actor</th>
@@ -215,15 +239,21 @@
                     {% for a in metrics.recent_audits %}
                     <tr>
                         <td class="small text-muted">{{ a.created_at.strftime('%Y-%m-%d %H:%M:%S') if a.created_at else '' }}</td>
-                        <td><code class="small fw-bold">{{ a.event_type }}</code></td>
-                        <td>{{ a.school.name if a.school else "Global" }}</td>
+                        <td><code class="small fw-bold text-dark">{{ a.event_type }}</code></td>
+                        <td>
+                            {% if a.school %}
+                            <span class="badge bg-light text-dark border">{{ a.school.name }}</span>
+                            {% else %}
+                            <span class="badge bg-secondary-subtle text-secondary border">Global Platform</span>
+                            {% endif %}
+                        </td>
                         <td class="small">{{ a.actor.email if a.actor else "System" }}</td>
-                        <td class="small">{{ a.target_type }}:{{ a.target_id }}</td>
+                        <td class="small font-monospace text-muted">{{ a.target_type }}:{{ a.target_id }}</td>
                         <td class="small text-muted text-truncate" style="max-width: 250px;">{{ a.details_json }}</td>
                     </tr>
                     {% else %}
                     <tr>
-                        <td colspan="6" class="text-center py-3 text-muted">No audit events recorded yet.</td>
+                        <td colspan="6" class="text-center py-4 text-muted">No audit events recorded yet.</td>
                     </tr>
                     {% endfor %}
                 </tbody>

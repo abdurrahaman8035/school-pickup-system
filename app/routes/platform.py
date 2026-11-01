@@ -345,6 +345,10 @@ async def get_school_details(
             "parent_count": details["parent_count"],
             "subscription": details["subscription"],
             "plan": details["plan"],
+            "days_remaining": details["days_remaining"],
+            "starts_at_date": details["starts_at_date"],
+            "expires_at_date": details["expires_at_date"],
+            "available_statuses": details["available_statuses"],
             "student_usage_pct": details["student_usage_pct"],
             "staff_usage_pct": details["staff_usage_pct"],
             "audits": details["audits"],
@@ -353,6 +357,103 @@ async def get_school_details(
             "error": error,
         }
     )
+
+
+@router.post("/schools/{school_id}/edit")
+async def edit_school(
+    school_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    name: Optional[str] = Form(None),
+    code: Optional[str] = Form(None),
+    contact_email: Optional[str] = Form(None),
+    contact_phone: Optional[str] = Form(None),
+    address: Optional[str] = Form(None),
+    timezone: Optional[str] = Form("Africa/Lagos"),
+    is_active: Optional[bool] = Form(True),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Update institution details and profile."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and not name:
+        try:
+            body = await request.json()
+            name = body.get("name")
+            code = body.get("code")
+            contact_email = body.get("contact_email")
+            contact_phone = body.get("contact_phone")
+            address = body.get("address")
+            timezone = body.get("timezone", "Africa/Lagos")
+            is_active = body.get("is_active", True)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    if not name or not code or not contact_email:
+        err = "Name, code, and contact email are required."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/platform/schools/{school_id}?error={err}", status_code=303)
+
+    school, err = PlatformService.update_school(
+        db=db,
+        super_admin=current_user,
+        school_id=school_id,
+        name=name,
+        code=code,
+        contact_email=contact_email,
+        contact_phone=contact_phone,
+        address=address,
+        timezone_str=timezone,
+        is_active=bool(is_active),
+        ip_address=client_ip,
+    )
+    if err:
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/platform/schools/{school_id}?error={err}", status_code=303)
+
+    if is_json:
+        return JSONResponse({
+            "status": "success",
+            "id": school.id,
+            "name": school.name,
+            "code": school.code,
+            "message": f"School '{school.name}' updated successfully."
+        })
+
+    return RedirectResponse(
+        url=f"/platform/schools/{school_id}?success=School+profile+updated+successfully.",
+        status_code=303
+    )
+
+
+@router.post("/schools/{school_id}/delete")
+async def delete_school(
+    school_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """Permanently delete an institution and its associated data."""
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+
+    ok, msg = PlatformService.delete_school(
+        db=db,
+        super_admin=current_user,
+        school_id=school_id,
+        ip_address=client_ip,
+    )
+    if not ok:
+        if is_json:
+            raise HTTPException(status_code=400, detail=msg)
+        return RedirectResponse(url=f"/platform/schools/{school_id}?error={msg}", status_code=303)
+
+    if is_json:
+        return JSONResponse({"status": "success", "message": msg})
+
+    return RedirectResponse(url=f"/platform/schools?success={msg}", status_code=303)
 
 
 @router.post("/schools/{school_id}/status")

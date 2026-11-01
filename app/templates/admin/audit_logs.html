@@ -1,24 +1,30 @@
 {% extends "base.html" %}
 
-{% block title %}Audit Trail & Compliance - {{ current_user.school.name }}{% endblock %}
+{% block title %}Audit Trail & Compliance &bull; {{ current_user.school.name }}{% endblock %}
 
 {% block content %}
 <div class="row g-3 mb-4">
     <!-- Header -->
     <div class="col-12">
-        <div class="card card-custom p-4 bg-white shadow-sm">
+        <div class="card card-custom p-4 bg-white">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
                 <div>
-                    <h3 class="fw-bold mb-1 text-dark">Immutable Security Audit Trail</h3>
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb small mb-1">
+                            <li class="breadcrumb-item"><a href="/admin/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                            <li class="breadcrumb-item active fw-semibold" aria-current="page">Audit Trail</li>
+                        </ol>
+                    </nav>
+                    <h2 class="h3 fw-bold mb-1 text-dark">Immutable Security Audit Trail</h2>
                     <p class="text-muted mb-0 small">
                         Permanent compliance record of logins, permissions changes, arrivals, pickups, and exceptions.
                     </p>
                 </div>
                 <div class="d-flex gap-2">
-                    <a href="/admin/audit-logs/export/csv{% if selected_event %}?event_type={{ selected_event }}{% endif %}" class="btn btn-outline-success btn-sm rounded-pill px-3">
-                        <i class="bi bi-file-earmark-excel me-1"></i> Export Audit CSV
+                    <a href="/admin/audit-logs/export/csv{% if selected_event %}?event_type={{ selected_event }}{% endif %}" class="btn btn-outline-success btn-sm d-inline-flex align-items-center shadow-sm">
+                        <i class="bi bi-file-earmark-excel me-1.5"></i> Export Audit CSV
                     </a>
-                    <a href="/admin/dashboard" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                    <a href="/admin/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
                         &larr; Admin Dashboard
                     </a>
                 </div>
@@ -28,10 +34,10 @@
 
     <!-- Filter Form -->
     <div class="col-12">
-        <div class="card card-custom p-3 bg-white shadow-sm">
+        <div class="card card-custom p-3 bg-white">
             <form method="GET" action="/admin/audit-logs" class="row g-2 align-items-end">
                 <div class="col-8 col-md-6">
-                    <label class="form-label small fw-semibold text-muted mb-1">Filter by Event Type:</label>
+                    <label class="form-label small fw-semibold text-muted text-uppercase mb-1">Filter by Event Type:</label>
                     <select name="event_type" class="form-select form-select-sm">
                         <option value="">All Audit Events</option>
                         <option value="ARRIVAL_QR_CONFIRMED" {% if selected_event == 'ARRIVAL_QR_CONFIRMED' %}selected{% endif %}>ARRIVAL_QR_CONFIRMED</option>
@@ -62,25 +68,30 @@
 
     <!-- Audit Logs Table -->
     <div class="col-12">
-        <div class="card card-custom p-4 bg-white shadow-sm">
-            <h5 class="fw-bold mb-3">Audit Events ({{ logs|length }})</h5>
+        <div class="card card-custom">
+            <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                    <i class="bi bi-journal-code text-primary me-2"></i>Audit Events ({{ logs|length }})
+                </h5>
+                <span class="badge bg-light text-muted border">Security Feed</span>
+            </div>
             {% if logs %}
                 <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0 font-monospace small">
-                        <thead class="table-light">
+                    <table class="table table-modern table-hover align-middle mb-0 font-monospace small">
+                        <thead>
                             <tr>
                                 <th>Timestamp</th>
                                 <th>Event Type</th>
                                 <th>Actor</th>
                                 <th>Target</th>
                                 <th>IP Address</th>
-                                <th>Details</th>
+                                <th class="text-end">Details</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for l in logs %}
                             <tr>
-                                <td>{{ l.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                                <td class="text-muted">{{ l.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
                                 <td>
                                     {% if 'EMERGENCY' in l.event_type %}
                                         <span class="badge bg-danger text-white">{{ l.event_type }}</span>
@@ -94,9 +105,9 @@
                                 </td>
                                 <td>{{ l.actor.full_name if l.actor else "System" }}</td>
                                 <td><code>{{ l.target_type }}:{{ l.target_id or "-" }}</code></td>
-                                <td>{{ l.ip_address or "-" }}</td>
-                                <td>
-                                    <button type="button" class="btn btn-sm btn-outline-dark py-0 btn-view-json" data-json="{{ l.details_json or '{}' }}">
+                                <td class="text-muted">{{ l.ip_address or "—" }}</td>
+                                <td class="text-end">
+                                    <button type="button" class="btn btn-sm btn-outline-dark py-0.5 px-2 btn-view-json" data-json="{{ l.details_json or '{}' }}">
                                         Inspect
                                     </button>
                                 </td>
@@ -106,22 +117,25 @@
                     </table>
                 </div>
             {% else %}
-                <p class="text-muted small mb-0">No audit events match the selected criteria.</p>
+                <div class="p-5 text-center text-muted">
+                    <i class="bi bi-journal-x fs-1 d-block mb-2 text-secondary opacity-50"></i>
+                    No audit events match the selected criteria.
+                </div>
             {% endif %}
         </div>
     </div>
 </div>
 
 <!-- JSON Modal -->
-<div class="modal fade" id="jsonModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
+<div class="modal fade" id="jsonModal" tabindex="-1" aria-labelledby="jsonModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-dark text-white">
-                <h5 class="modal-title font-monospace"><i class="bi bi-code-slash me-2"></i>Audit Event Details</h5>
+                <h5 class="modal-title font-monospace" id="jsonModalLabel"><i class="bi bi-code-slash me-2"></i>Audit Event Details</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body bg-light">
-                <pre class="p-3 bg-white border rounded small mb-0" id="jsonCode" style="max-height: 400px; overflow-y: auto;"></pre>
+                <pre class="p-3 bg-white border rounded small mb-0 font-monospace" id="jsonCode" style="max-height: 400px; overflow-y: auto;"></pre>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>

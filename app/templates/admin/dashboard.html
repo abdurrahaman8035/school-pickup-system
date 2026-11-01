@@ -1,118 +1,148 @@
 {% extends "base.html" %}
 
-{% block title %}School Admin Dashboard - {{ current_user.school.name }}{% endblock %}
+{% block title %}School Admin Dashboard &bull; {{ current_user.school.name }}{% endblock %}
 
 {% block content %}
-<div class="row align-items-center mb-4">
+<div class="row align-items-center mb-4 pb-2 border-bottom">
     <div class="col">
-        <h2 class="fw-bold mb-1">{{ current_user.school.name }}</h2>
-        <p class="text-muted mb-0">School Administrator Management Portal</p>
+        <div class="d-flex align-items-center gap-2 mb-1">
+            <span class="badge-role badge-schooladmin d-inline-flex align-items-center">
+                <i class="bi bi-building me-1"></i>School Administrator Portal
+            </span>
+            <span class="badge bg-light text-muted border font-monospace">{{ current_user.school.code }}</span>
+        </div>
+        <h2 class="h3 fw-bold text-dark mb-0">{{ current_user.school.name }}</h2>
     </div>
-    <div class="col-auto">
-        <a href="/admin/students/create" class="btn btn-primary btn-sm me-2">
-            <i class="bi bi-person-plus-fill me-1"></i> Add Student
+    <div class="col-auto mt-2 mt-sm-0">
+        <a href="/admin/students/create" class="btn btn-primary btn-sm me-2 d-inline-flex align-items-center shadow-sm">
+            <i class="bi bi-person-plus-fill me-1.5"></i> Add Student
         </a>
-        <a href="/admin/students/export/csv" class="btn btn-outline-secondary btn-sm">
-            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export CSV
+        <a href="/admin/students/export/csv" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+            <i class="bi bi-file-earmark-spreadsheet me-1.5"></i> Export CSV
         </a>
     </div>
 </div>
 
 <!-- Overview Metric Cards -->
 <div class="row g-3 mb-4">
-    <div class="col-12 col-sm-6 col-lg-3">
-        <div class="card card-custom p-3 bg-white">
-            <div class="d-flex align-items-center">
-                <div class="p-3 rounded-circle bg-primary bg-opacity-10 text-primary me-3">
-                    <i class="bi bi-people-fill fs-3"></i>
-                </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
-                    <div class="text-muted small">Total Students</div>
-                    <div class="fs-4 fw-bold">{{ total_students }}</div>
+                    <div class="text-muted small fw-bold text-uppercase">Enrolled Students</div>
+                    <div class="h2 fw-bold text-dark mb-0 mt-1">{{ total_students }}</div>
                 </div>
+                <div class="stat-icon bg-primary bg-opacity-10 text-primary">
+                    <i class="bi bi-mortarboard"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                Total registered roster
             </div>
         </div>
     </div>
-    <div class="col-12 col-sm-6 col-lg-3">
-        <div class="card card-custom p-3 bg-white">
-            <div class="d-flex align-items-center">
-                <div class="p-3 rounded-circle bg-success bg-opacity-10 text-success me-3">
-                    <i class="bi bi-geo-alt-fill fs-3"></i>
-                </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
-                    <div class="text-muted small">On Campus Today</div>
-                    <div class="fs-4 fw-bold">{{ on_campus_count }}</div>
+                    <div class="text-muted small fw-bold text-uppercase">On Campus Today</div>
+                    <div class="h2 fw-bold text-success mb-0 mt-1">{{ on_campus_count }}</div>
                 </div>
+                <div class="stat-icon bg-success bg-opacity-10 text-success">
+                    <i class="bi bi-geo-alt-fill"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                <span class="text-success fw-semibold"><span class="pulse-dot pulse-dot-success"></span>Active on grounds</span>
             </div>
         </div>
     </div>
-    <div class="col-12 col-sm-6 col-lg-3">
-        <div class="card card-custom p-3 bg-white">
-            <div class="d-flex align-items-center">
-                <div class="p-3 rounded-circle bg-info bg-opacity-10 text-info me-3">
-                    <i class="bi bi-diagram-3-fill fs-3"></i>
-                </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
-                    <div class="text-muted small">Active Classes</div>
-                    <div class="fs-4 fw-bold">{{ total_classes }}</div>
+                    <div class="text-muted small fw-bold text-uppercase">Active Classes</div>
+                    <div class="h2 fw-bold text-dark mb-0 mt-1">{{ total_classes }}</div>
                 </div>
+                <div class="stat-icon bg-info bg-opacity-10 text-info">
+                    <i class="bi bi-diagram-3-fill"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                Configured class sections
             </div>
         </div>
     </div>
-    <div class="col-12 col-sm-6 col-lg-3">
-        <div class="card card-custom p-3 bg-white">
-            <div class="d-flex align-items-center">
-                <div class="p-3 rounded-circle bg-warning bg-opacity-10 text-warning me-3">
-                    <i class="bi bi-shield-check fs-3"></i>
-                </div>
+    <div class="col-6 col-lg-3">
+        <div class="stat-card">
+            <div class="d-flex justify-content-between align-items-start mb-2">
                 <div>
-                    <div class="text-muted small">Staff Accounts</div>
-                    <div class="fs-4 fw-bold">{{ total_staff }}</div>
+                    <div class="text-muted small fw-bold text-uppercase">Staff & Operators</div>
+                    <div class="h2 fw-bold text-dark mb-0 mt-1">{{ total_staff }}</div>
                 </div>
+                <div class="stat-icon bg-warning bg-opacity-10 text-warning">
+                    <i class="bi bi-shield-check"></i>
+                </div>
+            </div>
+            <div class="small text-muted pt-2 border-top">
+                Authorized gate scanners
             </div>
         </div>
     </div>
 </div>
 
-<!-- Quick Navigation Links -->
+<!-- Quick Navigation & Roster -->
 <div class="row g-4">
-    <div class="col-12 col-md-8">
-        <div class="card card-custom p-4 bg-white">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="fw-bold mb-0">Enrolled Students</h5>
-                <a href="/admin/students" class="btn btn-sm btn-outline-primary">View Full Directory &rarr;</a>
+    <div class="col-12 col-lg-8">
+        <div class="card card-custom">
+            <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+                <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                    <i class="bi bi-people me-2 text-primary"></i>Enrolled Students
+                </h5>
+                <a href="/admin/students" class="btn btn-sm btn-outline-primary">View Directory &rarr;</a>
             </div>
             <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light">
+                <table class="table table-modern table-hover align-middle mb-0">
+                    <thead>
                         <tr>
+                            <th>Student</th>
                             <th>Admission #</th>
-                            <th>Name</th>
                             <th>Class</th>
                             <th>Status</th>
-                            <th>Action</th>
+                            <th class="text-end">Action</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for student in recent_students %}
                         <tr>
-                            <td class="fw-semibold text-primary">{{ student.admission_number }}</td>
-                            <td>{{ student.full_name }}</td>
-                            <td><span class="badge bg-secondary">{{ student.class_group.name if student.class_group else "Unassigned" }}</span></td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="rounded-circle bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center fw-bold" style="width: 34px; height: 34px; font-size: 0.85rem;">
+                                        {{ student.first_name[0] if student.first_name else 'S' }}
+                                    </div>
+                                    <span class="fw-semibold text-dark">{{ student.full_name }}</span>
+                                </div>
+                            </td>
+                            <td><span class="badge bg-light text-dark border font-monospace">{{ student.admission_number }}</span></td>
+                            <td><span class="badge bg-secondary-subtle text-secondary border">{{ student.class_group.name if student.class_group else "Unassigned" }}</span></td>
                             <td>
                                 {% if student.is_active %}
-                                    <span class="badge bg-success-subtle text-success">Active</span>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                        <span class="pulse-dot pulse-dot-success"></span>Active
+                                    </span>
                                 {% else %}
-                                    <span class="badge bg-danger-subtle text-danger">Inactive</span>
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                        <span class="pulse-dot pulse-dot-danger"></span>Inactive
+                                    </span>
                                 {% endif %}
                             </td>
-                            <td>
-                                <a href="/admin/students/{{ student.id }}" class="btn btn-sm btn-light">Manage</a>
+                            <td class="text-end">
+                                <a href="/admin/students/{{ student.id }}" class="btn btn-sm btn-outline-primary">Manage</a>
                             </td>
                         </tr>
                         {% else %}
                         <tr>
-                            <td colspan="5" class="text-center text-muted py-3">No students registered yet.</td>
+                            <td colspan="5" class="text-center text-muted py-4">No students registered yet.</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -121,34 +151,34 @@
         </div>
     </div>
 
-    <div class="col-12 col-md-4">
+    <div class="col-12 col-lg-4">
         <div class="card card-custom p-4 bg-white mb-4">
-            <h5 class="fw-bold mb-3">Administrative Operations</h5>
+            <h5 class="fw-bold mb-3 d-flex align-items-center">
+                <i class="bi bi-grid-fill text-primary me-2"></i>Quick Actions
+            </h5>
             <div class="d-grid gap-2">
-                <a href="/admin/students" class="btn btn-outline-primary text-start">
-                    <i class="bi bi-person-lines-fill me-2"></i> Student Directory
+                <a href="/admin/students" class="btn btn-outline-primary text-start d-flex align-items-center py-2">
+                    <i class="bi bi-person-lines-fill me-2.5 text-primary"></i> Student Directory
                 </a>
-                <a href="/admin/students/create" class="btn btn-outline-primary text-start">
-                    <i class="bi bi-person-plus-fill me-2"></i> Register New Student
+                <a href="/admin/students/create" class="btn btn-outline-primary text-start d-flex align-items-center py-2">
+                    <i class="bi bi-person-plus-fill me-2.5 text-primary"></i> Register New Student
                 </a>
-                <a href="/admin/classes" class="btn btn-outline-primary text-start">
-                    <i class="bi bi-mortarboard-fill me-2"></i> Classes & Year Groups
+                <a href="/admin/staff" class="btn btn-outline-primary text-start d-flex align-items-center py-2">
+                    <i class="bi bi-people-fill me-2.5 text-primary"></i> Staff Accounts & Operators
                 </a>
-                <a href="/admin/staff" class="btn btn-outline-primary text-start">
-                    <i class="bi bi-people-fill me-2"></i> Staff Accounts & Operators
+                <a href="/admin/reports/attendance" class="btn btn-outline-success text-start d-flex align-items-center py-2">
+                    <i class="bi bi-calendar-check-fill me-2.5 text-success"></i> Attendance Reports & CSV
                 </a>
-                <a href="/admin/reports/attendance" class="btn btn-outline-success text-start">
-                    <i class="bi bi-calendar-check-fill me-2"></i> Attendance Reports & CSV
+                <a href="/admin/reports/pickups" class="btn btn-outline-info text-dark text-start d-flex align-items-center py-2">
+                    <i class="bi bi-shield-check me-2.5 text-info"></i> Verified Pickup Reports
                 </a>
-                <a href="/admin/reports/pickups" class="btn btn-outline-info text-start">
-                    <i class="bi bi-shield-check me-2"></i> Verified Pickup Reports
-                </a>
-                <a href="/admin/audit-logs" class="btn btn-outline-dark text-start">
-                    <i class="bi bi-journal-code me-2"></i> Security Audit Trail
+                <a href="/admin/audit-logs" class="btn btn-outline-dark text-start d-flex align-items-center py-2">
+                    <i class="bi bi-journal-code me-2.5"></i> Security Audit Trail
                 </a>
                 <hr class="my-2">
-                <a href="/staff/dashboard" class="btn btn-success text-start">
-                    <i class="bi bi-qr-code-scan me-2"></i> Launch Gate Scanner Mode
+                <a href="/staff/dashboard" class="btn btn-success text-start d-flex align-items-center justify-content-between py-2 shadow-sm">
+                    <span><i class="bi bi-qr-code-scan me-2"></i> Launch Gate Scanner Mode</span>
+                    <i class="bi bi-arrow-right"></i>
                 </a>
             </div>
         </div>
