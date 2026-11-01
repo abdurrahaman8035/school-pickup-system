@@ -1,0 +1,42 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: school_pickup_web
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_NAME=School Drop-Off & Pickup Management SaaS
+      - ENVIRONMENT=production
+      - DEBUG=false
+      - DATABASE_URL=postgresql+psycopg2://spds_user:spds_secure_password_2026@db:5432/spds_production
+      - SECRET_KEY=replace_this_with_a_64_char_secure_random_hex_key_in_production
+      - SESSION_COOKIE_NAME=spds_session
+      - SESSION_EXPIRE_HOURS=12
+      - CORS_ORIGINS=*
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16-alpine
+    container_name: school_pickup_db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=spds_user
+      - POSTGRES_PASSWORD=spds_secure_password_2026
+      - POSTGRES_DB=spds_production
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spds_user -d spds_production"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:
