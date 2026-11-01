@@ -43,7 +43,7 @@ class PlatformService:
             PickupRecord.pickup_time >= start_of_today
         ).scalar() or 0
 
-        # Subscriptions breakdown & MRR (in Dollars / Cents)
+        # Subscriptions breakdown & MRR (in Dollars / Cents per Term)
         active_subs = (
             db.query(SchoolSubscription)
             .join(SubscriptionPlan)
@@ -51,6 +51,13 @@ class PlatformService:
             .all()
         )
         total_mrr_cents = sum(sub.plan.price_kobo for sub in active_subs if sub.plan)
+
+        total_trial_schools = db.query(func.count(SchoolSubscription.id)).filter(
+            SchoolSubscription.status == SubscriptionStatus.TRIAL
+        ).scalar() or 0
+        total_paid_schools = db.query(func.count(SchoolSubscription.id)).filter(
+            SchoolSubscription.status == SubscriptionStatus.ACTIVE
+        ).scalar() or 0
 
         plans = db.query(SubscriptionPlan).all()
         plan_breakdown = {}
@@ -81,6 +88,8 @@ class PlatformService:
             "total_schools": total_schools,
             "active_schools": active_schools,
             "suspended_schools": suspended_schools,
+            "total_trial_schools": total_trial_schools,
+            "total_paid_schools": total_paid_schools,
             "total_students": total_students,
             "total_staff": total_staff,
             "total_parents": total_parents,
@@ -187,6 +196,19 @@ class PlatformService:
         student_usage_pct = int((student_count / max_students) * 100) if max_students > 0 else 0
         staff_usage_pct = int((staff_count / max_staff) * 100) if max_staff > 0 else 0
 
+        # Term / Trial duration tracking
+        days_remaining = None
+        starts_at_date = None
+        expires_at_date = None
+        if sub:
+            now_utc = datetime.now(timezone.utc)
+            if sub.expires_at:
+                delta = (sub.expires_at.date() - now_utc.date()).days
+                days_remaining = max(0, delta)
+                expires_at_date = sub.expires_at.strftime("%Y-%m-%d")
+            if sub.starts_at:
+                starts_at_date = sub.starts_at.strftime("%Y-%m-%d")
+
         # Recent 10 audit logs for this school
         audits = (
             db.query(AuditLog)
@@ -207,6 +229,10 @@ class PlatformService:
             "parent_count": parent_count,
             "subscription": sub,
             "plan": plan,
+            "days_remaining": days_remaining,
+            "starts_at_date": starts_at_date,
+            "expires_at_date": expires_at_date,
+            "available_statuses": [s.value for s in SubscriptionStatus],
             "student_usage_pct": min(student_usage_pct, 100),
             "staff_usage_pct": min(staff_usage_pct, 100),
             "audits": audits,
@@ -229,11 +255,14 @@ class PlatformService:
         admin_email: str,
         admin_password: str,
         admin_phone: Optional[str] = None,
+        is_trial: bool = True,
+        trial_start_date: Optional[str] = None,
+        trial_end_date: Optional[str] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[Optional[School], Optional[str]]:
         """
         Atomically provision a new school institution, its subscription tier,
-        and its primary School Administrator account.
+        free trial or paid term parameters, and its primary School Administrator account.
         """
         clean_code = code.strip().upper()
         clean_school_email = contact_email.strip().lower()
@@ -254,6 +283,32 @@ class PlatformService:
         if not plan:
             return None, "Selected subscription plan does not exist."
 
+        # Term / Trial date processing
+        now_utc = datetime.now(timezone.utc)
+        if trial_start_date:
+            try:
+                d_start = datetime.strptime(trial_start_date.strip(), "%Y-%m-%d").date()
+                starts_at = datetime.combine(d_start, datetime.min.time(), tzinfo=timezone.utc)
+            except Exception:
+                starts_at = now_utc
+        else:
+            starts_at = now_utc
+
+        if trial_end_date:
+            try:
+                d_end = datetime.strptime(trial_end_date.strip(), "%Y-%m-%d").date()
+                expires_at = datetime.combine(d_end, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+            except Exception:
+                expires_at = starts_at + timedelta(days=90)
+        else:
+            # 1 Academic Term is standard 90 days (~3 months)
+            expires_at = starts_at + timedelta(days=90)
+
+        if expires_at <= starts_at:
+            return None, "Subscription end date must be after start date."
+
+        initial_sub_status = SubscriptionStatus.TRIAL if is_trial else SubscriptionStatus.ACTIVE
+
         # 1. Create School
         new_school = School(
             name=name.strip(),
@@ -267,14 +322,13 @@ class PlatformService:
         db.add(new_school)
         db.flush()
 
-        # 2. Create School Subscription
-        now_utc = datetime.now(timezone.utc)
+        # 2. Create School Subscription (1-Term Trial or Paid Term)
         sub = SchoolSubscription(
             school_id=new_school.id,
             plan_id=plan.id,
-            status=SubscriptionStatus.ACTIVE,
-            starts_at=now_utc,
-            expires_at=now_utc + timedelta(days=365),
+            status=initial_sub_status,
+            starts_at=starts_at,
+            expires_at=expires_at,
             auto_renew=True,
         )
         db.add(sub)
@@ -307,6 +361,9 @@ class PlatformService:
                 "school_name": new_school.name,
                 "school_code": new_school.code,
                 "plan": plan.name,
+                "subscription_status": sub.status.value if hasattr(sub.status, "value") else str(sub.status),
+                "starts_at": sub.starts_at.isoformat(),
+                "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
                 "initial_admin": admin_user.email,
             }),
         )
@@ -382,9 +439,13 @@ class PlatformService:
         school_id: int,
         super_admin: User,
         new_plan_id: int,
+        status_str: Optional[str] = None,
+        starts_at_str: Optional[str] = None,
+        expires_at_str: Optional[str] = None,
+        auto_renew: Optional[bool] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[bool, str]:
-        """Upgrade or downgrade a school's platform subscription tier."""
+        """Upgrade, downgrade, or update trial/term dates and status of a school's subscription."""
         school = db.query(School).filter(School.id == school_id).first()
         if not school:
             return False, "School not found."
@@ -393,20 +454,48 @@ class PlatformService:
         if not new_plan:
             return False, "Selected plan not found."
 
+        now_utc = datetime.now(timezone.utc)
+
         if not school.subscription:
-            now_utc = datetime.now(timezone.utc)
             sub = SchoolSubscription(
                 school_id=school.id,
                 plan_id=new_plan.id,
-                status=SubscriptionStatus.ACTIVE,
+                status=SubscriptionStatus.TRIAL if status_str == "TRIAL" else SubscriptionStatus.ACTIVE,
                 starts_at=now_utc,
-                expires_at=now_utc + timedelta(days=365),
+                expires_at=now_utc + timedelta(days=90),
                 auto_renew=True,
             )
             db.add(sub)
         else:
-            old_plan_name = school.subscription.plan.name if school.subscription.plan else "None"
-            school.subscription.plan_id = new_plan.id
+            sub = school.subscription
+            sub.plan_id = new_plan.id
+
+        # Update status if supplied
+        if status_str:
+            clean_status = status_str.strip().upper()
+            try:
+                sub.status = SubscriptionStatus(clean_status)
+            except ValueError:
+                pass
+
+        # Update start date if supplied
+        if starts_at_str:
+            try:
+                d_start = datetime.strptime(starts_at_str.strip(), "%Y-%m-%d").date()
+                sub.starts_at = datetime.combine(d_start, datetime.min.time(), tzinfo=timezone.utc)
+            except Exception:
+                pass
+
+        # Update end date if supplied
+        if expires_at_str:
+            try:
+                d_end = datetime.strptime(expires_at_str.strip(), "%Y-%m-%d").date()
+                sub.expires_at = datetime.combine(d_end, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+            except Exception:
+                pass
+
+        if auto_renew is not None:
+            sub.auto_renew = auto_renew
 
         audit = AuditLog(
             school_id=school.id,
@@ -418,13 +507,16 @@ class PlatformService:
             details_json=json.dumps({
                 "new_plan": new_plan.name,
                 "new_plan_code": new_plan.code,
-                "max_students": new_plan.max_students,
+                "status": sub.status.value if hasattr(sub.status, "value") else str(sub.status),
+                "starts_at": sub.starts_at.isoformat() if sub.starts_at else None,
+                "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
             }),
         )
         db.add(audit)
         db.commit()
 
-        return True, f"Subscription for '{school.name}' updated to {new_plan.name}."
+        status_text = "1-Term Free Trial" if sub.status == SubscriptionStatus.TRIAL else "Active Term"
+        return True, f"Subscription for '{school.name}' updated to {new_plan.name} ({status_text})."
 
     @staticmethod
     def list_plans(db: Session) -> List[Dict[str, Any]]:

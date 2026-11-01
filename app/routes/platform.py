@@ -155,6 +155,10 @@ async def render_create_school_form(
 ):
     """Render institution onboarding form."""
     plans = PlatformService.list_plans(db)
+    from datetime import date, timedelta
+    today_d = date.today()
+    default_trial_end_d = today_d + timedelta(days=90)
+
     return templates.TemplateResponse(
         request=request,
         name="platform/school_create.html",
@@ -162,6 +166,8 @@ async def render_create_school_form(
             "request": request,
             "current_user": current_user,
             "plans": plans,
+            "today_str": today_d.isoformat(),
+            "default_trial_end_str": default_trial_end_d.isoformat(),
             "error": error,
             "form": None,
         }
@@ -184,6 +190,9 @@ async def create_school(
     admin_email: Optional[str] = Form(None),
     admin_password: Optional[str] = Form(None),
     admin_phone: Optional[str] = Form(None),
+    subscription_type: Optional[str] = Form("TRIAL"),
+    trial_start_date: Optional[str] = Form(None),
+    trial_end_date: Optional[str] = Form(None),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
     """Provision a new institution, its subscription, and primary admin account."""
@@ -206,6 +215,9 @@ async def create_school(
             admin_email = body.get("admin_email")
             admin_password = body.get("admin_password")
             admin_phone = body.get("admin_phone")
+            subscription_type = body.get("subscription_type", "TRIAL" if body.get("is_trial", True) else "ACTIVE")
+            trial_start_date = body.get("trial_start_date")
+            trial_end_date = body.get("trial_end_date")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
@@ -214,12 +226,23 @@ async def create_school(
         if is_json:
             raise HTTPException(status_code=400, detail=err)
         plans = PlatformService.list_plans(db)
+        from datetime import date, timedelta
         return templates.TemplateResponse(
             request=request,
             name="platform/school_create.html",
-            context={"request": request, "current_user": current_user, "plans": plans, "error": err, "form": None},
+            context={
+                "request": request,
+                "current_user": current_user,
+                "plans": plans,
+                "today_str": date.today().isoformat(),
+                "default_trial_end_str": (date.today() + timedelta(days=90)).isoformat(),
+                "error": err,
+                "form": None
+            },
             status_code=400
         )
+
+    is_trial_flag = (subscription_type == "TRIAL")
 
     school, err = PlatformService.create_school(
         db=db,
@@ -236,6 +259,9 @@ async def create_school(
         admin_email=admin_email,
         admin_password=admin_password,
         admin_phone=admin_phone,
+        is_trial=is_trial_flag,
+        trial_start_date=trial_start_date,
+        trial_end_date=trial_end_date,
         ip_address=client_ip,
     )
 
@@ -243,10 +269,19 @@ async def create_school(
         if is_json:
             raise HTTPException(status_code=400, detail=err)
         plans = PlatformService.list_plans(db)
+        from datetime import date, timedelta
         return templates.TemplateResponse(
             request=request,
             name="platform/school_create.html",
-            context={"request": request, "current_user": current_user, "plans": plans, "error": err, "form": None},
+            context={
+                "request": request,
+                "current_user": current_user,
+                "plans": plans,
+                "today_str": date.today().isoformat(),
+                "default_trial_end_str": (date.today() + timedelta(days=90)).isoformat(),
+                "error": err,
+                "form": None
+            },
             status_code=400
         )
 
@@ -257,6 +292,7 @@ async def create_school(
                 "id": school.id,
                 "name": school.name,
                 "code": school.code,
+                "subscription_status": school.subscription.status.value if school.subscription and hasattr(school.subscription.status, "value") else str(school.subscription.status) if school.subscription else "ACTIVE",
                 "message": f"School '{school.name}' provisioned successfully."
             }
         )
@@ -370,9 +406,13 @@ async def update_school_subscription(
     request: Request,
     db: Session = Depends(get_db),
     plan_id: Optional[int] = Form(None),
+    status: Optional[str] = Form(None),
+    starts_at: Optional[str] = Form(None),
+    expires_at: Optional[str] = Form(None),
+    auto_renew: Optional[bool] = Form(None),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
-    """Change an institution's subscription plan tier."""
+    """Change an institution's subscription plan, status (Trial/Active), or term start and end dates."""
     client_ip = request.client.host if request.client else "127.0.0.1"
 
     is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
@@ -380,6 +420,10 @@ async def update_school_subscription(
         try:
             body = await request.json()
             plan_id = body.get("plan_id")
+            status = body.get("status")
+            starts_at = body.get("starts_at")
+            expires_at = body.get("expires_at")
+            auto_renew = body.get("auto_renew")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
@@ -391,6 +435,10 @@ async def update_school_subscription(
         school_id=school_id,
         super_admin=current_user,
         new_plan_id=int(plan_id),
+        status_str=status,
+        starts_at_str=starts_at,
+        expires_at_str=expires_at,
+        auto_renew=auto_renew,
         ip_address=client_ip,
     )
 

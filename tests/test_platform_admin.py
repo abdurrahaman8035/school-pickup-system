@@ -115,6 +115,7 @@ def test_super_admin_create_school_workflow(super_admin_client: TestClient):
     created = resp.json()
     assert created["code"] == code
     school_id = created["id"]
+    assert created["subscription_status"] == "TRIAL"
 
     # Verify newly created school administrator can authenticate!
     test_client = TestClient(super_admin_client.app)
@@ -125,6 +126,105 @@ def test_super_admin_create_school_workflow(super_admin_client: TestClient):
     assert login_resp.status_code == 200
     assert login_resp.json()["role"] == "SCHOOL_ADMIN"
     assert login_resp.json()["school_id"] == school_id
+
+
+def test_super_admin_create_school_with_custom_trial_dates(super_admin_client: TestClient):
+    """Verify Super Admin can configure a 1-Term Free Trial with custom start and end dates."""
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    code = f"TRL-{unique_suffix}"
+    admin_email = f"trial.{unique_suffix.lower()}@academytrial.edu.ng"
+
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    plan_id = plans_resp.json()[0]["id"]
+
+    create_payload = {
+        "name": f"Trial Term Academy {unique_suffix}",
+        "code": code,
+        "contact_email": f"info.{unique_suffix.lower()}@academytrial.edu.ng",
+        "contact_phone": "+2348011223344",
+        "timezone": "Africa/Lagos",
+        "plan_id": plan_id,
+        "admin_first_name": "Head",
+        "admin_last_name": "Master",
+        "admin_email": admin_email,
+        "admin_password": "Password123!",
+        "subscription_type": "TRIAL",
+        "trial_start_date": "2026-09-01",
+        "trial_end_date": "2026-12-18",
+    }
+
+    resp = super_admin_client.post(
+        "/platform/schools/create",
+        json=create_payload,
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 201
+    school_id = resp.json()["id"]
+
+    # Verify subscription dates in DB
+    db: Session = SessionLocal()
+    sub = db.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
+    assert sub is not None
+    assert sub.status == SubscriptionStatus.TRIAL
+    assert sub.starts_at.strftime("%Y-%m-%d") == "2026-09-01"
+    assert sub.expires_at.strftime("%Y-%m-%d") == "2026-12-18"
+    db.close()
+
+
+def test_super_admin_invalid_trial_dates_rejected(super_admin_client: TestClient):
+    """Verify trial end date preceding start date is rejected with 400."""
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    plan_id = plans_resp.json()[0]["id"]
+
+    resp = super_admin_client.post(
+        "/platform/schools/create",
+        json={
+            "name": f"Bad Date School {unique_suffix}",
+            "code": f"BAD-{unique_suffix}",
+            "contact_email": f"bad.{unique_suffix.lower()}@test.edu.ng",
+            "plan_id": plan_id,
+            "admin_first_name": "Test",
+            "admin_last_name": "User",
+            "admin_email": f"bad.{unique_suffix.lower()}@test.edu.ng",
+            "admin_password": "Password123!",
+            "trial_start_date": "2026-12-31",
+            "trial_end_date": "2026-09-01",  # End is before start
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 400
+    assert "end date must be after start date" in resp.json()["detail"].lower()
+
+
+def test_super_admin_update_subscription_dates_and_status(super_admin_client: TestClient):
+    """Verify Super Admin can update school subscription status and term schedule dates."""
+    db: Session = SessionLocal()
+    school = db.query(School).filter(School.code == "SPS-ABUJA").first()
+    school_id = school.id
+    plans = db.query(SubscriptionPlan).all()
+    plan_id = plans[0].id
+    db.close()
+
+    resp = super_admin_client.post(
+        f"/platform/schools/{school_id}/subscription",
+        json={
+            "plan_id": plan_id,
+            "status": "TRIAL",
+            "starts_at": "2027-01-15",
+            "expires_at": "2027-04-10",
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert resp.status_code == 200
+
+    # Verify updated in DB
+    db2 = SessionLocal()
+    sub = db2.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
+    assert sub.status == SubscriptionStatus.TRIAL
+    assert sub.starts_at.strftime("%Y-%m-%d") == "2027-01-15"
+    assert sub.expires_at.strftime("%Y-%m-%d") == "2027-04-10"
+    db2.close()
 
 
 def test_super_admin_suspend_and_activate_school(super_admin_client: TestClient):

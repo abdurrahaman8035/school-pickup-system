@@ -57,7 +57,7 @@
 
                     <div class="my-3">
                         <span class="h2 fw-bold text-dark">${{ "{:,}".format(p.price_dollars) }}</span>
-                        <span class="text-muted">/ month (USD)</span>
+                        <span class="text-muted">/ term (USD)</span>
                     </div>
 
                     <ul class="list-unstyled small mb-4 flex-grow-1">
@@ -149,7 +149,7 @@
                             </div>
                             <div class="row g-2 mb-3">
                                 <div class="col-8">
-                                    <label class="form-label fw-semibold">Monthly Price ($ USD) <span class="text-danger">*</span></label>
+                                    <label class="form-label fw-semibold">Price per Term ($ USD) <span class="text-danger">*</span></label>
                                     <div class="input-group">
                                         <span class="input-group-text">$</span>
                                         <input type="number" name="price_dollars" class="form-control" required min="0" value="{{ p.price_dollars }}">
@@ -212,7 +212,7 @@
                         </div>
                         <div class="row g-2">
                             <div class="col-8">
-                                <label class="form-label fw-semibold">Monthly Price ($ USD) <span class="text-danger">*</span></label>
+                                <label class="form-label fw-semibold">Price per Term ($ USD) <span class="text-danger">*</span></label>
                                 <div class="input-group">
                                     <span class="input-group-text">$</span>
                                     <input type="number" name="price_dollars" class="form-control" required min="0" value="199">

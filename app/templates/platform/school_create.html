@@ -84,7 +84,7 @@
                 </h5>
             </div>
             <div class="card-body">
-                <label class="form-label fw-semibold">Select Subscription Tier <span class="text-danger">*</span></label>
+                <label class="form-label fw-semibold">Select Subscription Tier (Billed per Academic Term) <span class="text-danger">*</span></label>
                 <div class="row g-3">
                     {% for p in plans %}
                     <div class="col-md-6">
@@ -92,7 +92,7 @@
                             <input class="form-check-input ms-0 me-2" type="radio" name="plan_id" id="plan_{{ p.id }}" value="{{ p.id }}" {% if loop.first %}checked{% endif %}>
                             <label class="form-check-label w-100 ps-4" for="plan_{{ p.id }}">
                                 <div class="fw-bold text-dark">{{ p.name }}</div>
-                                <div class="text-primary fw-semibold small">${{ "{:,}".format(p.price_dollars) }} / month</div>
+                                <div class="text-primary fw-semibold small">${{ "{:,}".format(p.price_dollars) }} / term</div>
                                 <div class="small text-muted mt-1">
                                     Limit: <strong>{{ p.max_students }}</strong> students &bull; <strong>{{ p.max_staff }}</strong> staff
                                 </div>
@@ -104,11 +104,53 @@
             </div>
         </div>
 
-        <!-- Section 3: Initial School Admin -->
+        <!-- Section 3: Free Trial & Term Schedule -->
+        <div class="card card-custom mb-4 border-start border-info border-4">
+            <div class="card-header bg-white py-3">
+                <h5 class="card-title mb-0 fw-bold text-dark">
+                    <i class="bi bi-calendar-range me-2 text-info"></i>3. Free Trial & Academic Term Schedule
+                </h5>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Enrollment Type</label>
+                    <div class="d-flex gap-4">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="subscription_type" id="sub_trial" value="TRIAL" checked>
+                            <label class="form-check-label fw-semibold" for="sub_trial">
+                                <span class="badge bg-info-subtle text-info border me-1">1-Term Free Trial</span>
+                                Free platform access for 1 academic term
+                            </label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="subscription_type" id="sub_active" value="ACTIVE">
+                            <label class="form-check-label" for="sub_active">
+                                Immediate Paid Term Subscription
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 pt-2 border-top">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Term / Trial Start Date <span class="text-danger">*</span></label>
+                        <input type="date" name="trial_start_date" class="form-control" value="{{ today_str }}" required>
+                        <div class="form-text small">Date the institution begins using the platform.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Term / Trial End Date <span class="text-danger">*</span></label>
+                        <input type="date" name="trial_end_date" class="form-control" value="{{ default_trial_end_str }}" required>
+                        <div class="form-text small">End of the 1-term trial period (customizable to school calendar).</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 4: Initial School Admin -->
         <div class="card card-custom mb-4">
             <div class="card-header bg-white py-3">
                 <h5 class="card-title mb-0 fw-bold text-primary">
-                    <i class="bi bi-person-badge me-2"></i>3. Primary School Administrator Account
+                    <i class="bi bi-person-badge me-2"></i>4. Primary School Administrator Account
                 </h5>
             </div>
             <div class="card-body">
