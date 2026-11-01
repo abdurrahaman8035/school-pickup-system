@@ -25,6 +25,7 @@ def setup_today_attendance():
         staff = db.query(User).filter(User.school_id == chioma.school_id, User.role == UserRole.STAFF).first()
         parent = db.query(ParentProfile).first()
 
+        # Ensure Chioma is strictly ON_CAMPUS with no pickup record
         arr_chioma = db.query(ArrivalRecord).filter_by(student_id=chioma.id, arrival_date=today).first()
         if not arr_chioma:
             arr_chioma = ArrivalRecord(
@@ -36,7 +37,11 @@ def setup_today_attendance():
                 status=ArrivalStatus.ON_CAMPUS
             )
             db.add(arr_chioma)
+        else:
+            arr_chioma.status = ArrivalStatus.ON_CAMPUS
+            db.query(PickupRecord).filter(PickupRecord.arrival_id == arr_chioma.id).delete()
 
+        # Ensure Femi is strictly PICKED_UP with a valid pickup record
         arr_femi = db.query(ArrivalRecord).filter_by(student_id=femi.id, arrival_date=today).first()
         if not arr_femi:
             arr_femi = ArrivalRecord(
@@ -49,7 +54,11 @@ def setup_today_attendance():
             )
             db.add(arr_femi)
             db.flush()
+        else:
+            arr_femi.status = ArrivalStatus.PICKED_UP
 
+        existing_pick_femi = db.query(PickupRecord).filter_by(arrival_id=arr_femi.id).first()
+        if not existing_pick_femi:
             pick_femi = PickupRecord(
                 school_id=femi.school_id,
                 student_id=femi.id,

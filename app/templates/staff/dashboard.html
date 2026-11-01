@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+
+{% block title %}Staff Operations Dashboard - {{ school.name }}{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <!-- Header Banner -->
+    <div class="col-12">
+        <div class="card card-custom p-4 bg-white border-0 shadow-sm">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+                <div>
+                    <h3 class="fw-bold mb-1 text-dark">Gate Operations Hub</h3>
+                    <p class="text-muted mb-0">
+                        <i class="bi bi-calendar3 me-1"></i>{{ today_date.strftime('%A, %d %B %Y') }} &bull;
+                        <i class="bi bi-building me-1"></i>{{ school.name }}
+                    </p>
+                </div>
+                <div>
+                    <a href="/staff/manual-entry" class="btn btn-outline-secondary rounded-pill px-3">
+                        <i class="bi bi-pencil-square me-1"></i> Manual Check-In
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Attendance Metric Summary Cards -->
+    <div class="col-6 col-md-3">
+        <div class="card card-custom p-3 bg-white border-start border-4 border-success shadow-sm">
+            <div class="text-muted small text-uppercase fw-semibold">Arrived Today</div>
+            <div class="fs-2 fw-bold text-success">{{ metrics.total_arrived }}</div>
+            <div class="text-muted small">{{ metrics.attendance_rate_pct }}% of {{ metrics.total_enrolled }} students</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card card-custom p-3 bg-white border-start border-4 border-primary shadow-sm">
+            <div class="text-muted small text-uppercase fw-semibold">On Campus Now</div>
+            <div class="fs-2 fw-bold text-primary">{{ metrics.on_campus_count }}</div>
+            <div class="text-muted small">Awaiting departure</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card card-custom p-3 bg-white border-start border-4 border-info shadow-sm">
+            <div class="text-muted small text-uppercase fw-semibold">Picked Up Today</div>
+            <div class="fs-2 fw-bold text-info">{{ metrics.picked_up_count }}</div>
+            <div class="text-muted small">Safely released</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card card-custom p-3 bg-white border-start border-4 border-warning shadow-sm">
+            <div class="text-muted small text-uppercase fw-semibold">Not Yet Arrived</div>
+            <div class="fs-2 fw-bold text-warning">{{ metrics.not_arrived_count }}</div>
+            <div class="text-muted small">Remaining expected</div>
+        </div>
+    </div>
+
+    <!-- Primary Action Launchers -->
+    <div class="col-12 col-md-6">
+        <div class="card card-custom p-4 bg-success bg-opacity-10 border border-success border-opacity-25 shadow-sm h-100">
+            <div class="d-flex align-items-center mb-3">
+                <div class="rounded-circle bg-success text-white p-3 me-3">
+                    <i class="bi bi-box-arrow-in-right fs-2"></i>
+                </div>
+                <div>
+                    <h4 class="fw-bold mb-1 text-success">Drop-Off Arrival Scanner</h4>
+                    <p class="text-muted mb-0 small">Scan parent-phone QR codes at the gate to check students in.</p>
+                </div>
+            </div>
+            <a href="/staff/scanner/dropoff" class="btn btn-success btn-touch w-100 shadow-sm mt-auto">
+                <i class="bi bi-qr-code-scan me-2 fs-5"></i> Open Drop-Off Scanner
+            </a>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-6">
+        <div class="card card-custom p-4 bg-primary bg-opacity-10 border border-primary border-opacity-25 shadow-sm h-100">
+            <div class="d-flex align-items-center mb-3">
+                <div class="rounded-circle bg-primary text-white p-3 me-3">
+                    <i class="bi bi-shield-check fs-2"></i>
+                </div>
+                <div>
+                    <h4 class="fw-bold mb-1 text-primary">Student Release Scanner</h4>
+                    <p class="text-muted mb-0 small">Verify authorized guardians and confirm student pickups.</p>
+                </div>
+            </div>
+            <a href="/staff/scanner/pickup" class="btn btn-primary btn-touch w-100 shadow-sm mt-auto">
+                <i class="bi bi-camera-fill me-2 fs-5"></i> Open Pick-Up Scanner
+            </a>
+        </div>
+    </div>
+
+    <!-- Daily Roster & Log Feeds -->
+    <div class="col-12 col-lg-6">
+        <div class="card card-custom p-4 bg-white shadow-sm h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0">Recent Arrivals</h5>
+                <a href="/staff/arrivals" class="small text-decoration-none">View All &rarr;</a>
+            </div>
+            {% if recent_arrivals %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small">
+                            <tr>
+                                <th>Student</th>
+                                <th>Class</th>
+                                <th>Time</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for a in recent_arrivals %}
+                            <tr>
+                                <td>
+                                    <strong>{{ a.student.full_name }}</strong><br>
+                                    <small class="text-muted">{{ a.student.admission_number }}</small>
+                                </td>
+                                <td class="small">{{ a.student.class_group.name if a.student.class_group else "-" }}</td>
+                                <td class="small">{{ a.arrival_time.strftime('%H:%M') }}</td>
+                                <td>
+                                    {% if a.status.value == 'ON_CAMPUS' or a.status == 'ON_CAMPUS' %}
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill">On Campus</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary rounded-pill">Picked Up</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-muted small mb-0">No arrivals recorded yet today.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="col-12 col-lg-6">
+        <div class="card card-custom p-4 bg-white shadow-sm h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h5 class="fw-bold mb-0">Recent Pickups</h5>
+                <a href="/staff/pickups" class="small text-decoration-none">View All &rarr;</a>
+            </div>
+            {% if recent_pickups %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light small">
+                            <tr>
+                                <th>Student</th>
+                                <th>Collected By</th>
+                                <th>Time</th>
+                                <th>Outcome</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for p in recent_pickups %}
+                            <tr>
+                                <td>
+                                    <strong>{{ p.student.full_name }}</strong><br>
+                                    <small class="text-muted">{{ p.student.admission_number }}</small>
+                                </td>
+                                <td class="small">
+                                    {{ p.collector.user.full_name if p.collector and p.collector.user else "Emergency Override" }}
+                                </td>
+                                <td class="small">{{ p.pickup_time.strftime('%H:%M') }}</td>
+                                <td>
+                                    {% if p.verification_outcome.value == 'VERIFIED_GUARDIAN' or p.verification_outcome == 'VERIFIED_GUARDIAN' %}
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill">Verified</span>
+                                    {% else %}
+                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle rounded-pill">Override</span>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="text-muted small mb-0">No pickups recorded yet today.</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

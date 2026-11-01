@@ -1,0 +1,631 @@
+{% extends "base.html" %}
+
+{% block title %}{{ mode_title }} - {{ current_user.school.name }}{% endblock %}
+
+{% block extra_head %}
+<!-- HTML5-QRCode Scanner Library -->
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+    #reader {
+        width: 100%;
+        max-width: 480px;
+        min-height: 320px;
+        margin: 0 auto;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #111;
+    }
+    #reader video {
+        border-radius: 12px;
+        object-fit: cover;
+    }
+    .scan-reticle {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        width: 220px;
+        height: 220px;
+        border: 2px dashed rgba(255, 255, 255, 0.7);
+        border-radius: 16px;
+        pointer-events: none;
+        box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+    }
+    .scan-guide-line {
+        position: absolute;
+        width: 100%;
+        height: 2px;
+        background: #0d6efd;
+        animation: scanline 2s infinite linear;
+    }
+    @keyframes scanline {
+        0% { top: 0%; }
+        50% { top: 100%; }
+        100% { top: 0%; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-md-8 col-lg-6">
+        <!-- Scanner Container Card -->
+        <div class="card card-custom p-4 bg-white shadow-sm mb-4">
+            <!-- Mode Header & Switcher -->
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <a href="/staff/dashboard" class="btn btn-sm btn-outline-secondary rounded-pill px-3">
+                    <i class="bi bi-chevron-left me-1"></i> Hub
+                </a>
+                <div>
+                    <span class="badge bg-{{ accent_color }} px-3 py-2 rounded-pill text-uppercase">
+                        <i class="bi {{ badge_icon }} me-1"></i> {{ expected_purpose }} Mode
+                    </span>
+                </div>
+                <div>
+                    {% if mode == 'dropoff' %}
+                        <a href="/staff/scanner/pickup" class="btn btn-sm btn-outline-primary rounded-pill px-3">
+                            Switch to Pickup &rarr;
+                        </a>
+                    {% else %}
+                        <a href="/staff/scanner/dropoff" class="btn btn-sm btn-outline-success rounded-pill px-3">
+                            Switch to Drop-Off &rarr;
+                        </a>
+                    {% endif %}
+                </div>
+            </div>
+
+            <h4 class="fw-bold text-center mb-1 text-dark">{{ mode_title }}</h4>
+            <p class="text-muted text-center small mb-3">
+                Point staff camera at the parent's smartphone screen to verify QR pass.
+            </p>
+
+            <!-- Camera Permission / Error Alert (Hidden by default) -->
+            <div id="cameraAlert" class="alert alert-warning alert-dismissible fade show d-none" role="alert">
+                <div class="d-flex align-items-start">
+                    <i class="bi bi-exclamation-triangle-fill fs-5 me-2 mt-1"></i>
+                    <div>
+                        <strong id="cameraErrorTitle">Camera Access Required:</strong>
+                        <div id="cameraErrorMessage" class="small mt-1">Please allow camera permissions in your browser.</div>
+                        <div class="small mt-2">
+                            <em>Tip: You can also manually paste or enter the token using the manual input below.</em>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Camera Controls & Device Selector -->
+            <div class="row g-2 mb-3">
+                <div class="col-8">
+                    <select id="cameraSelection" class="form-select form-select-sm">
+                        <option value="">Detecting cameras...</option>
+                    </select>
+                </div>
+                <div class="col-4">
+                    <button type="button" class="btn btn-sm btn-outline-dark w-100" id="btnToggleCamera">
+                        <i class="bi bi-camera-video-off me-1"></i> Stop
+                    </button>
+                </div>
+            </div>
+
+            <!-- Video Viewport / Scanner Box -->
+            <div class="position-relative mb-3 d-flex justify-content-center align-items-center">
+                <div id="reader"></div>
+            </div>
+
+            <!-- Audio Cues Enabled Note -->
+            <div class="text-center text-muted small mb-3">
+                <i class="bi bi-volume-up text-primary me-1"></i> Audio & visual scan confirmation enabled
+            </div>
+
+            <!-- Manual Token Entry Accordion -->
+            <div class="accordion mb-3" id="manualEntryAccordion">
+                <div class="accordion-item border rounded-3 overflow-hidden">
+                    <h2 class="accordion-header" id="headingManual">
+                        <button class="accordion-button collapsed py-2 small" type="button" data-bs-toggle="collapse" data-bs-target="#collapseManual" aria-expanded="false" aria-controls="collapseManual">
+                            <i class="bi bi-keyboard me-2"></i> Manual Token Entry / Crushed Screen Fallback
+                        </button>
+                    </h2>
+                    <div id="collapseManual" class="accordion-collapse collapse" aria-labelledby="headingManual" data-bs-parent="#manualEntryAccordion">
+                        <div class="accordion-body p-3 bg-light">
+                            <div class="input-group">
+                                <input type="text" id="manualTokenInput" class="form-control form-control-sm" placeholder="Paste SPDS pass payload or token...">
+                                <button class="btn btn-primary btn-sm px-3" type="button" id="btnSubmitManual">
+                                    Verify Pass
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Scanning Status Display Container -->
+            <div id="statusContainer" class="d-none">
+                <div class="alert alert-info d-flex align-items-center mb-0">
+                    <div class="spinner-border spinner-border-sm text-info me-2" role="status"></div>
+                    <div>Validating pass with school server...</div>
+                </div>
+            </div>
+
+            <!-- Error Result Display Card -->
+            <div id="errorCard" class="card border-danger bg-danger bg-opacity-10 p-3 mb-3 d-none">
+                <div class="d-flex align-items-center mb-2">
+                    <i class="bi bi-x-circle-fill text-danger fs-3 me-2"></i>
+                    <div>
+                        <h6 class="fw-bold text-danger mb-0" id="errorTitle">Pass Validation Failed</h6>
+                        <small class="text-muted" id="errorTime"></small>
+                    </div>
+                </div>
+                <p class="text-dark small mb-3" id="errorDetail">The presented QR pass is invalid, expired, or belongs to another school.</p>
+                <button type="button" class="btn btn-outline-danger btn-sm w-100" id="btnResumeScanError">
+                    <i class="bi bi-arrow-repeat me-1"></i> Scan Next Pass
+                </button>
+            </div>
+
+            <!-- Validation Success: Drop-Off Card -->
+            <div id="dropoffCard" class="card border-success bg-white shadow-sm p-3 mb-3 d-none">
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                    <span class="badge bg-success rounded-pill px-3 py-1">Drop-Off Pass Validated</span>
+                    <span class="text-muted small" id="dropoffTime"></span>
+                </div>
+                <div class="d-flex align-items-center mb-3">
+                    <div class="rounded-circle bg-success-subtle text-success p-3 me-3">
+                        <i class="bi bi-person-check fs-2"></i>
+                    </div>
+                    <div>
+                        <h4 class="fw-bold mb-0 text-dark" id="dropoffStudentName"></h4>
+                        <div class="text-muted small">
+                            <span id="dropoffAdmission"></span> &bull; <span id="dropoffClass"></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="bg-light p-2 rounded small mb-3">
+                    <strong>Presented by Guardian:</strong> <span id="dropoffParentName"></span> (<span id="dropoffRelationship"></span>)
+                </div>
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-success btn-touch shadow-sm" id="btnConfirmArrival">
+                        <i class="bi bi-check2-circle me-1"></i> Confirm Student Arrival
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCancelDropoff">
+                        Cancel / Scan Next
+                    </button>
+                </div>
+            </div>
+
+            <!-- Validation Success: Pick-Up Verification Card -->
+            <div id="pickupCard" class="card border-primary bg-white shadow-sm p-3 mb-3 d-none">
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                    <span class="badge bg-primary rounded-pill px-3 py-1">Identity Verification Required</span>
+                    <span class="text-muted small" id="pickupTime"></span>
+                </div>
+                
+                <!-- Student Header -->
+                <div class="mb-3">
+                    <div class="small text-muted text-uppercase fw-semibold">Student to Release:</div>
+                    <h4 class="fw-bold mb-0 text-dark" id="pickupStudentName"></h4>
+                    <div class="text-muted small">
+                        <span id="pickupAdmission"></span> &bull; <span id="pickupClass"></span>
+                    </div>
+                </div>
+
+                <!-- Authorized Collector Identity Details -->
+                <div class="card border-info bg-info bg-opacity-10 p-3 mb-3">
+                    <div class="small text-primary text-uppercase fw-bold mb-1">
+                        <i class="bi bi-person-badge me-1"></i> Authorized Collector Record:
+                    </div>
+                    <div class="fs-5 fw-bold text-dark" id="pickupCollectorName"></div>
+                    <div class="text-muted small mb-2">
+                        Relationship: <strong id="pickupRelationship"></strong> &bull; Phone: <span id="pickupPhone"></span>
+                    </div>
+                    <div class="badge bg-success w-auto align-self-start mb-2" id="badgePickupAuth">
+                        <i class="bi bi-check-circle me-1"></i> Authorized for Student Release
+                    </div>
+                    <div class="alert alert-warning border small text-dark p-2 mb-0 d-none" id="pickupRestrictionsBox">
+                        <i class="bi bi-exclamation-diamond-fill text-warning me-1"></i>
+                        <span id="pickupRestrictionsNote"></span>
+                    </div>
+                </div>
+
+                <!-- Mandatory Identity Verification Warning -->
+                <div class="alert alert-warning border small text-dark mb-3">
+                    <i class="bi bi-shield-exclamation text-danger fs-5 me-1"></i>
+                    <strong>Visual Inspection:</strong> Staff must physically examine the collector in person and confirm their identity matches the guardian record above before clicking release.
+                </div>
+
+                <!-- Release Actions -->
+                <div class="d-grid gap-2">
+                    <button type="button" class="btn btn-primary btn-touch shadow-sm" id="btnConfirmPickup">
+                        <i class="bi bi-shield-fill-check me-1"></i> Confirm & Release Student
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCancelPickup">
+                        Cancel / Scan Next
+                    </button>
+                </div>
+            </div>
+
+            <!-- Confirmation Success Overlay -->
+            <div id="confirmedCard" class="card border-success bg-success bg-opacity-10 p-4 text-center mb-3 d-none">
+                <div class="rounded-circle bg-success text-white d-inline-flex align-items-center justify-content-center mx-auto mb-2" style="width: 56px; height: 56px;">
+                    <i class="bi bi-check-lg fs-2"></i>
+                </div>
+                <h5 class="fw-bold text-success mb-1" id="confirmedTitle">Transaction Recorded!</h5>
+                <p class="text-dark small mb-3" id="confirmedMessage">The gate transaction was committed and logged to the permanent audit trail.</p>
+                <button type="button" class="btn btn-success btn-sm px-4 mx-auto" id="btnScanNextSuccess">
+                    <i class="bi bi-arrow-repeat me-1"></i> Scan Next Student
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function() {
+        var expectedPurpose = "{{ expected_purpose }}";
+        var html5QrCode = null;
+        var isScanning = false;
+        var currentCameraId = null;
+        var audioCtx = null;
+        var activeValidationResult = null;
+
+        // Elements
+        var cameraSelect = document.getElementById('cameraSelection');
+        var btnToggleCamera = document.getElementById('btnToggleCamera');
+        var cameraAlert = document.getElementById('cameraAlert');
+        var cameraErrorTitle = document.getElementById('cameraErrorTitle');
+        var cameraErrorMessage = document.getElementById('cameraErrorMessage');
+        var statusContainer = document.getElementById('statusContainer');
+        var errorCard = document.getElementById('errorCard');
+        var errorTitle = document.getElementById('errorTitle');
+        var errorDetail = document.getElementById('errorDetail');
+        var dropoffCard = document.getElementById('dropoffCard');
+        var pickupCard = document.getElementById('pickupCard');
+        var confirmedCard = document.getElementById('confirmedCard');
+        var manualTokenInput = document.getElementById('manualTokenInput');
+        var btnSubmitManual = document.getElementById('btnSubmitManual');
+
+        // Web Audio API for Instant Auditory Feedback
+        function playBeep(freq, duration) {
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                var osc = audioCtx.createOscillator();
+                var gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.value = freq || 880;
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {
+                console.log('Audio feedback not available', e);
+            }
+        }
+
+        function playSuccessSound() {
+            playBeep(880, 0.15); // A5 high note
+        }
+
+        function playErrorSound() {
+            playBeep(220, 0.35); // Low buzzing tone
+        }
+
+        // Initialize Camera
+        function initCamera() {
+            if (typeof Html5Qrcode === 'undefined') {
+                showCameraError('Scanner Library Error', 'QR scanning library could not be loaded. Please check your internet connection.');
+                return;
+            }
+
+            Html5Qrcode.getCameras().then(function(devices) {
+                cameraSelect.innerHTML = '';
+                if (devices && devices.length) {
+                    var backCamera = null;
+                    devices.forEach(function(device, idx) {
+                        var opt = document.createElement('option');
+                        opt.value = device.id;
+                        opt.text = device.label || ('Camera ' + (idx + 1));
+                        cameraSelect.appendChild(opt);
+
+                        if (device.label.toLowerCase().indexOf('back') !== -1 ||
+                            device.label.toLowerCase().indexOf('environment') !== -1 ||
+                            device.label.toLowerCase().indexOf('rear') !== -1) {
+                            backCamera = device.id;
+                        }
+                    });
+
+                    currentCameraId = backCamera || devices[0].id;
+                    cameraSelect.value = currentCameraId;
+                    startScanner(currentCameraId);
+                } else {
+                    showCameraError('No Camera Detected', 'No video camera was found on this device. You can test using the manual token entry below.');
+                }
+            }).catch(function(err) {
+                showCameraError('Camera Access Denied', 'Please allow camera permissions in your browser address bar to use live QR scanning.');
+            });
+        }
+
+        function showCameraError(title, msg) {
+            cameraErrorTitle.textContent = title;
+            cameraErrorMessage.textContent = msg;
+            cameraAlert.classList.remove('d-none');
+        }
+
+        function startScanner(cameraId) {
+            if (!html5QrCode) {
+                html5QrCode = new Html5Qrcode("reader");
+            }
+            hideAllCards();
+
+            html5QrCode.start(
+                cameraId,
+                {
+                    fps: 10,
+                    qrbox: { width: 250, height: 250 }
+                },
+                onScanSuccess,
+                onScanError
+            ).then(function() {
+                isScanning = true;
+                btnToggleCamera.innerHTML = '<i class="bi bi-camera-video-off me-1"></i> Stop';
+                btnToggleCamera.className = 'btn btn-sm btn-outline-dark w-100';
+            }).catch(function(err) {
+                showCameraError('Camera Start Failed', err.message || 'Unable to access camera track.');
+            });
+        }
+
+        function stopScanner() {
+            if (html5QrCode && isScanning) {
+                html5QrCode.stop().then(function() {
+                    isScanning = false;
+                    btnToggleCamera.innerHTML = '<i class="bi bi-camera-video me-1"></i> Start';
+                    btnToggleCamera.className = 'btn btn-sm btn-success w-100';
+                }).catch(function(err) {
+                    console.log('Stop camera error:', err);
+                });
+            }
+        }
+
+        // Camera Switch & Toggle Handlers
+        cameraSelect.addEventListener('change', function() {
+            currentCameraId = cameraSelect.value;
+            if (isScanning) {
+                html5QrCode.stop().then(function() {
+                    startScanner(currentCameraId);
+                });
+            }
+        });
+
+        btnToggleCamera.addEventListener('click', function() {
+            if (isScanning) {
+                stopScanner();
+            } else {
+                if (currentCameraId) startScanner(currentCameraId);
+            }
+        });
+
+        // Scan callbacks
+        function onScanSuccess(decodedText) {
+            // Immediate pause to prevent multiple rapid scans
+            if (html5QrCode && isScanning) {
+                try {
+                    html5QrCode.pause();
+                } catch(e) {}
+            }
+            playSuccessSound();
+            validatePayload(decodedText);
+        }
+
+        function onScanError(errorMessage) {
+            // Silent ignore continuous non-detection frames
+        }
+
+        // Hide all status & result cards
+        function hideAllCards() {
+            statusContainer.classList.add('d-none');
+            errorCard.classList.add('d-none');
+            dropoffCard.classList.add('d-none');
+            pickupCard.classList.add('d-none');
+            confirmedCard.classList.add('d-none');
+        }
+
+        // Validate payload against server
+        function validatePayload(payload) {
+            hideAllCards();
+            statusContainer.classList.remove('d-none');
+
+            fetch('/api/scanner/validate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({
+                    payload: payload.trim(),
+                    expected_purpose: expectedPurpose
+                })
+            })
+            .then(function(res) {
+                return res.json().then(function(data) {
+                    return { ok: res.ok, status: res.status, data: data };
+                });
+            })
+            .then(function(result) {
+                statusContainer.classList.add('d-none');
+                if (!result.ok) {
+                    playErrorSound();
+                    errorTitle.textContent = 'Validation Failed (HTTP ' + result.status + ')';
+                    errorDetail.textContent = result.data.detail || 'The pass is invalid or expired.';
+                    errorCard.classList.remove('d-none');
+                    return;
+                }
+
+                activeValidationResult = result.data;
+                renderValidationResult(result.data);
+            })
+            .catch(function(err) {
+                statusContainer.classList.add('d-none');
+                playErrorSound();
+                errorTitle.textContent = 'Network or Server Error';
+                errorDetail.textContent = 'Could not communicate with the verification server.';
+                errorCard.classList.remove('d-none');
+            });
+        }
+
+        // Render validated results according to mode
+        function renderValidationResult(data) {
+            var nowStr = new Date().toLocaleTimeString();
+
+            if (data.purpose === 'DROP_OFF') {
+                document.getElementById('dropoffStudentName').textContent = data.student_name;
+                document.getElementById('dropoffAdmission').textContent = data.student_admission;
+                document.getElementById('dropoffClass').textContent = data.class_name;
+                document.getElementById('dropoffParentName').textContent = data.parent_name;
+                document.getElementById('dropoffRelationship').textContent = data.relationship;
+                document.getElementById('dropoffTime').textContent = nowStr;
+                dropoffCard.classList.remove('d-none');
+            } else if (data.purpose === 'PICKUP') {
+                document.getElementById('pickupStudentName').textContent = data.student_name;
+                document.getElementById('pickupAdmission').textContent = data.student_admission;
+                document.getElementById('pickupClass').textContent = data.class_name;
+                document.getElementById('pickupCollectorName').textContent = data.parent_name;
+                document.getElementById('pickupRelationship').textContent = data.relationship;
+                document.getElementById('pickupPhone').textContent = data.parent_phone || 'None recorded';
+                document.getElementById('pickupTime').textContent = nowStr;
+
+                var restrBox = document.getElementById('pickupRestrictionsBox');
+                if (data.restrictions_note) {
+                    document.getElementById('pickupRestrictionsNote').textContent = data.restrictions_note;
+                    restrBox.classList.remove('d-none');
+                } else {
+                    restrBox.classList.add('d-none');
+                }
+                pickupCard.classList.remove('d-none');
+            }
+        }
+
+        // Confirm Arrival Action
+        document.getElementById('btnConfirmArrival').addEventListener('click', function() {
+            if (!activeValidationResult) return;
+            var btn = this;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Recording Arrival...';
+
+            fetch('/staff/arrivals/confirm', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({
+                    student_id: activeValidationResult.student_id,
+                    qr_pass_id: activeValidationResult.qr_pass_id,
+                    notes: 'Gate Arrival verified via parent QR pass'
+                })
+            })
+            .then(function(res) {
+                return res.json().then(function(data) {
+                    return { ok: res.ok, data: data };
+                });
+            })
+            .then(function(res) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Confirm Student Arrival';
+                if (!res.ok) {
+                    alert('Arrival Error: ' + (res.data.detail || 'Could not record arrival.'));
+                    return;
+                }
+                hideAllCards();
+                document.getElementById('confirmedTitle').textContent = 'Arrival Confirmed!';
+                document.getElementById('confirmedMessage').textContent = 'Student ' + activeValidationResult.student_name + ' is now safely recorded ON CAMPUS.';
+                confirmedCard.classList.remove('d-none');
+            })
+            .catch(function(err) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Confirm Student Arrival';
+                alert('Connection error while recording arrival.');
+            });
+        });
+
+        // Confirm Pickup Action
+        document.getElementById('btnConfirmPickup').addEventListener('click', function() {
+            if (!activeValidationResult) return;
+            var btn = this;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Releasing Student...';
+
+            fetch('/staff/pickups/confirm', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({
+                    student_id: activeValidationResult.student_id,
+                    parent_profile_id: activeValidationResult.parent_id,
+                    qr_pass_id: activeValidationResult.qr_pass_id,
+                    notes: 'Gate Departure verified via parent QR pass'
+                })
+            })
+            .then(function(res) {
+                return res.json().then(function(data) {
+                    return { ok: res.ok, data: data };
+                });
+            })
+            .then(function(res) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-shield-fill-check me-1"></i> Confirm & Release Student';
+                if (!res.ok) {
+                    alert('Pickup Error: ' + (res.data.detail || 'Could not record pickup.'));
+                    return;
+                }
+                hideAllCards();
+                document.getElementById('confirmedTitle').textContent = 'Pickup Confirmed!';
+                document.getElementById('confirmedMessage').textContent = 'Student ' + activeValidationResult.student_name + ' has been safely released to authorized collector ' + activeValidationResult.parent_name + '.';
+                confirmedCard.classList.remove('d-none');
+            })
+            .catch(function(err) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-shield-fill-check me-1"></i> Confirm & Release Student';
+                alert('Connection error while recording pickup.');
+            });
+        });
+
+        // Resume / Scan Next Handlers
+        function resumeScanning() {
+            hideAllCards();
+            activeValidationResult = null;
+            if (html5QrCode && isScanning) {
+                try {
+                    html5QrCode.resume();
+                } catch(e) {}
+            }
+        }
+
+        document.getElementById('btnResumeScanError').addEventListener('click', resumeScanning);
+        document.getElementById('btnCancelDropoff').addEventListener('click', resumeScanning);
+        document.getElementById('btnCancelPickup').addEventListener('click', resumeScanning);
+        document.getElementById('btnScanNextSuccess').addEventListener('click', resumeScanning);
+
+        // Manual Token Submission
+        btnSubmitManual.addEventListener('click', function() {
+            var val = manualTokenInput.value.trim();
+            if (!val) {
+                alert('Please enter or paste a token payload.');
+                return;
+            }
+            // If the user pasted only the raw token, prepend the payload prefix and expected purpose
+            if (val.indexOf(':') === -1) {
+                val = 'SPDS:v1:' + expectedPurpose + ':' + val;
+            }
+            validatePayload(val);
+        });
+
+        // Start camera on page load
+        initCamera();
+    })();
+</script>
+{% endblock %}
