@@ -86,8 +86,9 @@
         .sidebar-menu-wrapper {
             width: 250px;
             min-width: 250px;
-            background: #0f172a;
-            border-right: 1px solid rgba(255, 255, 255, 0.08);
+            background-color: #ffffff;
+            border-right: 1px solid var(--border-color);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
             display: flex;
             flex-direction: column;
             z-index: 1040;
@@ -102,10 +103,19 @@
             }
         }
 
+        /* Mobile Offcanvas Drawer View */
+        @media (max-width: 991.98px) {
+            .sidebar-menu-wrapper.offcanvas-lg {
+                background-color: #ffffff !important;
+                box-shadow: 4px 0 24px rgba(15, 23, 42, 0.15);
+                max-width: 85vw;
+            }
+        }
+
         .sidebar-menu-wrapper .nav-link {
-            color: #94a3b8;
-            font-size: 0.9rem;
-            font-weight: 500;
+            color: #000000 !important;
+            font-size: 0.92rem;
+            font-weight: 600;
             padding: 0.65rem 0.95rem;
             border-radius: 10px;
             display: flex;
@@ -120,37 +130,69 @@
             font-size: 1.15rem;
             width: 22px;
             text-align: center;
-            color: #64748b;
-            transition: color 0.2s ease;
+            color: #0f172a;
+            transition: color 0.2s ease, transform 0.2s ease;
         }
 
         .sidebar-menu-wrapper .nav-link:hover {
-            color: #ffffff;
-            background-color: rgba(255, 255, 255, 0.08);
+            color: #000000 !important;
+            background-color: #f1f5f9;
+            transform: translateX(2px);
         }
 
         .sidebar-menu-wrapper .nav-link:hover i {
-            color: #38bdf8;
+            color: var(--brand-primary);
         }
 
         .sidebar-menu-wrapper .nav-link.active {
-            color: #ffffff;
-            background: linear-gradient(90deg, rgba(79, 70, 229, 0.35) 0%, rgba(6, 182, 212, 0.15) 100%);
-            border-left: 3px solid #06b6d4;
-            font-weight: 600;
+            color: #000000 !important;
+            background-color: #eef2ff;
+            border-left: 3.5px solid var(--brand-primary);
+            font-weight: 700;
         }
 
         .sidebar-menu-wrapper .nav-link.active i {
-            color: #06b6d4;
+            color: var(--brand-primary);
         }
 
         .sidebar-section-title {
-            font-size: 0.7rem;
+            font-size: 0.72rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.08em;
-            color: #64748b;
+            color: #475569;
             padding: 0.5rem 0.95rem 0.35rem 0.95rem;
+        }
+
+        /* Responsive Layout, Body and Content Flow */
+        body {
+            overflow-x: hidden;
+            width: 100%;
+        }
+
+        .main-content-wrapper {
+            min-width: 0;
+            width: 100%;
+            overflow-x: hidden;
+        }
+
+        .table-responsive {
+            -webkit-overflow-scrolling: touch;
+            overflow-x: auto;
+        }
+
+        @media (max-width: 575.98px) {
+            .stat-card {
+                padding: 1rem 0.85rem !important;
+            }
+            .stat-card .h2 {
+                font-size: 1.45rem !important;
+            }
+            .stat-icon {
+                width: 38px !important;
+                height: 38px !important;
+                font-size: 1.15rem !important;
+            }
         }
 
         /* Modern Card System */
@@ -406,26 +448,26 @@
         {% if current_user %}
         {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
         <!-- Responsive Sidebar Navigation Menu -->
-        <aside class="offcanvas-lg offcanvas-start sidebar-menu-wrapper" tabindex="-1" id="sidebarResponsiveMenu" aria-labelledby="sidebarResponsiveMenuLabel">
+        <aside class="offcanvas-lg offcanvas-start sidebar-menu-wrapper bg-white" tabindex="-1" id="sidebarResponsiveMenu" aria-labelledby="sidebarResponsiveMenuLabel">
             <!-- Offcanvas Header for Mobile View -->
-            <div class="offcanvas-header d-lg-none border-bottom border-white border-opacity-10 py-3 px-3">
+            <div class="offcanvas-header d-lg-none border-bottom py-3 px-3 bg-white">
                 <div class="d-flex align-items-center gap-2">
                     <span class="brand-badge" style="width: 32px; height: 32px;">
                         <i class="bi bi-shield-check"></i>
                     </span>
-                    <span class="fw-bold tracking-tight text-white fs-6">SchoolPass</span>
+                    <span class="fw-bold tracking-tight text-dark fs-6">SchoolPass</span>
                 </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sidebarResponsiveMenu" aria-label="Close"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebarResponsiveMenu" aria-label="Close"></button>
             </div>
 
             <!-- Sidebar Body with all Role Menu Items -->
-            <div class="offcanvas-body d-flex flex-column p-3 h-100">
+            <div class="offcanvas-body d-flex flex-column p-3 h-100 bg-white">
                 <!-- Mobile School Badge (visible on phone inside sidebar) -->
                 {% if current_user.school %}
-                <div class="d-md-none p-2.5 rounded-3 bg-white bg-opacity-5 border border-white border-opacity-10 mb-3">
+                <div class="d-md-none p-2.5 rounded-3 bg-light border mb-3">
                     <div class="text-uppercase fw-bold text-muted small" style="font-size: 0.68rem; letter-spacing: 0.06em;">CURRENT INSTITUTION</div>
-                    <div class="fw-semibold text-white small text-truncate mt-0.5" title="{{ current_user.school.name }}">
-                        <i class="bi bi-building me-1 text-info"></i>{{ current_user.school.name }}
+                    <div class="fw-semibold text-dark small text-truncate mt-0.5" title="{{ current_user.school.name }}">
+                        <i class="bi bi-building me-1 text-primary"></i>{{ current_user.school.name }}
                     </div>
                 </div>
                 {% endif %}
@@ -503,18 +545,18 @@
                 </ul>
 
                 <!-- Sidebar Footer Quick Info & Sign Out -->
-                <div class="pt-3 mt-3 border-top border-white border-opacity-10">
-                    <div class="d-flex align-items-center justify-content-between">
+                <div class="pt-3 mt-3 border-top">
+                    <div class="d-flex align-items-center justify-content-between p-2 rounded-3 bg-light border">
                         <div class="d-flex align-items-center gap-2 text-truncate me-2">
-                            <div class="rounded-circle bg-primary bg-opacity-25 text-primary-subtle d-flex align-items-center justify-content-center fw-bold" style="width: 34px; height: 34px; font-size: 0.85rem;">
+                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width: 34px; height: 34px; font-size: 0.85rem;">
                                 {{ current_user.first_name[0] if current_user.first_name else 'U' }}
                             </div>
                             <div class="text-truncate">
-                                <div class="text-white small fw-bold text-truncate" style="font-size: 0.85rem;">{{ current_user.full_name }}</div>
+                                <div class="text-dark small fw-bold text-truncate" style="font-size: 0.85rem;">{{ current_user.full_name }}</div>
                                 <div class="text-muted" style="font-size: 0.72rem;">{{ urole|replace('_', ' ')|title }}</div>
                             </div>
                         </div>
-                        <a href="/auth/logout" class="btn btn-sm btn-outline-secondary py-1 px-2 text-light" title="Sign Out">
+                        <a href="/auth/logout" class="btn btn-sm btn-outline-secondary py-1 px-2 text-dark flex-shrink-0" title="Sign Out">
                             <i class="bi bi-box-arrow-right"></i>
                         </a>
                     </div>

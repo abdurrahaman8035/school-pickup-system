@@ -63,3 +63,60 @@ def test_permissions_policy_camera_header_for_mobile_browsers(client: TestClient
     assert "Permissions-Policy" in resp.headers
     perm_policy = resp.headers["Permissions-Policy"]
     assert "camera=(self)" in perm_policy
+
+
+def test_sidebar_responsive_menu_and_black_menu_text(client: TestClient):
+    """Verify responsive sidebar drawer and black menu text styling across dashboards."""
+    # Test School Admin Dashboard
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+    admin_resp = client.get("/admin/dashboard")
+    assert admin_resp.status_code == 200
+    admin_text = admin_resp.text
+
+    # Verify responsive sidebar offcanvas structure
+    assert 'id="sidebarResponsiveMenu"' in admin_text
+    assert 'offcanvas-lg' in admin_text
+    assert 'data-bs-toggle="offcanvas"' in admin_text
+    assert 'sidebar-menu-wrapper' in admin_text
+
+    # Verify menu color text is explicitly black
+    assert "color: #000000 !important;" in admin_text
+
+    # Verify sidebar background is clean white
+    assert "background-color: #ffffff" in admin_text
+
+    # Verify responsive table wrapper and main content
+    assert "table-responsive" in admin_text
+    assert "main-content-wrapper" in admin_text
+    assert "stat-card" in admin_text
+
+    # Verify brand logo is SchoolPass and zero SaaS text
+    assert "SchoolPass" in admin_text
+    assert "SaaS" not in admin_text
+
+    # Test Staff Dashboard
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+    )
+    staff_resp = client.get("/staff/dashboard")
+    assert staff_resp.status_code == 200
+    assert 'id="sidebarResponsiveMenu"' in staff_resp.text
+    assert "color: #000000 !important;" in staff_resp.text
+    assert "SaaS" not in staff_resp.text
+
+    # Test Super Admin Platform Dashboard
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "superadmin@schoolpickup.local", "password": "Password123!"}
+    )
+    platform_resp = client.get("/platform/dashboard")
+    assert platform_resp.status_code == 200
+    assert 'id="sidebarResponsiveMenu"' in platform_resp.text
+    assert "color: #000000 !important;" in platform_resp.text
+    assert "SaaS" not in platform_resp.text
