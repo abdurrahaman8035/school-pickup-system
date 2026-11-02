@@ -1,5 +1,6 @@
 """FastAPI application entry point with security middleware, authentication, and routers."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
@@ -23,23 +24,49 @@ logger = logging.getLogger("school_pickup")
 settings = get_settings()
 
 
+async def _periodic_auto_suspend_worker():
+    """Background worker that continuously sweeps and auto-suspends schools reaching end of period."""
+    while True:
+        try:
+            await asyncio.sleep(60)
+            from app.database import SessionLocal
+            from app.services.subscription_service import SubscriptionService
+            with SessionLocal() as db:
+                SubscriptionService.auto_suspend_used_up_schools(db)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.error("Periodic auto-suspend background worker error: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifecycle management for startup and graceful shutdown."""
+    """Application lifecycle management for startup, background monitoring, and graceful shutdown."""
     logger.info("Starting %s v%s in %s mode", settings.APP_NAME, settings.APP_VERSION, settings.ENVIRONMENT)
     
-    # Auto-suspend schools with used-up subscription plans on startup
+    # Auto-suspend schools with used-up subscription plans or period ended on startup
     try:
         from app.database import SessionLocal
         from app.services.subscription_service import SubscriptionService
         with SessionLocal() as db:
             auto_suspended = SubscriptionService.auto_suspend_used_up_schools(db)
             if auto_suspended:
-                logger.warning("Startup check: Auto-suspended %d school(s) with used-up subscription plans.", len(auto_suspended))
+                logger.warning("Startup check: Auto-suspended %d school(s) with used-up subscription plans or period ended.", len(auto_suspended))
     except Exception as e:
         logger.error("Startup auto-suspend check failed: %s", e)
 
+    worker_task = None
+    if settings.ENVIRONMENT.lower() != "testing":
+        worker_task = asyncio.create_task(_periodic_auto_suspend_worker())
+
     yield
+
+    if worker_task:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
     logger.info("Shutting down %s", settings.APP_NAME)
 
 

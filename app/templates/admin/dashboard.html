@@ -29,9 +29,15 @@
         <i class="bi bi-exclamation-octagon-fill"></i>
     </div>
     <div class="flex-grow-1">
-        <h5 class="alert-heading fw-bold mb-1">Your Subscription Plan Has Expired</h5>
+        <h5 class="alert-heading fw-bold mb-1">
+            {% if is_period_ended %}End of Subscription Period Reached{% else %}Your Subscription Plan Has Expired{% endif %}
+        </h5>
         <p class="mb-0 small">
+            {% if is_period_ended %}
+            Your school's subscription period has ended. You need to subscribe again to register new students, add staff accounts, or access gate drop-off and pickup operations.
+            {% else %}
             Your school's subscription plan is currently inactive or expired. You need to subscribe again to register new students, add staff accounts, or access gate drop-off and pickup operations.
+            {% endif %}
         </p>
     </div>
 </div>
@@ -289,7 +295,11 @@
             <div class="alert alert-danger py-2.5 px-3 mb-0 small d-flex align-items-start gap-2">
                 <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-0.5"></i>
                 <div>
+                    {% if is_period_ended %}
+                    <strong>Period Ended:</strong> End of subscription period reached. You need to subscribe again to register new students, add staff, or access drop-off and pickup.
+                    {% else %}
                     <strong>Plan Expired:</strong> Your subscription plan has expired and you need to subscribe again to register new students, add staff, or access drop-off and pickup.
+                    {% endif %}
                 </div>
             </div>
             {% elif subscription.is_expiring_soon %}

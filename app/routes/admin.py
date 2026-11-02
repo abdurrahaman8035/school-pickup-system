@@ -95,6 +95,8 @@ async def admin_dashboard(
                 "price_display": subscription.plan_price_display,
                 "billing_interval": subscription.plan.billing_interval if subscription.plan else "term",
                 "is_expired": subscription.is_expired,
+                "end_of_period_reached": subscription.end_of_period_reached,
+                "is_period_ended": subscription.is_period_ended,
                 "is_operational": current_user.school.is_operational if current_user.school else True
             }
         return {
@@ -106,6 +108,7 @@ async def admin_dashboard(
             "total_guardians": total_guardians,
             "on_campus_count": on_campus_count,
             "is_operational": current_user.school.is_operational if current_user.school else True,
+            "end_of_period_reached": current_user.school.end_of_period_reached if current_user.school else False,
             "subscription": sub_data
         }
 
@@ -116,6 +119,8 @@ async def admin_dashboard(
             "current_user": current_user,
             "subscription": subscription,
             "is_operational": current_user.school.is_operational if current_user.school else True,
+            "is_period_ended": current_user.school.is_period_ended if current_user.school else False,
+            "end_of_period_reached": current_user.school.end_of_period_reached if current_user.school else False,
             "total_students": total_students,
             "total_classes": total_classes,
             "total_staff": total_staff,

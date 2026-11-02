@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 # This completely protects the live database (school_pickup.db) so user changes and deletions are permanent!
 TEST_DB_FILE = Path("./test_school_pickup.db").resolve()
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
+os.environ["ENVIRONMENT"] = "testing"
 
 from app.config import get_settings
 get_settings.cache_clear()

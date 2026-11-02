@@ -81,6 +81,18 @@ class School(Base, TimestampMixin):
         """True if the school is suspended, deactivated, or its subscription plan has expired."""
         return not self.is_operational
 
+    @property
+    def is_period_ended(self) -> bool:
+        """True if the end of the school's subscription period has been reached."""
+        if not self.subscription:
+            return True
+        return self.subscription.is_period_ended
+
+    @property
+    def end_of_period_reached(self) -> bool:
+        """Alias for is_period_ended."""
+        return self.is_period_ended
+
     def __repr__(self) -> str:
         return f"<School id={self.id} code='{self.code}' name='{self.name}'>"
 

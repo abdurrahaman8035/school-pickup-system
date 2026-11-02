@@ -167,12 +167,22 @@ class SchoolSubscription(Base, TimestampMixin):
         exp = self.expires_at
         if exp.tzinfo is None:
             exp = exp.replace(tzinfo=timezone.utc)
-        return now > exp
+        return now >= exp
+
+    @property
+    def is_period_ended(self) -> bool:
+        """True if the end of the subscription period has been reached."""
+        return self.is_expired
+
+    @property
+    def end_of_period_reached(self) -> bool:
+        """Alias for is_period_ended: True if the end date/time of the subscription period has arrived."""
+        return self.is_expired
 
     @property
     def is_used_up(self) -> bool:
-        """True if the subscription plan has been used up (expired duration, 0 days, or terminal status)."""
-        if self.is_expired:
+        """True if the subscription plan has been used up (period ended, 0 days, or terminal status)."""
+        if self.is_period_ended or self.is_expired:
             return True
         if self.days_remaining is not None and self.days_remaining <= 0 and self.expires_at is not None:
             return True

@@ -720,3 +720,99 @@ def test_auto_suspend_used_up_subscription_plan(super_admin_client: TestClient):
     assert sch_active.is_operational is True
     db2.close()
 
+
+def test_auto_suspend_when_end_of_subscription_period_reached(super_admin_client: TestClient):
+    """
+    Verify auto-suspension specifically when the end of the subscription period is reached:
+    1. A school whose subscription period reaches its end date is auto-suspended.
+    2. Audit log records end_of_period_reached.
+    3. School admin sees 'End of Subscription Period Reached' banner.
+    4. Registering new students or staff is blocked.
+    """
+    from datetime import datetime, timezone, timedelta
+    from app.services.subscription_service import SubscriptionService
+
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    plan_id = plans_resp.json()[0]["id"]
+
+    # Create school with term ending 1 minute ago
+    admin_email = f"periodend.{unique_suffix.lower()}@test.edu.ng"
+    create_resp = super_admin_client.post(
+        "/platform/schools/create",
+        json={
+            "name": f"Term Ended School {unique_suffix}",
+            "code": f"END-{unique_suffix}",
+            "contact_email": admin_email,
+            "plan_id": plan_id,
+            "admin_first_name": "Period",
+            "admin_last_name": "Ended",
+            "admin_email": admin_email,
+            "admin_password": "Password123!",
+            "subscription_type": "TRIAL",
+            "trial_start_date": "2026-08-01",
+            "trial_end_date": "2026-10-31",  # Reached end of subscription period
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 201
+    school_id = create_resp.json()["id"]
+
+    # Verify model properties
+    db: Session = SessionLocal()
+    sch = db.query(School).filter(School.id == school_id).first()
+    assert sch is not None
+    assert sch.is_period_ended is True
+    assert sch.end_of_period_reached is True
+    is_ended, reason = SubscriptionService.is_end_of_period_reached(sch)
+    assert is_ended is True
+    assert "end of subscription period reached" in reason.lower()
+    db.close()
+
+    # Trigger end-of-period auto-suspend sweep
+    sweep_resp = super_admin_client.post(
+        "/platform/schools/auto-suspend-check",
+        headers={"Accept": "application/json"}
+    )
+    assert sweep_resp.status_code == 200
+    assert sweep_resp.json()["auto_suspended_count"] >= 1
+
+    # Verify school is suspended in DB
+    db2 = SessionLocal()
+    sch_suspended = db2.query(School).filter(School.id == school_id).first()
+    assert sch_suspended.is_active is False
+    assert sch_suspended.subscription.status == SubscriptionStatus.SUSPENDED
+    assert sch_suspended.is_operational is False
+
+    # Check audit log
+    audit = db2.query(AuditLog).filter(
+        AuditLog.school_id == school_id,
+        AuditLog.event_type == "SUBSCRIPTION_AUTO_SUSPENDED"
+    ).first()
+    assert audit is not None
+    assert "end of subscription period reached" in audit.details_json.lower()
+    db2.close()
+
+    # Verify School Admin can log in, but sees End of Subscription Period Reached
+    admin_client = TestClient(super_admin_client.app)
+    login_resp = admin_client.post(
+        "/auth/login",
+        json={"email": admin_email, "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    dash_resp = admin_client.get("/admin/dashboard")
+    assert dash_resp.status_code == 200
+    assert "End of Subscription Period Reached" in dash_resp.text
+    assert "subscription period has ended" in dash_resp.text
+
+    # Student registration blocked with 403
+    add_student = admin_client.post(
+        "/admin/students/create",
+        json={"admission_number": "ST-END-01", "first_name": "Test", "last_name": "Child"},
+        headers={"Accept": "application/json"}
+    )
+    assert add_student.status_code == 403
+    assert "subscribe again" in add_student.json()["detail"].lower()
+
+

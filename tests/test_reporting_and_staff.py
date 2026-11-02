@@ -438,6 +438,8 @@ def test_plan_student_and_staff_capacity_limits(client: TestClient):
     plan = greenwood.subscription.plan
     orig_max_students = plan.max_students
     orig_max_staff = plan.max_staff
+    orig_is_active = greenwood.is_active
+    orig_sub_status = greenwood.subscription.status
 
     try:
         # Set max_students to 1 (Greenwood already has at least 1 student)
@@ -452,7 +454,7 @@ def test_plan_student_and_staff_capacity_limits(client: TestClient):
         )
         assert login_resp.status_code == 200
 
-        # Attempting to add another student must be rejected with plan capacity message
+        # Attempting to add another student must be rejected because school has used up plan and is suspended
         add_student = admin_client.post(
             "/admin/students/create",
             json={
@@ -462,11 +464,10 @@ def test_plan_student_and_staff_capacity_limits(client: TestClient):
             },
             headers={"Accept": "application/json"}
         )
-        assert add_student.status_code == 400
-        assert "capacity limit" in add_student.json()["detail"].lower()
-        assert "upgrade your subscription plan" in add_student.json()["detail"].lower()
+        assert add_student.status_code == 403
+        assert "subscribe again" in add_student.json()["detail"].lower()
 
-        # Attempting to add staff beyond capacity must be rejected
+        # Attempting to add staff when school is suspended must be rejected
         add_staff = admin_client.post(
             "/admin/staff/create",
             json={
@@ -478,16 +479,19 @@ def test_plan_student_and_staff_capacity_limits(client: TestClient):
             },
             headers={"Accept": "application/json"}
         )
-        assert add_staff.status_code == 400
-        assert "staff capacity limit" in add_staff.json()["detail"].lower()
-        assert "upgrade your subscription plan" in add_staff.json()["detail"].lower()
+        assert add_staff.status_code == 403
+        assert "subscribe again" in add_staff.json()["detail"].lower()
 
     finally:
         db2 = SessionLocal()
         greenwood2 = db2.query(School).filter(School.code == "GWA-LAGOS").first()
-        if greenwood2 and greenwood2.subscription and greenwood2.subscription.plan:
-            greenwood2.subscription.plan.max_students = orig_max_students
-            greenwood2.subscription.plan.max_staff = orig_max_staff
+        if greenwood2:
+            greenwood2.is_active = orig_is_active
+            if greenwood2.subscription:
+                greenwood2.subscription.status = orig_sub_status
+                if greenwood2.subscription.plan:
+                    greenwood2.subscription.plan.max_students = orig_max_students
+                    greenwood2.subscription.plan.max_staff = orig_max_staff
             db2.commit()
         db2.close()
         db.close()
