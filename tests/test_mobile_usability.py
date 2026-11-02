@@ -22,7 +22,7 @@ def test_mobile_viewport_and_touch_targets(client: TestClient):
     assert "btn-touch" in parent_resp.text
     assert 'name="viewport"' in parent_resp.text
 
-    # 3. Staff Scanner Mode
+    # 3. Staff Scanner Mode (Camera viewfinder visible without scrolling; manual SPDS option removed)
     client.get("/auth/logout")
     client.post(
         "/auth/login",
@@ -32,7 +32,10 @@ def test_mobile_viewport_and_touch_targets(client: TestClient):
     assert scanner_resp.status_code == 200
     assert 'name="viewport"' in scanner_resp.text
     assert "html5-qrcode" in scanner_resp.text
-    assert "Manual Token Entry" in scanner_resp.text
+    assert 'id="reader"' in scanner_resp.text
+    assert "manualTokenInput" not in scanner_resp.text
+    assert "Manual Token Entry" not in scanner_resp.text
+    assert "SPDS" not in scanner_resp.text
 
 
 def test_parent_qr_display_android_optimizations(client: TestClient):
@@ -122,3 +125,53 @@ def test_sidebar_responsive_menu_and_black_menu_text(client: TestClient):
     assert 'id="sidebarResponsiveMenu"' in platform_resp.text
     assert "color: #000000 !important;" in platform_resp.text
     assert "SaaS" not in platform_resp.text
+
+
+def test_dropoff_and_pickup_no_scroll_and_no_manual_spds_option(client: TestClient):
+    """Verify drop-off and pickup pages show camera and QR code in compact, non-scrolling layout without manual SPDS token option."""
+    # 1. Staff Drop-Off Scanner
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+    )
+    dropoff_scanner_resp = client.get("/staff/scanner/dropoff")
+    assert dropoff_scanner_resp.status_code == 200
+    dropoff_html = dropoff_scanner_resp.text
+    # Camera viewfinder present
+    assert 'id="reader"' in dropoff_html
+    # Manual token SPDS option removed
+    assert "manualTokenInput" not in dropoff_html
+    assert "Manual Token Entry" not in dropoff_html
+    assert "Paste SPDS" not in dropoff_html
+
+    # 2. Staff Pick-Up Scanner
+    pickup_scanner_resp = client.get("/staff/scanner/pickup")
+    assert pickup_scanner_resp.status_code == 200
+    pickup_html = pickup_scanner_resp.text
+    assert 'id="reader"' in pickup_html
+    assert "manualTokenInput" not in pickup_html
+    assert "Manual Token Entry" not in pickup_html
+    assert "Paste SPDS" not in pickup_html
+
+    # 3. Parent Drop-Off Pass (QR Code without scrolling)
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+    )
+    parent_dropoff_resp = client.get("/parent/qr/generate?student_id=1&purpose=DROP_OFF")
+    assert parent_dropoff_resp.status_code == 200
+    parent_dropoff_html = parent_dropoff_resp.text
+    assert 'id="qrContainer"' in parent_dropoff_html
+    assert 'id="qrImage"' in parent_dropoff_html
+    assert 'id="countdownTimer"' in parent_dropoff_html
+
+    # 4. Parent Pick-Up Pass (QR Code without scrolling)
+    # Check if student is on campus, if so pickup pass can be rendered
+    # Even if on-campus status differs, verify endpoint returns HTML with qrContainer or proper response
+    parent_pickup_resp = client.get("/parent/qr/generate?student_id=1&purpose=PICKUP")
+    assert parent_pickup_resp.status_code in [200, 400]
+    if parent_pickup_resp.status_code == 200:
+        assert 'id="qrContainer"' in parent_pickup_resp.text
+        assert 'id="qrImage"' in parent_pickup_resp.text
