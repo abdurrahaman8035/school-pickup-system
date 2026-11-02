@@ -166,7 +166,7 @@ def test_cross_school_reporting_isolation(client: TestClient):
 
 
 def test_school_admin_dashboard_metrics_and_html(client: TestClient):
-    """Verify School Admin can view the main dashboard in HTML and JSON with guardian count."""
+    """Verify School Admin can view the main dashboard in HTML and JSON with guardian count and subscription info."""
     client.post(
         "/auth/login",
         json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
@@ -178,6 +178,10 @@ def test_school_admin_dashboard_metrics_and_html(client: TestClient):
     assert "School Administrator Portal" in html_resp.text
     assert "Guardians" in html_resp.text
     assert "Enrolled Students" in html_resp.text
+    assert "Subscription Plan" in html_resp.text
+    assert "Professional" in html_resp.text
+    assert "days remaining" in html_resp.text
+    assert "Expires:" in html_resp.text
 
     # 2. JSON API
     json_resp = client.get("/admin/dashboard", headers={"Accept": "application/json"})
@@ -189,4 +193,99 @@ def test_school_admin_dashboard_metrics_and_html(client: TestClient):
     assert "total_staff" in data
     assert "on_campus_count" in data
     assert data["total_guardians"] >= 1
+    assert "subscription" in data
+    assert data["subscription"] is not None
+    assert data["subscription"]["plan_type"] == "Professional"
+    assert data["subscription"]["days_remaining"] is not None
+    assert data["subscription"]["days_remaining"] >= 0
+    assert "days remaining" in data["subscription"]["days_remaining_display"]
+    assert data["subscription"]["expires_at"] is not None
+
+
+def test_school_subscription_helper_properties():
+    """Verify days remaining and plan display calculations under various subscription conditions."""
+    from datetime import datetime, timezone, timedelta
+    from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus
+
+    plan = SubscriptionPlan(
+        id=999,
+        name="Enterprise Gold",
+        code="ENT-GOLD",
+        min_students=500,
+        max_students=1000,
+        max_staff=50,
+        price_kobo=5000000,
+        billing_interval="term"
+    )
+
+    now = datetime.now(timezone.utc)
+
+    # 1. Future subscription (e.g. 45 days)
+    sub_future = SchoolSubscription(
+        school_id=999,
+        plan_id=plan.id,
+        status=SubscriptionStatus.ACTIVE,
+        expires_at=now + timedelta(days=45, hours=2)
+    )
+    sub_future.plan = plan
+    assert sub_future.plan_type_display == "Enterprise Gold"
+    assert sub_future.days_remaining == 45
+    assert sub_future.days_remaining_display == "45 days remaining"
+    assert sub_future.is_expired is False
+    assert sub_future.is_expiring_soon is False
+    assert sub_future.banner_border_class == "border-primary"
+    assert "bg-success" in sub_future.status_badge_class
+
+    # 2. Expiring in 1 day
+    sub_tomorrow = SchoolSubscription(
+        school_id=998,
+        plan_id=plan.id,
+        status=SubscriptionStatus.ACTIVE,
+        expires_at=now + timedelta(days=1, hours=1)
+    )
+    assert sub_tomorrow.days_remaining == 1
+    assert sub_tomorrow.days_remaining_display == "1 day remaining"
+    assert sub_tomorrow.is_expiring_soon is True
+    assert sub_tomorrow.banner_border_class == "border-warning"
+    assert "bg-warning" in sub_tomorrow.status_badge_class
+
+    # 3. Expiring today (< 24 hours left)
+    sub_today = SchoolSubscription(
+        school_id=997,
+        plan_id=plan.id,
+        status=SubscriptionStatus.ACTIVE,
+        expires_at=now + timedelta(hours=5)
+    )
+    assert sub_today.days_remaining == 0
+    assert sub_today.days_remaining_display == "Expires today"
+    assert sub_today.is_expiring_soon is True
+    assert "bg-warning" in sub_today.status_badge_class
+
+    # 4. Expired subscription
+    sub_expired = SchoolSubscription(
+        school_id=996,
+        plan_id=plan.id,
+        status=SubscriptionStatus.ACTIVE,
+        expires_at=now - timedelta(days=2)
+    )
+    assert sub_expired.is_expired is True
+    assert sub_expired.days_remaining == 0
+    assert sub_expired.days_remaining_display == "Expired"
+    assert sub_expired.banner_border_class == "border-danger"
+    assert "bg-danger" in sub_expired.status_badge_class
+    assert sub_expired.status_display == "EXPIRED"
+
+    # 5. Lifetime / Ongoing (no expires_at)
+    sub_unlimited = SchoolSubscription(
+        school_id=995,
+        plan_id=plan.id,
+        status=SubscriptionStatus.ACTIVE,
+        expires_at=None
+    )
+    assert sub_unlimited.days_remaining is None
+    assert sub_unlimited.days_remaining_display == "Ongoing / Unlimited"
+    assert sub_unlimited.is_expired is False
+    assert sub_unlimited.is_expiring_soon is False
+    assert sub_unlimited.banner_border_class == "border-primary"
+
 

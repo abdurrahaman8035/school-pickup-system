@@ -13,6 +13,7 @@ from app.dependencies import require_role, verify_school_access
 from app.models.user import User, UserRole, ParentProfile
 from app.models.student import Student, ClassGroup, GuardianRelationshipType, StudentGuardian
 from app.models.attendance import ArrivalRecord, ArrivalStatus
+from app.models.subscription import SchoolSubscription
 from app.schemas.student import (
     StudentCreateRequest,
     StudentUpdateRequest,
@@ -69,8 +70,28 @@ async def admin_dashboard(
         ))
     ).distinct().count()
 
+    # Subscription state for school admin overview
+    subscription = current_user.school.subscription if current_user.school else None
+    if not subscription and school_id:
+        subscription = db.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
+
     is_json = request.headers.get("accept", "").startswith("application/json")
     if is_json:
+        sub_data = None
+        if subscription:
+            sub_data = {
+                "plan_type": subscription.plan_type_display,
+                "plan_name": subscription.plan.name if subscription.plan else "Standard Plan",
+                "plan_code": subscription.plan.code if subscription.plan else None,
+                "status": subscription.status.value if hasattr(subscription.status, "value") else str(subscription.status),
+                "status_display": subscription.status_display,
+                "days_remaining": subscription.days_remaining,
+                "days_remaining_display": subscription.days_remaining_display,
+                "expires_at": subscription.expires_at.isoformat() if subscription.expires_at else None,
+                "expires_at_formatted": subscription.expires_at_formatted,
+                "capacity": subscription.plan.capacity_display if subscription.plan else None,
+                "is_expired": subscription.is_expired
+            }
         return {
             "school_id": school_id,
             "school_name": current_user.school.name,
@@ -78,7 +99,8 @@ async def admin_dashboard(
             "total_classes": total_classes,
             "total_staff": total_staff,
             "total_guardians": total_guardians,
-            "on_campus_count": on_campus_count
+            "on_campus_count": on_campus_count,
+            "subscription": sub_data
         }
 
     return templates.TemplateResponse(
@@ -86,6 +108,7 @@ async def admin_dashboard(
         name="admin/dashboard.html",
         context={
             "current_user": current_user,
+            "subscription": subscription,
             "total_students": total_students,
             "total_classes": total_classes,
             "total_staff": total_staff,

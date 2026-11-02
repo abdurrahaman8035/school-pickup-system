@@ -481,6 +481,12 @@
                     <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small d-none d-md-inline-flex align-items-center" title="Enrolled School">
                         <i class="bi bi-mortarboard me-1.5 text-primary"></i>{{ current_user.school.name }}
                     </span>
+                    {% if urole == 'SCHOOL_ADMIN' and current_user.school.subscription %}
+                    {% set nav_sub = current_user.school.subscription %}
+                    <span class="badge bg-white text-dark border px-2.5 py-1.5 rounded-pill small d-none d-xl-inline-flex align-items-center" title="Subscription Status">
+                        <i class="bi bi-patch-check-fill text-primary me-1.5"></i>Plan: {{ nav_sub.plan_type_display }} &bull; <span class="{{ nav_sub.days_badge_class.split()[0] }} fw-bold ms-1">{{ nav_sub.days_remaining_display }}</span>
+                    </span>
+                    {% endif %}
                     {% endif %}
 
                     <!-- User Logged In Display -->
@@ -528,6 +534,25 @@
                     <div class="text-uppercase fw-bold text-dark small" style="font-size: 0.68rem; letter-spacing: 0.06em;">CURRENT INSTITUTION</div>
                     <div class="fw-semibold text-dark small text-truncate mt-0.5" title="{{ current_user.school.name }}">
                         <i class="bi bi-building me-1 text-dark"></i>{{ current_user.school.name }}
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- School Admin Subscription Info Card -->
+                {% if urole == 'SCHOOL_ADMIN' and current_user.school and current_user.school.subscription %}
+                {% set side_sub = current_user.school.subscription %}
+                <div class="p-2.5 rounded-3 bg-light border mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="text-uppercase fw-bold text-dark small" style="font-size: 0.68rem; letter-spacing: 0.06em;">SUBSCRIPTION</span>
+                        <span class="badge {{ side_sub.status_badge_class }}" style="font-size: 0.65rem;">{{ side_sub.status_display }}</span>
+                    </div>
+                    <div class="fw-bold text-dark small d-flex align-items-center gap-1.5">
+                        <i class="bi bi-award text-primary"></i>
+                        <span>Plan: {{ side_sub.plan_type_display }}</span>
+                    </div>
+                    <div class="text-muted small mt-1 d-flex align-items-center gap-1.5" style="font-size: 0.75rem;">
+                        <i class="bi bi-clock-history"></i>
+                        <span class="fw-semibold text-dark">{{ side_sub.days_remaining_display }}</span>
                     </div>
                 </div>
                 {% endif %}

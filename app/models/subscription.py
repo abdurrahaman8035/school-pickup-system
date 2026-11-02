@@ -124,5 +124,109 @@ class SchoolSubscription(Base, TimestampMixin):
     school: Mapped["School"] = relationship("School", back_populates="subscription")
     plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan")
 
+    @property
+    def plan_type_display(self) -> str:
+        """Name of the subscription plan tier or fallback."""
+        if self.plan and self.plan.name:
+            return self.plan.name
+        return "Standard Plan"
+
+    @property
+    def is_expired(self) -> bool:
+        """True if the subscription expiration date has passed."""
+        if not self.expires_at:
+            return False
+        now = datetime.now(timezone.utc)
+        exp = self.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        return now > exp
+
+    @property
+    def is_expiring_soon(self) -> bool:
+        """True if expiring within 14 days and not yet expired."""
+        if self.is_expired or self.days_remaining is None:
+            return False
+        return self.days_remaining <= 14
+
+    @property
+    def banner_border_class(self) -> str:
+        """Bootstrap border color for the dashboard card accent."""
+        if self.is_expired:
+            return "border-danger"
+        if self.is_expiring_soon:
+            return "border-warning"
+        return "border-primary"
+
+    @property
+    def days_remaining(self) -> Optional[int]:
+        """Number of full days remaining until expiration.
+        
+        Returns None if expires_at is not set (ongoing/unlimited).
+        Returns 0 if expiring today or already expired.
+        """
+        if not self.expires_at:
+            return None
+        now = datetime.now(timezone.utc)
+        exp = self.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        diff = exp - now
+        total_seconds = diff.total_seconds()
+        if total_seconds <= 0:
+            return 0
+        return int(total_seconds // 86400)
+
+    @property
+    def days_remaining_display(self) -> str:
+        """Human-friendly display of days remaining to subscription end."""
+        if not self.expires_at:
+            return "Ongoing / Unlimited"
+        if self.is_expired:
+            return "Expired"
+        days = self.days_remaining
+        if days == 0:
+            return "Expires today"
+        elif days == 1:
+            return "1 day remaining"
+        else:
+            return f"{days} days remaining"
+
+    @property
+    def expires_at_formatted(self) -> str:
+        """Formatted expiration date, e.g. '02 March 2027'."""
+        if not self.expires_at:
+            return "Ongoing / Unlimited"
+        return self.expires_at.strftime("%d %B %Y")
+
+    @property
+    def status_display(self) -> str:
+        """Formatted status label for badge display."""
+        if self.is_expired:
+            return "EXPIRED"
+        status_val = self.status.value if hasattr(self.status, 'value') else str(self.status)
+        return status_val.replace("_", " ").upper()
+
+    @property
+    def status_badge_class(self) -> str:
+        """Bootstrap badge styling class based on status and time remaining."""
+        if self.is_expired:
+            return "bg-danger text-white"
+        status_val = self.status.value if hasattr(self.status, 'value') else str(self.status)
+        if status_val in ["CANCELLED", "SUSPENDED", "PAST_DUE"]:
+            return "bg-danger text-white"
+        if self.is_expiring_soon:
+            return "bg-warning text-dark"
+        return "bg-success text-white"
+
+    @property
+    def days_badge_class(self) -> str:
+        """Badge text and subtle background class for days remaining indicator."""
+        if self.is_expired:
+            return "text-danger bg-danger-subtle border-danger-subtle"
+        if self.is_expiring_soon:
+            return "text-warning-emphasis bg-warning-subtle border-warning-subtle"
+        return "text-success bg-success-subtle border-success-subtle"
+
     def __repr__(self) -> str:
         return f"<SchoolSubscription school_id={self.school_id} status='{self.status}'>"

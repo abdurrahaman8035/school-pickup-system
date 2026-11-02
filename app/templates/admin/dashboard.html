@@ -23,6 +23,77 @@
     </div>
 </div>
 
+<!-- Subscription Overview Banner -->
+{% if subscription %}
+<div class="card card-custom mb-4 overflow-hidden border-start border-4 {{ subscription.banner_border_class }} shadow-sm">
+    <div class="card-body p-3.5 p-md-4">
+        <div class="row align-items-center g-3">
+            <!-- Left Info: Plan Type and Capacity -->
+            <div class="col-12 col-md-5 col-xl-5">
+                <div class="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
+                    <span class="badge bg-dark bg-opacity-10 text-dark fw-bold text-uppercase" style="font-size: 0.72rem; letter-spacing: 0.05em;">
+                        <i class="bi bi-stars me-1 text-primary"></i>Subscription Plan
+                    </span>
+                    <span class="badge {{ subscription.status_badge_class }} text-uppercase fw-semibold" style="font-size: 0.72rem;">
+                        {{ subscription.status_display }}
+                    </span>
+                </div>
+                <div class="d-flex align-items-baseline gap-2 flex-wrap">
+                    <h4 class="fw-bold text-dark mb-0 fs-3">{{ subscription.plan_type_display }}</h4>
+                    {% if subscription.plan and subscription.plan.billing_interval %}
+                    <span class="text-muted small">/ {{ subscription.plan.billing_interval }}</span>
+                    {% endif %}
+                </div>
+                {% if subscription.plan and subscription.plan.capacity_display %}
+                <div class="text-muted small mt-1.5 d-flex align-items-center gap-1.5">
+                    <i class="bi bi-people-fill text-secondary"></i>
+                    <span>Capacity: <strong class="text-dark">{{ subscription.plan.capacity_display }}</strong></span>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Middle Info: Days Remaining & Expiration Date -->
+            <div class="col-12 col-sm-7 col-md-4 col-xl-4 pt-2 pt-md-0 border-top border-top-0-md" style="border-color: var(--border-color) !important;">
+                <div class="ps-md-3" style="border-left: 1px solid var(--border-color);">
+                    <div class="text-muted small fw-bold text-uppercase mb-1" style="font-size: 0.72rem; letter-spacing: 0.05em;">
+                        Time Remaining to End
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge {{ subscription.days_badge_class }} border px-2.5 py-1.5 fs-6 fw-bold d-inline-flex align-items-center">
+                            <i class="bi bi-clock-history me-1.5"></i>{{ subscription.days_remaining_display }}
+                        </span>
+                    </div>
+                    <div class="small text-muted mt-1.5">
+                        <i class="bi bi-calendar-event me-1"></i>Expires: <span class="fw-semibold text-dark">{{ subscription.expires_at_formatted }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Info / Badges -->
+            <div class="col-12 col-sm-5 col-md-3 col-xl-3 text-sm-end pt-2 pt-md-0 border-top border-top-0-md" style="border-color: var(--border-color) !important;">
+                <div class="ps-md-2" style="border-left: 1px solid var(--border-color);">
+                    <div class="text-muted small mb-1">Account Renewal</div>
+                    <div class="small fw-semibold text-dark mb-2">
+                        {% if subscription.auto_renew %}
+                        <span class="text-success"><i class="bi bi-check2-circle me-1"></i>Auto-Renew Active</span>
+                        {% else %}
+                        <span class="text-muted"><i class="bi bi-dash-circle me-1"></i>Manual Renewal</span>
+                        {% endif %}
+                    </div>
+                    {% if subscription.is_expired %}
+                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle py-1 px-2 small">Action Required</span>
+                    {% elif subscription.is_expiring_soon %}
+                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle py-1 px-2 small">Expiring Soon</span>
+                    {% else %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle py-1 px-2 small">Good Standing</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
 <!-- Overview Metric Cards -->
 <div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-2 g-md-3 mb-4">
     <div class="col">
