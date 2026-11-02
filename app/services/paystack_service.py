@@ -21,12 +21,12 @@ class PaystackService:
         """Check if running in mock/sandbox simulation mode."""
         settings = get_settings()
         sec_key = settings.PAYSTACK_SECRET_KEY or ""
-        # If explicitly in test environment, default to mock
+        # In automated test suite, use mock to avoid external rate limits
         if settings.ENVIRONMENT.lower() == "testing":
             return True
-        if getattr(settings, "PAYSTACK_MOCK_MODE", True):
-            if sec_key and not sec_key.startswith("sk_test_mock") and (sec_key.startswith("sk_live_") or sec_key.startswith("sk_test_")):
-                return False
+        if getattr(settings, "PAYSTACK_MOCK_MODE", False):
+            return True
+        if not sec_key or sec_key.startswith("sk_test_mock"):
             return True
         return False
 

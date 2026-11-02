@@ -35,9 +35,9 @@ class Settings(BaseSettings):
     DEFAULT_TIMEZONE: str = "Africa/Lagos"
 
     # Paystack Payment Gateway & Live FX Rate Configuration
-    PAYSTACK_SECRET_KEY: str = "sk_test_mock_secret_key"
-    PAYSTACK_PUBLIC_KEY: str = "pk_test_mock_public_key"
-    PAYSTACK_MOCK_MODE: bool = True
+    PAYSTACK_SECRET_KEY: str = "sk_test_e1a49f66ca7927c1dd8ba3cca99969fcbe30083c"
+    PAYSTACK_PUBLIC_KEY: str = "pk_test_dc6d3f29724f2e588ec537f1f7bbef302a6ee232"
+    PAYSTACK_MOCK_MODE: bool = False
     DEFAULT_USD_NGN_RATE: float = 1350.00
     EXCHANGE_RATE_API_URL: str = "https://open.er-api.com/v6/latest/USD"
 
