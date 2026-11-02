@@ -176,7 +176,6 @@ def seed_database(reset: bool = False):
             status=SubscriptionStatus.ACTIVE,
             starts_at=now_utc - timedelta(days=30),
             expires_at=now_utc + timedelta(days=335),
-            auto_renew=True
         )
         db.add(sub_greenwood)
 
@@ -454,7 +453,6 @@ def seed_database(reset: bool = False):
             status=SubscriptionStatus.ACTIVE,
             starts_at=now_utc - timedelta(days=10),
             expires_at=now_utc + timedelta(days=355),
-            auto_renew=True
         )
         db.add(sub_starlight)
 

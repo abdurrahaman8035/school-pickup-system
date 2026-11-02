@@ -418,7 +418,6 @@ class PlatformService:
             status=initial_sub_status,
             starts_at=starts_at,
             expires_at=expires_at,
-            auto_renew=True,
             billing_cycle="term",
         )
         db.add(sub)
@@ -684,7 +683,6 @@ class PlatformService:
         academic_session: Optional[str] = None,
         starts_at_str: Optional[str] = None,
         expires_at_str: Optional[str] = None,
-        auto_renew: Optional[bool] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[bool, str]:
         """Upgrade, downgrade, or update trial/term dates, academic term schedule, and status of a school's subscription."""
@@ -734,7 +732,6 @@ class PlatformService:
                 status=SubscriptionStatus.TRIAL if status_str == "TRIAL" else SubscriptionStatus.ACTIVE,
                 starts_at=datetime.combine(d_start, datetime.min.time(), tzinfo=timezone.utc) if d_start else now_utc,
                 expires_at=datetime.combine(d_end, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc) if d_end else (now_utc + timedelta(days=90)),
-                auto_renew=auto_renew if auto_renew is not None else True,
                 billing_cycle=effective_cycle,
             )
             db.add(sub)
@@ -746,8 +743,6 @@ class PlatformService:
                 sub.starts_at = datetime.combine(d_start, datetime.min.time(), tzinfo=timezone.utc)
             if d_end:
                 sub.expires_at = datetime.combine(d_end, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
-            if auto_renew is not None:
-                sub.auto_renew = auto_renew
 
         # Sync School Academic Term & Session schedule
         if current_term and current_term.strip():

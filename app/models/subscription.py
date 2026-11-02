@@ -128,7 +128,6 @@ class SchoolSubscription(Base, TimestampMixin):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    auto_renew: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     billing_cycle: Mapped[str] = mapped_column(String(50), default="term", nullable=False)
 
     # Relationships

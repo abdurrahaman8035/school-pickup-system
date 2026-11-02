@@ -612,7 +612,6 @@ async def update_school_subscription(
     academic_session: Optional[str] = Form(None),
     starts_at: Optional[str] = Form(None),
     expires_at: Optional[str] = Form(None),
-    auto_renew: Optional[bool] = Form(None),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
     """Change an institution's subscription plan, status (Trial/Active), billing cycle, or term start and end dates."""
@@ -629,7 +628,6 @@ async def update_school_subscription(
             academic_session = body.get("academic_session")
             starts_at = body.get("starts_at")
             expires_at = body.get("expires_at")
-            auto_renew = body.get("auto_renew")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
@@ -652,7 +650,6 @@ async def update_school_subscription(
         academic_session=academic_session,
         starts_at_str=starts_at,
         expires_at_str=expires_at,
-        auto_renew=auto_renew,
         ip_address=client_ip,
     )
 

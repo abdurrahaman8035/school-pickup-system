@@ -467,7 +467,6 @@ class SubscriptionService:
 
             sub.status = SubscriptionStatus.ACTIVE
             sub.plan_id = plan.id
-            sub.auto_renew = True
             sub.billing_cycle = payment_cycle
         else:
             sub = SchoolSubscription(
@@ -476,7 +475,6 @@ class SubscriptionService:
                 status=SubscriptionStatus.ACTIVE,
                 starts_at=now_utc,
                 expires_at=now_utc + timedelta(days=duration_days),
-                auto_renew=True,
                 billing_cycle=payment_cycle,
             )
             db.add(sub)
