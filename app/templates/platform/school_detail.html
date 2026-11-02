@@ -47,7 +47,7 @@
 
                 <!-- Status Toggle Button -->
                 {% if school.is_active %}
-                <form method="post" action="/platform/schools/{{ school.id }}/status" onsubmit="return confirm('Are you sure you want to SUSPEND this institution? All staff and parent logins will be immediately blocked.');">
+                <form method="post" action="/platform/schools/{{ school.id }}/status" onsubmit="return confirm('Are you sure you want to SUSPEND this institution?');">
                     <input type="hidden" name="action" value="suspend">
                     <button type="submit" class="btn btn-outline-warning text-dark d-inline-flex align-items-center">
                         <i class="bi bi-pause-circle me-1.5 text-warning"></i>Suspend

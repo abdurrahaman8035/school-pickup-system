@@ -55,6 +55,8 @@ async def platform_dashboard(
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
     """Platform Super Administrator global executive dashboard."""
+    # Ensure any schools whose subscription plan is used up are auto-suspended before calculating metrics
+    PlatformService.auto_suspend_used_up_schools(db, actor_user_id=current_user.id)
     metrics = PlatformService.get_platform_metrics(db)
 
     accept = request.headers.get("accept", "")
@@ -106,6 +108,7 @@ async def list_all_schools(
     List all schools across the platform.
     Supports both JSON API (default for TestClient) and HTML table views.
     """
+    PlatformService.auto_suspend_used_up_schools(db, actor_user_id=current_user.id)
     schools_data = PlatformService.list_schools(db, status_filter=status, search_query=q)
 
     # Content negotiation: if browser explicitly asks for text/html, render template; otherwise JSON.
@@ -144,6 +147,41 @@ async def list_all_schools(
         }
         for s in schools_data
     ]
+
+
+@router.post("/schools/auto-suspend-check")
+async def trigger_auto_suspend_check(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
+):
+    """
+    Trigger platform sweep to auto-suspend schools with used-up subscription plans.
+    Supports both JSON API and HTML redirect with flash notification.
+    """
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    newly_suspended = PlatformService.auto_suspend_used_up_schools(
+        db, actor_user_id=current_user.id, ip_address=client_ip
+    )
+    total_schools = db.query(School).count()
+    msg = f"Subscription auto-suspend check completed: {len(newly_suspended)} school(s) were auto-suspended."
+
+    accept = request.headers.get("accept", "")
+    if accept.startswith("application/json") or request.query_params.get("format") == "json":
+        return JSONResponse({
+            "status": "success",
+            "message": msg,
+            "checked_schools_count": total_schools,
+            "auto_suspended_count": len(newly_suspended),
+            "suspended_schools": [
+                {"id": s.id, "name": s.name, "code": s.code} for s in newly_suspended
+            ]
+        })
+
+    return RedirectResponse(
+        url=f"/platform/schools?success={quote_plus(msg)}",
+        status_code=status.HTTP_303_SEE_OTHER
+    )
 
 
 @router.get("/schools/create")
@@ -313,6 +351,11 @@ async def get_school_details(
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
     """Detailed profile, resource quotas, and administrators of an institution."""
+    target_school = db.query(School).filter(School.id == school_id).first()
+    if target_school:
+        from app.services.subscription_service import SubscriptionService
+        SubscriptionService.auto_suspend_school_if_used_up(db, target_school, actor_user_id=current_user.id)
+
     details = PlatformService.get_school_details(db, school_id)
     if not details:
         raise HTTPException(status_code=404, detail="Institution not found.")

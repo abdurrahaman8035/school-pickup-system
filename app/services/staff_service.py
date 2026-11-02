@@ -50,6 +50,20 @@ class StaffService:
 
         norm_email = email.strip().lower()
 
+        # Check plan staff capacity limit
+        sub = school.subscription if school else None
+        max_staff = sub.plan.max_staff if sub and sub.plan else None
+        if max_staff is not None and max_staff > 0:
+            current_staff = db.query(User).filter(
+                User.school_id == school_id,
+                User.role.in_([UserRole.STAFF, UserRole.SCHOOL_ADMIN])
+            ).count()
+            if current_staff >= max_staff:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"You have reached your plan staff capacity limit of {max_staff} staff members. Please upgrade your subscription plan to add more staff."
+                )
+
         # Check unique email across system
         existing = db.query(User).filter(User.email == norm_email).first()
         if existing:

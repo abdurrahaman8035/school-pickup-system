@@ -322,6 +322,7 @@ def test_inactive_or_suspended_school_access_restrictions(client: TestClient):
     # Save original state
     orig_status = sub.status
     orig_expires = sub.expires_at
+    orig_is_active = greenwood.is_active
 
     try:
         # Expire Greenwood's subscription by setting past expiration date
@@ -335,6 +336,13 @@ def test_inactive_or_suspended_school_access_restrictions(client: TestClient):
             json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
         )
         assert login_admin.status_code == 200, "School admin of expired school must be able to log in"
+
+        # Verify Greenwood was automatically suspended in the database upon check
+        db_check = SessionLocal()
+        gw_check = db_check.query(School).filter(School.id == school_id).first()
+        assert gw_check.is_active is False, "School must be auto-suspended (is_active=False)"
+        assert gw_check.subscription.status == SubscriptionStatus.SUSPENDED, "Subscription must be set to SUSPENDED"
+        db_check.close()
 
         # Check dashboard shows expired alert and message
         dash_resp = admin_client.get("/admin/dashboard")
@@ -408,12 +416,82 @@ def test_inactive_or_suspended_school_access_restrictions(client: TestClient):
     finally:
         # Restore original state
         db2 = SessionLocal()
-        sub2 = db2.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
-        sub2.status = orig_status
-        sub2.expires_at = orig_expires
-        db2.commit()
+        sch2 = db2.query(School).filter(School.id == school_id).first()
+        if sch2:
+            sch2.is_active = orig_is_active
+            if sch2.subscription:
+                sch2.subscription.status = orig_status
+                sch2.subscription.expires_at = orig_expires
+            db2.commit()
         db2.close()
         db.close()
+
+
+def test_plan_student_and_staff_capacity_limits(client: TestClient):
+    """Verify that schools cannot exceed their subscription plan student or staff capacity quotas."""
+    from app.database import SessionLocal
+    from app.models.school import School
+    from app.models.subscription import SchoolSubscription
+
+    db = SessionLocal()
+    greenwood = db.query(School).filter(School.code == "GWA-LAGOS").first()
+    plan = greenwood.subscription.plan
+    orig_max_students = plan.max_students
+    orig_max_staff = plan.max_staff
+
+    try:
+        # Set max_students to 1 (Greenwood already has at least 1 student)
+        plan.max_students = 1
+        plan.max_staff = 1
+        db.commit()
+
+        admin_client = TestClient(client.app)
+        login_resp = admin_client.post(
+            "/auth/login",
+            json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+        )
+        assert login_resp.status_code == 200
+
+        # Attempting to add another student must be rejected with plan capacity message
+        add_student = admin_client.post(
+            "/admin/students/create",
+            json={
+                "admission_number": "CAP-001",
+                "first_name": "Over",
+                "last_name": "Quota"
+            },
+            headers={"Accept": "application/json"}
+        )
+        assert add_student.status_code == 400
+        assert "capacity limit" in add_student.json()["detail"].lower()
+        assert "upgrade your subscription plan" in add_student.json()["detail"].lower()
+
+        # Attempting to add staff beyond capacity must be rejected
+        add_staff = admin_client.post(
+            "/admin/staff/create",
+            json={
+                "first_name": "Over",
+                "last_name": "Staff",
+                "email": "overquota@greenwood.edu.ng",
+                "phone_number": "+2348000000000",
+                "role": "TEACHER"
+            },
+            headers={"Accept": "application/json"}
+        )
+        assert add_staff.status_code == 400
+        assert "staff capacity limit" in add_staff.json()["detail"].lower()
+        assert "upgrade your subscription plan" in add_staff.json()["detail"].lower()
+
+    finally:
+        db2 = SessionLocal()
+        greenwood2 = db2.query(School).filter(School.code == "GWA-LAGOS").first()
+        if greenwood2 and greenwood2.subscription and greenwood2.subscription.plan:
+            greenwood2.subscription.plan.max_students = orig_max_students
+            greenwood2.subscription.plan.max_staff = orig_max_staff
+            db2.commit()
+        db2.close()
+        db.close()
+
 
 
 

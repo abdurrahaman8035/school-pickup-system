@@ -23,6 +23,16 @@ class PlatformService:
     """Business logic for platform super administrators."""
 
     @staticmethod
+    def auto_suspend_used_up_schools(
+        db: Session,
+        actor_user_id: Optional[int] = None,
+        ip_address: str = "127.0.0.1"
+    ) -> List[School]:
+        """Sweep all schools and auto-suspend any school whose subscription plan is used up."""
+        from app.services.subscription_service import SubscriptionService
+        return SubscriptionService.auto_suspend_used_up_schools(db, actor_user_id=actor_user_id, ip_address=ip_address)
+
+    @staticmethod
     def get_platform_metrics(db: Session) -> Dict[str, Any]:
         """Aggregate global SchoolPass KPIs across all school tenants."""
         today = date.today()
@@ -533,6 +543,12 @@ class PlatformService:
             school.is_active = True
             if school.subscription:
                 school.subscription.status = SubscriptionStatus.ACTIVE
+                now_utc = datetime.now(timezone.utc)
+                if school.subscription.expires_at:
+                    exp = school.subscription.expires_at if school.subscription.expires_at.tzinfo else school.subscription.expires_at.replace(tzinfo=timezone.utc)
+                    if exp <= now_utc:
+                        # Reset expiration to a standard 90-day term so re-activated school is active
+                        school.subscription.expires_at = now_utc + timedelta(days=90)
             new_status = "ACTIVE"
             msg = f"School '{school.name}' has been successfully activated."
         elif act == "suspend":
@@ -540,7 +556,7 @@ class PlatformService:
             if school.subscription:
                 school.subscription.status = SubscriptionStatus.SUSPENDED
             new_status = "SUSPENDED"
-            msg = f"School '{school.name}' has been SUSPENDED. All staff and parent logins are disabled."
+            msg = f"School '{school.name}' has been SUSPENDED."
         elif act == "deactivate":
             school.is_active = False
             if school.subscription:

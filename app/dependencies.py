@@ -35,6 +35,14 @@ def get_current_user_optional(
     if not user or not user.is_active:
         return None
 
+    # Auto-suspend school on request if subscription plan has expired / been used up
+    if user.school:
+        from app.services.subscription_service import SubscriptionService
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        SubscriptionService.auto_suspend_school_if_used_up(
+            db, user.school, actor_user_id=user.id, ip_address=client_ip
+        )
+
     return user
 
 

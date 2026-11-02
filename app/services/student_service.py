@@ -92,6 +92,17 @@ class StudentService:
 
         clean_adm = data.admission_number.strip().upper()
 
+        # Check plan student capacity limit
+        sub = school.subscription if school else None
+        max_students = sub.plan.max_students if sub and sub.plan else None
+        if max_students is not None and max_students > 0:
+            current_count = db.query(Student).filter(Student.school_id == school_id).count()
+            if current_count >= max_students:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"You have reached your plan capacity limit of {max_students} students. Please upgrade your subscription plan to add more students."
+                )
+
         # Check for duplicate admission number within this school
         existing = db.query(Student).filter(
             Student.school_id == school_id,

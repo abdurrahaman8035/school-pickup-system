@@ -170,6 +170,17 @@ class SchoolSubscription(Base, TimestampMixin):
         return now > exp
 
     @property
+    def is_used_up(self) -> bool:
+        """True if the subscription plan has been used up (expired duration, 0 days, or terminal status)."""
+        if self.is_expired:
+            return True
+        if self.days_remaining is not None and self.days_remaining <= 0 and self.expires_at is not None:
+            return True
+        if self.status in [SubscriptionStatus.PAST_DUE, SubscriptionStatus.CANCELLED]:
+            return True
+        return False
+
+    @property
     def is_expiring_soon(self) -> bool:
         """True if expiring within 14 days and not yet expired."""
         if self.is_expired or self.days_remaining is None:

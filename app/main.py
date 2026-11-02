@@ -27,6 +27,18 @@ settings = get_settings()
 async def lifespan(app: FastAPI):
     """Application lifecycle management for startup and graceful shutdown."""
     logger.info("Starting %s v%s in %s mode", settings.APP_NAME, settings.APP_VERSION, settings.ENVIRONMENT)
+    
+    # Auto-suspend schools with used-up subscription plans on startup
+    try:
+        from app.database import SessionLocal
+        from app.services.subscription_service import SubscriptionService
+        with SessionLocal() as db:
+            auto_suspended = SubscriptionService.auto_suspend_used_up_schools(db)
+            if auto_suspended:
+                logger.warning("Startup check: Auto-suspended %d school(s) with used-up subscription plans.", len(auto_suspended))
+    except Exception as e:
+        logger.error("Startup auto-suspend check failed: %s", e)
+
     yield
     logger.info("Shutting down %s", settings.APP_NAME)
 

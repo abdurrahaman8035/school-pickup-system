@@ -73,6 +73,13 @@ class AuthService:
             db.commit()
             return None, "This account is inactive. Please contact school administration."
 
+        # Auto-suspend school if its subscription plan has been used up / expired
+        if user.school:
+            from app.services.subscription_service import SubscriptionService
+            SubscriptionService.auto_suspend_school_if_used_up(
+                db, user.school, actor_user_id=user.id, ip_address=client_ip
+            )
+
         # Record successful login
         audit = AuditLog(
             school_id=user.school_id,

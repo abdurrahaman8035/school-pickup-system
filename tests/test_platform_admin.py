@@ -626,3 +626,97 @@ def test_rbac_non_super_admins_blocked_from_platform_routes(client: TestClient):
         assert client.get("/platform/audit-logs").status_code == 403
         assert client.get("/platform/settings").status_code == 403
         assert client.post("/platform/schools/create", json={}).status_code == 403
+
+
+def test_auto_suspend_used_up_subscription_plan(super_admin_client: TestClient):
+    """
+    Verify auto-suspension behavior when schools have used up their subscription plans:
+    1. A school whose subscription has expired is detected and auto-suspended in the DB.
+    2. Audit log entry 'SUBSCRIPTION_AUTO_SUSPENDED' is recorded.
+    3. Platform metrics immediately reflect the suspension.
+    4. Re-activating via super admin restores active status.
+    """
+    from datetime import datetime, timezone, timedelta
+    from app.services.subscription_service import SubscriptionService
+
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    plan_id = plans_resp.json()[0]["id"]
+
+    # 1. Create a school with an already-expired trial date (used up plan)
+    create_resp = super_admin_client.post(
+        "/platform/schools/create",
+        json={
+            "name": f"Expired Term Academy {unique_suffix}",
+            "code": f"EXP-{unique_suffix}",
+            "contact_email": f"expired.{unique_suffix.lower()}@test.edu.ng",
+            "plan_id": plan_id,
+            "admin_first_name": "Exp",
+            "admin_last_name": "Admin",
+            "admin_email": f"expadmin.{unique_suffix.lower()}@test.edu.ng",
+            "admin_password": "Password123!",
+            "subscription_type": "TRIAL",
+            "trial_start_date": "2026-08-01",
+            "trial_end_date": "2026-09-01",  # Past date: used up!
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 201
+    school_id = create_resp.json()["id"]
+
+    # 2. Run the auto-suspend check endpoint
+    sweep_resp = super_admin_client.post(
+        "/platform/schools/auto-suspend-check",
+        headers={"Accept": "application/json"}
+    )
+    assert sweep_resp.status_code == 200
+    sweep_data = sweep_resp.json()
+    assert sweep_data["status"] == "success"
+    assert sweep_data["auto_suspended_count"] >= 1
+    suspended_ids = [s["id"] for s in sweep_data["suspended_schools"]]
+    assert school_id in suspended_ids
+
+    # 3. Verify in database: school is_active=False and subscription.status=SUSPENDED
+    db: Session = SessionLocal()
+    sch = db.query(School).filter(School.id == school_id).first()
+    assert sch is not None
+    assert sch.is_active is False
+    assert sch.subscription.status == SubscriptionStatus.SUSPENDED
+    assert sch.is_operational is False
+
+    # Check audit log
+    audit = db.query(AuditLog).filter(
+        AuditLog.school_id == school_id,
+        AuditLog.event_type == "SUBSCRIPTION_AUTO_SUSPENDED"
+    ).first()
+    assert audit is not None
+    assert "used up" in audit.details_json.lower() or "expired" in audit.details_json.lower()
+    db.close()
+
+    # 4. Verify Platform Dashboard metrics count the school as suspended
+    dash_resp = super_admin_client.get("/platform/dashboard", headers={"Accept": "application/json"})
+    assert dash_resp.status_code == 200
+    metrics = dash_resp.json()["metrics"]
+    assert metrics["suspended_schools"] >= 1
+
+    # 5. Verify school appears in the suspended filter
+    schools_resp = super_admin_client.get("/platform/schools?status=suspended", headers={"Accept": "application/json"})
+    assert schools_resp.status_code == 200
+    suspended_schools_list = schools_resp.json()
+    assert any(s["id"] == school_id for s in suspended_schools_list)
+
+    # 6. Re-activating via Super Admin restores active operational status
+    activate_resp = super_admin_client.post(
+        f"/platform/schools/{school_id}/status",
+        json={"action": "activate", "reason": "Renewal payment received"},
+        headers={"Accept": "application/json"}
+    )
+    assert activate_resp.status_code == 200
+
+    db2 = SessionLocal()
+    sch_active = db2.query(School).filter(School.id == school_id).first()
+    assert sch_active.is_active is True
+    assert sch_active.subscription.status == SubscriptionStatus.ACTIVE
+    assert sch_active.is_operational is True
+    db2.close()
+
