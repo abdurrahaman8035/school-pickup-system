@@ -81,12 +81,14 @@ def test_sidebar_responsive_menu_and_black_menu_text(client: TestClient):
     assert 'offcanvas-lg' in admin_text
     assert 'data-bs-toggle="offcanvas"' in admin_text
     assert 'sidebar-menu-wrapper' in admin_text
+    assert 'id="portalMenuToggleBtn"' in admin_text
+    assert "PORTAL MENU" in admin_text
 
-    # Verify menu color text is explicitly black
+    # Verify menu color text is explicitly black on white
     assert "color: #000000 !important;" in admin_text
-
-    # Verify sidebar background is clean white
     assert "background-color: #ffffff" in admin_text
+    assert "cursor: pointer" in admin_text
+    assert "pointer-events: auto" in admin_text
 
     # Verify responsive table wrapper and main content
     assert "table-responsive" in admin_text

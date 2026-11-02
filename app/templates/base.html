@@ -82,11 +82,20 @@
             gap: 0.65rem;
         }
 
-        /* Sidebar Responsive Menu Styles */
+        /* =========================================================
+           Sidebar Responsive Menu Styles (Strict Black on White)
+           ========================================================= */
+        .sidebar-menu-wrapper,
+        .sidebar-menu-wrapper.offcanvas-lg,
+        .sidebar-menu-wrapper .offcanvas-header,
+        .sidebar-menu-wrapper .offcanvas-body {
+            background-color: #ffffff !important;
+            background: #ffffff !important;
+        }
+
         .sidebar-menu-wrapper {
             width: 250px;
             min-width: 250px;
-            background-color: #ffffff;
             border-right: 1px solid var(--border-color);
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
             display: flex;
@@ -96,72 +105,122 @@
 
         @media (min-width: 992px) {
             .sidebar-menu-wrapper {
-                position: sticky;
-                top: 58px;
-                height: calc(100vh - 58px);
-                overflow-y: auto;
+                position: sticky !important;
+                top: 58px !important;
+                height: calc(100vh - 58px) !important;
+                overflow-y: auto !important;
+                z-index: 1020 !important;
+                transform: none !important;
+                visibility: visible !important;
             }
         }
 
         /* Mobile Offcanvas Drawer View */
         @media (max-width: 991.98px) {
-            .sidebar-menu-wrapper.offcanvas-lg {
+            #sidebarResponsiveMenu.offcanvas-lg {
+                position: fixed !important;
+                top: 0 !important;
+                left: 0 !important;
+                bottom: 0 !important;
+                z-index: 1065 !important; /* Strictly higher than backdrop (1050) & navbar (1030) */
+                width: 285px !important;
+                max-width: 85vw !important;
                 background-color: #ffffff !important;
-                box-shadow: 4px 0 24px rgba(15, 23, 42, 0.15);
-                max-width: 85vw;
+                box-shadow: 4px 0 25px rgba(0, 0, 0, 0.18) !important;
+                pointer-events: auto !important;
+            }
+
+            #sidebarResponsiveMenu.offcanvas-lg:not(.show) {
+                transform: translateX(-100%) !important;
+                visibility: hidden !important;
+                pointer-events: none !important;
+            }
+
+            #sidebarResponsiveMenu.offcanvas-lg.show {
+                transform: none !important;
+                visibility: visible !important;
+                pointer-events: auto !important;
+            }
+
+            .offcanvas-backdrop {
+                z-index: 1055 !important;
             }
         }
 
+        /* Section Title (PORTAL MENU) - Bold Black on White */
+        .sidebar-section-title {
+            font-size: 0.75rem !important;
+            font-weight: 800 !important;
+            text-transform: uppercase !important;
+            letter-spacing: 0.08em !important;
+            color: #000000 !important;
+            background-color: #ffffff !important;
+            padding: 0.65rem 0.95rem 0.35rem 0.95rem !important;
+        }
+
+        /* Menu Links - Black Text on White, Highly Clickable */
         .sidebar-menu-wrapper .nav-link {
             color: #000000 !important;
-            font-size: 0.92rem;
-            font-weight: 600;
-            padding: 0.65rem 0.95rem;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            transition: all 0.2s ease;
-            margin-bottom: 3px;
-            text-decoration: none;
+            background-color: #ffffff !important;
+            font-size: 0.94rem !important;
+            font-weight: 600 !important;
+            padding: 0.75rem 1rem !important;
+            border-radius: 8px !important;
+            display: flex !important;
+            align-items: center !important;
+            gap: 0.85rem !important;
+            margin-bottom: 4px !important;
+            text-decoration: none !important;
+            cursor: pointer !important;
+            pointer-events: auto !important;
+            min-height: 48px !important; /* Standard mobile touch-target */
+            border: 1px solid transparent !important;
+            transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease !important;
+        }
+
+        .sidebar-menu-wrapper .nav-link span {
+            color: #000000 !important;
+            font-weight: 600 !important;
+            font-size: 0.94rem !important;
         }
 
         .sidebar-menu-wrapper .nav-link i {
-            font-size: 1.15rem;
-            width: 22px;
-            text-align: center;
-            color: #0f172a;
-            transition: color 0.2s ease, transform 0.2s ease;
-        }
-
-        .sidebar-menu-wrapper .nav-link:hover {
+            font-size: 1.25rem !important;
+            width: 24px !important;
+            text-align: center !important;
             color: #000000 !important;
-            background-color: #f1f5f9;
-            transform: translateX(2px);
+            flex-shrink: 0 !important;
         }
 
-        .sidebar-menu-wrapper .nav-link:hover i {
-            color: var(--brand-primary);
+        /* Hover & Focus state */
+        .sidebar-menu-wrapper .nav-link:hover,
+        .sidebar-menu-wrapper .nav-link:focus {
+            color: #000000 !important;
+            background-color: #f1f5f9 !important;
+            border-color: #e2e8f0 !important;
+            transform: translateX(2px) !important;
         }
 
+        .sidebar-menu-wrapper .nav-link:hover span,
+        .sidebar-menu-wrapper .nav-link:hover i,
+        .sidebar-menu-wrapper .nav-link:focus span,
+        .sidebar-menu-wrapper .nav-link:focus i {
+            color: #000000 !important;
+        }
+
+        /* Active state */
         .sidebar-menu-wrapper .nav-link.active {
             color: #000000 !important;
-            background-color: #eef2ff;
-            border-left: 3.5px solid var(--brand-primary);
-            font-weight: 700;
+            background-color: #f1f5f9 !important;
+            border-left: 4px solid #000000 !important;
+            border-color: #cbd5e1 #cbd5e1 #cbd5e1 #000000 !important;
+            font-weight: 700 !important;
         }
 
+        .sidebar-menu-wrapper .nav-link.active span,
         .sidebar-menu-wrapper .nav-link.active i {
-            color: var(--brand-primary);
-        }
-
-        .sidebar-section-title {
-            font-size: 0.72rem;
-            font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 0.08em;
-            color: #475569;
-            padding: 0.5rem 0.95rem 0.35rem 0.95rem;
+            color: #000000 !important;
+            font-weight: 700 !important;
         }
 
         /* Responsive Layout, Body and Content Flow */
@@ -399,8 +458,9 @@
             <!-- Left Side: Mobile Hamburger Toggle + Title/Logo -->
             <div class="d-flex align-items-center gap-2">
                 {% if current_user %}
-                <button class="btn btn-outline-light border-0 d-lg-none p-1 me-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarResponsiveMenu" aria-controls="sidebarResponsiveMenu" aria-label="Toggle navigation menu">
-                    <i class="bi bi-list fs-3"></i>
+                <button class="btn btn-light d-lg-none py-1.5 px-2.5 me-1 d-inline-flex align-items-center gap-1.5 shadow-sm fw-bold border text-dark" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarResponsiveMenu" aria-controls="sidebarResponsiveMenu" aria-label="Open Portal Menu" title="Portal Menu" id="portalMenuToggleBtn" style="min-height: 38px;">
+                    <i class="bi bi-list fs-5 text-dark"></i>
+                    <span class="small text-dark fw-bold">Menu</span>
                 </button>
                 {% endif %}
                 <a class="navbar-brand d-flex align-items-center gap-2 m-0" href="/">
@@ -444,7 +504,7 @@
     {% endblock navbar %}
 
     <!-- Main Layout Wrapper (Sidebar + Main Content Area) -->
-    <div class="d-flex flex-grow-1 w-100 position-relative">
+    <div class="d-flex flex-grow-1 w-100">
         {% if current_user %}
         {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
         <!-- Responsive Sidebar Navigation Menu -->
@@ -465,9 +525,9 @@
                 <!-- Mobile School Badge (visible on phone inside sidebar) -->
                 {% if current_user.school %}
                 <div class="d-md-none p-2.5 rounded-3 bg-light border mb-3">
-                    <div class="text-uppercase fw-bold text-muted small" style="font-size: 0.68rem; letter-spacing: 0.06em;">CURRENT INSTITUTION</div>
+                    <div class="text-uppercase fw-bold text-dark small" style="font-size: 0.68rem; letter-spacing: 0.06em;">CURRENT INSTITUTION</div>
                     <div class="fw-semibold text-dark small text-truncate mt-0.5" title="{{ current_user.school.name }}">
-                        <i class="bi bi-building me-1 text-primary"></i>{{ current_user.school.name }}
+                        <i class="bi bi-building me-1 text-dark"></i>{{ current_user.school.name }}
                     </div>
                 </div>
                 {% endif %}
@@ -548,15 +608,15 @@
                 <div class="pt-3 mt-3 border-top">
                     <div class="d-flex align-items-center justify-content-between p-2 rounded-3 bg-light border">
                         <div class="d-flex align-items-center gap-2 text-truncate me-2">
-                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width: 34px; height: 34px; font-size: 0.85rem;">
+                            <div class="rounded-circle bg-dark text-white d-flex align-items-center justify-content-center fw-bold flex-shrink-0" style="width: 34px; height: 34px; font-size: 0.85rem;">
                                 {{ current_user.first_name[0] if current_user.first_name else 'U' }}
                             </div>
                             <div class="text-truncate">
                                 <div class="text-dark small fw-bold text-truncate" style="font-size: 0.85rem;">{{ current_user.full_name }}</div>
-                                <div class="text-muted" style="font-size: 0.72rem;">{{ urole|replace('_', ' ')|title }}</div>
+                                <div class="text-dark" style="font-size: 0.72rem; opacity: 0.85;">{{ urole|replace('_', ' ')|title }}</div>
                             </div>
                         </div>
-                        <a href="/auth/logout" class="btn btn-sm btn-outline-secondary py-1 px-2 text-dark flex-shrink-0" title="Sign Out">
+                        <a href="/auth/logout" class="btn btn-sm btn-outline-dark py-1 px-2 text-dark flex-shrink-0" title="Sign Out">
                             <i class="bi bi-box-arrow-right"></i>
                         </a>
                     </div>
@@ -595,11 +655,13 @@
             yearElem.textContent = new Date().getFullYear();
         }
 
-        // Active Link Highlighting & Responsive Offcanvas Auto-Close
+        // Active Link Highlighting & Bulletproof Mobile Sidebar Navigation
         document.addEventListener('DOMContentLoaded', function () {
             const currentPath = window.location.pathname;
+            const sidebarEl = document.getElementById('sidebarResponsiveMenu');
             const sidebarLinks = document.querySelectorAll('#sidebarResponsiveMenu .nav-link');
             
+            // Mark Active Link
             let exactMatchFound = false;
             sidebarLinks.forEach(link => {
                 const href = link.getAttribute('href');
@@ -618,18 +680,51 @@
                 });
             }
 
-            // Close offcanvas drawer on link click in mobile view
-            const offcanvasEl = document.getElementById('sidebarResponsiveMenu');
-            if (offcanvasEl && typeof bootstrap !== 'undefined' && bootstrap.Offcanvas) {
-                sidebarLinks.forEach(link => {
-                    link.addEventListener('click', function () {
-                        const bsOffcanvas = bootstrap.Offcanvas.getInstance(offcanvasEl);
-                        if (bsOffcanvas && window.innerWidth < 992) {
-                            bsOffcanvas.hide();
-                        }
-                    });
+            // Ensure menu links are 100% clickable and directly navigate without animation interference
+            sidebarLinks.forEach(link => {
+                link.style.cursor = 'pointer';
+                link.addEventListener('click', function (e) {
+                    const dest = this.getAttribute('href');
+                    if (dest && dest !== '#' && !dest.startsWith('javascript:')) {
+                        // Allow direct browser navigation
+                        window.location.href = dest;
+                    }
                 });
-            }
+            });
+
+            // Fallback & direct handler for portal menu toggle button
+            const toggleBtns = document.querySelectorAll('[data-bs-target="#sidebarResponsiveMenu"]');
+            toggleBtns.forEach(btn => {
+                btn.addEventListener('click', function (e) {
+                    if (sidebarEl) {
+                        if (typeof bootstrap !== 'undefined' && bootstrap.Offcanvas) {
+                            const inst = bootstrap.Offcanvas.getOrCreateInstance(sidebarEl);
+                            inst.show();
+                        } else {
+                            sidebarEl.classList.add('show');
+                            sidebarEl.style.visibility = 'visible';
+                            sidebarEl.style.transform = 'none';
+                        }
+                    }
+                });
+            });
+
+            // Ensure close button works reliably
+            const closeBtns = document.querySelectorAll('#sidebarResponsiveMenu [data-bs-dismiss="offcanvas"]');
+            closeBtns.forEach(btn => {
+                btn.addEventListener('click', function (e) {
+                    if (sidebarEl) {
+                        if (typeof bootstrap !== 'undefined' && bootstrap.Offcanvas) {
+                            const inst = bootstrap.Offcanvas.getInstance(sidebarEl);
+                            if (inst) inst.hide();
+                        } else {
+                            sidebarEl.classList.remove('show');
+                            sidebarEl.style.visibility = 'hidden';
+                            sidebarEl.style.transform = 'translateX(-100%)';
+                        }
+                    }
+                });
+            });
         });
     </script>
     {% block extra_scripts %}{% endblock %}
