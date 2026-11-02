@@ -2,7 +2,7 @@
 
 import json
 from typing import Optional
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -231,9 +231,12 @@ async def create_school(
     subscription_type: Optional[str] = Form("TRIAL"),
     trial_start_date: Optional[str] = Form(None),
     trial_end_date: Optional[str] = Form(None),
+    payment_reference: Optional[str] = Form(None),
+    logo: Optional[UploadFile] = File(None),
+    logo_url: Optional[str] = Form(None),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
-    """Provision a new institution, its subscription, and primary admin account."""
+    """Provision a new institution, its subscription, logo, and primary admin account."""
     client_ip = request.client.host if request.client else "127.0.0.1"
 
     # Support JSON payload
@@ -253,9 +256,11 @@ async def create_school(
             admin_email = body.get("admin_email")
             admin_password = body.get("admin_password")
             admin_phone = body.get("admin_phone")
-            subscription_type = body.get("subscription_type", "TRIAL" if body.get("is_trial", True) else "ACTIVE")
+            subscription_type = body.get("subscription_type", "TRIAL" if body.get("is_trial", True) else "PAID")
             trial_start_date = body.get("trial_start_date")
             trial_end_date = body.get("trial_end_date")
+            payment_reference = body.get("payment_reference")
+            logo_url = body.get("logo_url")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
@@ -280,7 +285,35 @@ async def create_school(
             status_code=400
         )
 
-    is_trial_flag = (subscription_type == "TRIAL")
+    # Process uploaded logo file if supplied
+    saved_logo_url = None
+    if logo and getattr(logo, "filename", None):
+        saved_logo_url, upload_err = await PlatformService.save_uploaded_logo(logo, code or "school")
+        if upload_err:
+            if is_json:
+                raise HTTPException(status_code=400, detail=upload_err)
+            plans = PlatformService.list_plans(db)
+            from datetime import date, timedelta
+            return templates.TemplateResponse(
+                request=request,
+                name="platform/school_create.html",
+                context={
+                    "request": request,
+                    "current_user": current_user,
+                    "plans": plans,
+                    "today_str": date.today().isoformat(),
+                    "default_trial_end_str": (date.today() + timedelta(days=90)).isoformat(),
+                    "error": upload_err,
+                    "form": None
+                },
+                status_code=400
+            )
+
+    effective_logo_url = saved_logo_url or logo_url
+
+    # Check subscription type: Free Trial vs Paid Subscription
+    sub_type_clean = str(subscription_type or "TRIAL").strip().upper()
+    is_trial_flag = (sub_type_clean == "TRIAL")
 
     school, err = PlatformService.create_school(
         db=db,
@@ -300,6 +333,8 @@ async def create_school(
         is_trial=is_trial_flag,
         trial_start_date=trial_start_date,
         trial_end_date=trial_end_date,
+        logo_url=effective_logo_url,
+        payment_reference=payment_reference,
         ip_address=client_ip,
     )
 
@@ -330,6 +365,8 @@ async def create_school(
                 "id": school.id,
                 "name": school.name,
                 "code": school.code,
+                "logo_url": school.logo_url,
+                "subscription_type": "TRIAL" if is_trial_flag else "PAID",
                 "subscription_status": school.subscription.status.value if school.subscription and hasattr(school.subscription.status, "value") else str(school.subscription.status) if school.subscription else "ACTIVE",
                 "message": f"School '{school.name}' provisioned successfully."
             }
@@ -414,9 +451,11 @@ async def edit_school(
     address: Optional[str] = Form(None),
     timezone: Optional[str] = Form("Africa/Lagos"),
     is_active: Optional[bool] = Form(True),
+    logo: Optional[UploadFile] = File(None),
+    logo_url: Optional[str] = Form(None),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
-    """Update institution details and profile."""
+    """Update institution details, logo, and profile."""
     client_ip = request.client.host if request.client else "127.0.0.1"
     is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
     if is_json and not name:
@@ -429,6 +468,7 @@ async def edit_school(
             address = body.get("address")
             timezone = body.get("timezone", "Africa/Lagos")
             is_active = body.get("is_active", True)
+            logo_url = body.get("logo_url")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
@@ -437,6 +477,16 @@ async def edit_school(
         if is_json:
             raise HTTPException(status_code=400, detail=err)
         return RedirectResponse(url=f"/platform/schools/{school_id}?error={err}", status_code=303)
+
+    saved_logo_url = None
+    if logo and getattr(logo, "filename", None):
+        saved_logo_url, upload_err = await PlatformService.save_uploaded_logo(logo, code or "school")
+        if upload_err:
+            if is_json:
+                raise HTTPException(status_code=400, detail=upload_err)
+            return RedirectResponse(url=f"/platform/schools/{school_id}?error={upload_err}", status_code=303)
+
+    effective_logo_url = saved_logo_url or logo_url
 
     school, err = PlatformService.update_school(
         db=db,
@@ -449,6 +499,7 @@ async def edit_school(
         address=address,
         timezone_str=timezone,
         is_active=bool(is_active),
+        logo_url=effective_logo_url,
         ip_address=client_ip,
     )
     if err:

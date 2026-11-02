@@ -4,7 +4,10 @@ import csv
 from datetime import date, datetime, timedelta, timezone
 import io
 import json
+import os
+import re
 from typing import Any, Dict, List, Optional, Tuple, Union
+import uuid
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -21,6 +24,57 @@ from app.services.student_service import sanitize_csv_field
 
 class PlatformService:
     """Business logic for platform super administrators."""
+
+    ALLOWED_LOGO_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif"}
+    MAX_LOGO_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+    @staticmethod
+    async def save_uploaded_logo(
+        file: Any,
+        school_code: str
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """
+        Validate and save uploaded school logo file into app/static/uploads/logos/.
+        Returns (web_path, error_message).
+        """
+        if not file or not getattr(file, "filename", None):
+            return None, None
+
+        filename = file.filename.strip()
+        if not filename:
+            return None, None
+
+        ext = os.path.splitext(filename)[1].lower()
+        if ext not in PlatformService.ALLOWED_LOGO_EXTENSIONS:
+            allowed_str = ", ".join(sorted(PlatformService.ALLOWED_LOGO_EXTENSIONS))
+            return None, f"Unsupported logo format '{ext}'. Allowed formats: {allowed_str}"
+
+        # Read contents
+        if hasattr(file, "read"):
+            import inspect
+            if inspect.iscoroutinefunction(file.read):
+                content = await file.read()
+            else:
+                content = file.read()
+        else:
+            return None, "Invalid file upload object."
+
+        if len(content) > PlatformService.MAX_LOGO_SIZE_BYTES:
+            return None, "School logo image exceeds maximum allowed size of 5MB."
+
+        # Ensure upload directory exists
+        static_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "uploads", "logos")
+        os.makedirs(static_dir, exist_ok=True)
+
+        # Sanitize school code for file prefix
+        safe_code = re.sub(r"[^A-Za-z0-9]", "_", school_code.strip()).strip("_").lower() or "school"
+        unique_name = f"logo_{safe_code}_{uuid.uuid4().hex[:8]}{ext}"
+        target_path = os.path.join(static_dir, unique_name)
+
+        with open(target_path, "wb") as f_out:
+            f_out.write(content)
+
+        return f"/static/uploads/logos/{unique_name}", None
 
     @staticmethod
     def auto_suspend_used_up_schools(
@@ -269,6 +323,8 @@ class PlatformService:
         is_trial: bool = True,
         trial_start_date: Optional[str] = None,
         trial_end_date: Optional[str] = None,
+        logo_url: Optional[str] = None,
+        payment_reference: Optional[str] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[Optional[School], Optional[str]]:
         """
@@ -329,6 +385,7 @@ class PlatformService:
             address=address.strip() if address else None,
             timezone=timezone_str or "Africa/Lagos",
             is_active=True,
+            logo_url=logo_url.strip() if logo_url else None,
         )
         db.add(new_school)
         db.flush()
@@ -372,7 +429,11 @@ class PlatformService:
                 "school_name": new_school.name,
                 "school_code": new_school.code,
                 "plan": plan.name,
+                "subscription_type": "TRIAL" if is_trial else "PAID",
                 "subscription_status": sub.status.value if hasattr(sub.status, "value") else str(sub.status),
+                "has_logo": bool(new_school.logo_url),
+                "logo_url": new_school.logo_url,
+                "payment_reference": payment_reference,
                 "starts_at": sub.starts_at.isoformat(),
                 "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
                 "initial_admin": admin_user.email,
@@ -396,9 +457,10 @@ class PlatformService:
         address: Optional[str],
         timezone_str: str,
         is_active: bool,
+        logo_url: Optional[str] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[Optional[School], Optional[str]]:
-        """Update institution profile, contact info, and active state."""
+        """Update institution profile, contact info, logo, and active state."""
         school = db.query(School).filter(School.id == school_id).first()
         if not school:
             return None, "School institution not found."
@@ -414,6 +476,7 @@ class PlatformService:
             "code": school.code,
             "contact_email": school.contact_email,
             "is_active": school.is_active,
+            "logo_url": school.logo_url,
         }
 
         school.name = name.strip()
@@ -423,6 +486,8 @@ class PlatformService:
         school.address = address.strip() if address else None
         school.timezone = timezone_str or "Africa/Lagos"
         school.is_active = is_active
+        if logo_url is not None:
+            school.logo_url = logo_url.strip() if logo_url else None
 
         audit = AuditLog(
             school_id=school.id,

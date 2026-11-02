@@ -478,8 +478,13 @@
                     
                     <!-- School Name Display -->
                     {% if current_user.school %}
-                    <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small d-none d-md-inline-flex align-items-center" title="Enrolled School">
-                        <i class="bi bi-mortarboard me-1.5 text-primary"></i>{{ current_user.school.name }}
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small d-none d-md-inline-flex align-items-center gap-1.5" title="Enrolled School">
+                        {% if current_user.school.logo_url %}
+                        <img src="{{ current_user.school.logo_url }}" alt="Logo" class="rounded-circle bg-white" style="width: 18px; height: 18px; object-fit: contain;">
+                        {% else %}
+                        <i class="bi bi-mortarboard text-primary"></i>
+                        {% endif %}
+                        <span>{{ current_user.school.name }}</span>
                     </span>
                     {% if urole == 'SCHOOL_ADMIN' and current_user.school.subscription %}
                     {% set nav_sub = current_user.school.subscription %}
@@ -532,8 +537,15 @@
                 {% if current_user.school %}
                 <div class="d-md-none p-2.5 rounded-3 bg-light border mb-3">
                     <div class="text-uppercase fw-bold text-dark small" style="font-size: 0.68rem; letter-spacing: 0.06em;">CURRENT INSTITUTION</div>
-                    <div class="fw-semibold text-dark small text-truncate mt-0.5" title="{{ current_user.school.name }}">
-                        <i class="bi bi-building me-1 text-dark"></i>{{ current_user.school.name }}
+                    <div class="d-flex align-items-center gap-2 mt-1">
+                        {% if current_user.school.logo_url %}
+                        <img src="{{ current_user.school.logo_url }}" alt="Logo" class="rounded border bg-white flex-shrink-0" style="width: 24px; height: 24px; object-fit: contain;">
+                        {% else %}
+                        <i class="bi bi-building text-dark"></i>
+                        {% endif %}
+                        <div class="fw-semibold text-dark small text-truncate" title="{{ current_user.school.name }}">
+                            {{ current_user.school.name }}
+                        </div>
                     </div>
                 </div>
                 {% endif %}

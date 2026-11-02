@@ -102,6 +102,7 @@ async def admin_dashboard(
         return {
             "school_id": school_id,
             "school_name": current_user.school.name,
+            "school_logo_url": current_user.school.logo_url if current_user.school else None,
             "total_students": total_students,
             "total_classes": total_classes,
             "total_staff": total_staff,
@@ -1099,15 +1100,25 @@ async def create_staff_account(
             status_code=status.HTTP_303_SEE_OTHER
         )
 
-    form = await request.form()
     client_ip = request.client.host if request.client else "127.0.0.1"
 
-    email = str(form.get("email", "")).strip()
-    password = str(form.get("password", "")).strip()
-    first_name = str(form.get("first_name", "")).strip()
-    last_name = str(form.get("last_name", "")).strip()
-    phone_number = str(form.get("phone_number", "")).strip() or None
-    role_str = str(form.get("role", "STAFF"))
+    if request.headers.get("content-type", "").startswith("application/json"):
+        payload = await request.json()
+        email = str(payload.get("email", "")).strip()
+        password = str(payload.get("password", "")).strip()
+        first_name = str(payload.get("first_name", "")).strip()
+        last_name = str(payload.get("last_name", "")).strip()
+        phone_number = str(payload.get("phone_number", "")).strip() or None
+        role_str = str(payload.get("role", "STAFF"))
+    else:
+        form = await request.form()
+        email = str(form.get("email", "")).strip()
+        password = str(form.get("password", "")).strip()
+        first_name = str(form.get("first_name", "")).strip()
+        last_name = str(form.get("last_name", "")).strip()
+        phone_number = str(form.get("phone_number", "")).strip() or None
+        role_str = str(form.get("role", "STAFF"))
+
     role = UserRole(role_str)
 
     new_staff = StaffService.create_staff_user(

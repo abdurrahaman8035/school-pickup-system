@@ -103,9 +103,15 @@
                         data-status="{{ 'active' if s.is_active else 'suspended' }}">
                         <td>
                             <div class="d-flex align-items-center gap-3">
-                                <div class="rounded-3 text-white fw-bold d-flex align-items-center justify-content-center shadow-sm" style="width: 42px; height: 42px; background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); font-size: 1rem;">
+                                {% if s.logo_url %}
+                                <div class="rounded-3 border p-1 bg-white shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px;">
+                                    <img src="{{ s.logo_url }}" alt="{{ s.name }} Logo" style="max-height: 34px; max-width: 34px; object-fit: contain;">
+                                </div>
+                                {% else %}
+                                <div class="rounded-3 text-white fw-bold d-flex align-items-center justify-content-center shadow-sm flex-shrink-0" style="width: 42px; height: 42px; background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); font-size: 1rem;">
                                     {{ s.name[:2]|upper }}
                                 </div>
+                                {% endif %}
                                 <div>
                                     <div class="fw-bold text-dark fs-6">{{ s.name }}</div>
                                     <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.75rem;">{{ s.code }}</span>

@@ -816,3 +816,156 @@ def test_auto_suspend_when_end_of_subscription_period_reached(super_admin_client
     assert "subscribe again" in add_student.json()["detail"].lower()
 
 
+def test_super_admin_provision_page_renders_logo_and_subscription_options(super_admin_client: TestClient):
+    """Verify Provision New School Tenant page includes logo upload and subscription model options."""
+    resp = super_admin_client.get("/platform/schools/create")
+    assert resp.status_code == 200
+    assert "Provision New School Tenant" in resp.text
+    assert 'enctype="multipart/form-data"' in resp.text
+    assert 'name="logo"' in resp.text
+    assert "Free Trial" in resp.text
+    assert "Paid Subscription" in resp.text
+    assert 'value="TRIAL"' in resp.text
+    assert 'value="PAID"' in resp.text
+
+
+def test_super_admin_create_school_with_logo_upload_and_paid_subscription(super_admin_client: TestClient):
+    """
+    Verify complete provisioning with:
+    - Official school logo upload (multipart/form-data)
+    - Choice of Paid Subscription (status ACTIVE)
+    - Display of logo on School Admin, Staff, and Parent Dashboards
+    """
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    code = f"LOGO-{unique_suffix}"
+    admin_email = f"admin.{unique_suffix.lower()}@logotestschool.edu.ng"
+
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    assert plans_resp.status_code == 200
+    plan_id = plans_resp.json()[0]["id"]
+
+    # Create dummy PNG bytes
+    fake_png = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+
+    form_data = {
+        "name": f"Logo Crest Academy {unique_suffix}",
+        "code": code,
+        "contact_email": f"info.{unique_suffix.lower()}@logotestschool.edu.ng",
+        "contact_phone": "+2348033334444",
+        "address": "42 Crest Boulevard, Lekki, Lagos",
+        "timezone": "Africa/Lagos",
+        "plan_id": str(plan_id),
+        "admin_first_name": "Ade",
+        "admin_last_name": "Bayo",
+        "admin_email": admin_email,
+        "admin_password": "Password123!",
+        "admin_phone": "+2348033334444",
+        "subscription_type": "PAID",
+        "payment_reference": f"REF-{unique_suffix}-PAID",
+    }
+    files = {
+        "logo": ("school_crest.png", fake_png, "image/png")
+    }
+
+    resp = super_admin_client.post(
+        "/platform/schools/create",
+        data=form_data,
+        files=files,
+        follow_redirects=False
+    )
+    assert resp.status_code in [201, 303]
+
+    # Verify DB records
+    db = SessionLocal()
+    school = db.query(School).filter(School.code == code).first()
+    assert school is not None
+    assert school.logo_url is not None
+    assert school.logo_url.startswith("/static/uploads/logos/logo_")
+    assert school.subscription is not None
+    assert school.subscription.status == SubscriptionStatus.ACTIVE
+    school_id = school.id
+    logo_path = school.logo_url
+    db.close()
+
+    # 1. School Admin Dashboard Verification
+    admin_client = TestClient(super_admin_client.app)
+    login_admin = admin_client.post(
+        "/auth/login",
+        json={"email": admin_email, "password": "Password123!"}
+    )
+    assert login_admin.status_code == 200
+
+    admin_dash = admin_client.get("/admin/dashboard")
+    assert admin_dash.status_code == 200
+    assert logo_path in admin_dash.text
+    assert f"Logo Crest Academy {unique_suffix}" in admin_dash.text
+
+    # 2. Staff Dashboard Verification
+    staff_email = f"staff.{unique_suffix.lower()}@logotestschool.edu.ng"
+    create_staff = admin_client.post(
+        "/admin/staff/create",
+        json={
+            "first_name": "Gate",
+            "last_name": "Officer",
+            "email": staff_email,
+            "password": "Password123!",
+            "phone_number": "+2348011112222",
+            "gate_assignment": "Main Gate",
+            "staff_role": "SECURITY"
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_staff.status_code in [200, 201]
+
+    staff_client = TestClient(super_admin_client.app)
+    login_staff = staff_client.post(
+        "/auth/login",
+        json={"email": staff_email, "password": "Password123!"}
+    )
+    assert login_staff.status_code == 200
+
+    staff_dash = staff_client.get("/staff/dashboard")
+    assert staff_dash.status_code == 200
+    assert logo_path in staff_dash.text
+    assert f"Logo Crest Academy {unique_suffix}" in staff_dash.text
+
+    # 3. Parent Dashboard Verification
+    add_student = admin_client.post(
+        "/admin/students/create",
+        json={"admission_number": f"ADM-{unique_suffix}", "first_name": "Kemi", "last_name": "Ade"},
+        headers={"Accept": "application/json"}
+    )
+    assert add_student.status_code in [200, 201]
+    student_id = add_student.json()["id"]
+
+    parent_email = f"parent.{unique_suffix.lower()}@gmail.com"
+    add_guardian = admin_client.post(
+        "/admin/guardians/create",
+        json={
+            "first_name": "Parent",
+            "last_name": "Ade",
+            "email": parent_email,
+            "password": "Password123!",
+            "phone_number": "+2348099990000",
+            "relationship_type": "MOTHER",
+            "student_id": student_id,
+            "can_dropoff": True,
+            "can_pickup": True
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert add_guardian.status_code in [200, 201]
+
+    parent_client = TestClient(super_admin_client.app)
+    login_parent = parent_client.post(
+        "/auth/login",
+        json={"email": parent_email, "password": "Password123!"}
+    )
+    assert login_parent.status_code == 200
+
+    parent_dash = parent_client.get("/parent/dashboard")
+    assert parent_dash.status_code == 200
+    assert logo_path in parent_dash.text
+    assert f"Logo Crest Academy {unique_suffix}" in parent_dash.text
+
+

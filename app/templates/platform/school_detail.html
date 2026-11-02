@@ -14,28 +14,35 @@
     </nav>
 
     <!-- Header & Action Toolbar -->
-    <div class="card card-custom p-4 bg-white mb-4 border">
+    <div class="card card-custom p-4 bg-white mb-4 border shadow-sm">
         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
-            <div>
-                <div class="d-flex align-items-center gap-2 mb-2">
-                    <span class="badge bg-light text-dark border font-monospace px-2.5 py-1">{{ school.code }}</span>
-                    {% if school.is_active %}
-                    <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1">
-                        <span class="pulse-dot pulse-dot-success"></span>Active Tenant
-                    </span>
-                    {% else %}
-                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1">
-                        <span class="pulse-dot pulse-dot-danger"></span>Suspended / Inactive
-                    </span>
-                    {% endif %}
-                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1">
-                        <i class="bi bi-tag-fill me-1"></i>{{ plan.name if plan else 'Standard Tier' }}
-                    </span>
+            <div class="d-flex align-items-center gap-3">
+                {% if school.logo_url %}
+                <div class="rounded-3 border p-1 bg-white shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style="width: 64px; height: 64px;">
+                    <img src="{{ school.logo_url }}" alt="{{ school.name }} Logo" class="img-fluid rounded" style="max-height: 56px; max-width: 56px; object-fit: contain;">
                 </div>
-                <h2 class="h3 fw-bold text-dark mb-1">{{ school.name }}</h2>
-                <div class="text-muted small">
-                    <i class="bi bi-geo-alt me-1"></i>{{ school.address or "Address not specified" }} &bull; 
-                    <i class="bi bi-clock me-1"></i>{{ school.timezone }}
+                {% endif %}
+                <div>
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span class="badge bg-light text-dark border font-monospace px-2.5 py-1">{{ school.code }}</span>
+                        {% if school.is_active %}
+                        <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1">
+                            <span class="pulse-dot pulse-dot-success"></span>Active Tenant
+                        </span>
+                        {% else %}
+                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1">
+                            <span class="pulse-dot pulse-dot-danger"></span>Suspended / Inactive
+                        </span>
+                        {% endif %}
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1">
+                            <i class="bi bi-tag-fill me-1"></i>{{ plan.name if plan else 'Standard Tier' }}
+                        </span>
+                    </div>
+                    <h2 class="h3 fw-bold text-dark mb-1">{{ school.name }}</h2>
+                    <div class="text-muted small">
+                        <i class="bi bi-geo-alt me-1"></i>{{ school.address or "Address not specified" }} &bull; 
+                        <i class="bi bi-clock me-1"></i>{{ school.timezone }}
+                    </div>
                 </div>
             </div>
             
@@ -370,7 +377,7 @@
                 </h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <form method="POST" action="/platform/schools/{{ school.id }}/edit">
+            <form method="POST" action="/platform/schools/{{ school.id }}/edit" enctype="multipart/form-data">
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-md-8">
@@ -411,6 +418,22 @@
                         <div class="col-12">
                             <label for="edit_address" class="form-label small fw-semibold text-muted text-uppercase">Physical Address</label>
                             <textarea class="form-control" id="edit_address" name="address" rows="2">{{ school.address or '' }}</textarea>
+                        </div>
+                        <div class="col-12 pt-2 border-top">
+                            <label for="edit_logo" class="form-label small fw-semibold text-muted text-uppercase d-flex justify-content-between">
+                                <span>Upload / Update School Logo</span>
+                                <span class="text-muted fw-normal">PNG, JPG, SVG, WebP &bull; Max 5MB</span>
+                            </label>
+                            <div class="d-flex align-items-center gap-3">
+                                {% if school.logo_url %}
+                                <div class="rounded border p-1 bg-white shadow-xs d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px;">
+                                    <img src="{{ school.logo_url }}" alt="Current Logo" style="max-height: 38px; max-width: 38px; object-fit: contain;">
+                                </div>
+                                {% endif %}
+                                <div class="flex-grow-1">
+                                    <input type="file" class="form-control" id="edit_logo" name="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml">
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

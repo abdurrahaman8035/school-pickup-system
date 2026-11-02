@@ -4,11 +4,13 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
+import os
 from typing import Optional
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.dependencies import get_current_user_optional
@@ -100,6 +102,12 @@ async def add_security_headers(request: Request, call_next):
     response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
     return response
 
+
+# Static Assets and Uploads Setup
+STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
+LOGOS_UPLOAD_DIR = os.path.join(STATIC_DIR, "uploads", "logos")
+os.makedirs(LOGOS_UPLOAD_DIR, exist_ok=True)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 # Include Routers
 app.include_router(auth.router)
