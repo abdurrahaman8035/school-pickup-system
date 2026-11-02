@@ -1,6 +1,6 @@
 """School administration routes for student management, classes, and guardian authorization."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 import json
 from typing import List, Optional
 import uuid
@@ -152,6 +152,16 @@ async def admin_dashboard(
             "subscription": sub_data
         }
 
+    today_date = datetime.now(timezone.utc).date()
+    default_term_start = today_date.isoformat()
+    default_term_end = (today_date + timedelta(days=90)).isoformat()
+    if current_user.school:
+        s_start = current_user.school.term_start_date
+        s_end = current_user.school.term_end_date
+        if s_start and s_end and s_end >= today_date:
+            default_term_start = s_start.isoformat()
+            default_term_end = s_end.isoformat()
+
     return templates.TemplateResponse(
         request=request,
         name="admin/dashboard.html",
@@ -164,6 +174,8 @@ async def admin_dashboard(
             "plan_naira_equivalent": plan_naira_equivalent,
             "term_pricing": term_pricing,
             "session_pricing": session_pricing,
+            "default_term_start": default_term_start,
+            "default_term_end": default_term_end,
             "payment_success": payment_success,
             "payment_ref": payment_ref,
             "payment_error": payment_error,
@@ -278,11 +290,16 @@ async def paystack_initialize(
     request: Request,
     plan_id: Optional[int] = Form(None),
     billing_cycle: Optional[str] = Form("term"),
+    term_start_date: Optional[str] = Form(None),
+    term_end_date: Optional[str] = Form(None),
+    current_term: Optional[str] = Form(None),
+    academic_session: Optional[str] = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
 ):
     """
     Initialize a Paystack payment session for the school's subscription.
+    Allows admins to specify their active term beginning and ending dates.
     Supports single term or whole session (3 terms: 1st, 2nd, and 3rd) with 10% discount.
     Converts USD price to NGN using the current live exchange rate.
     """
@@ -291,13 +308,54 @@ async def paystack_initialize(
         raise HTTPException(status_code=400, detail="User is not associated with an institution.")
 
     is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
-    if is_json and not plan_id and request.headers.get("content-type", "").startswith("application/json"):
+    if is_json and request.headers.get("content-type", "").startswith("application/json"):
         try:
             body = await request.json()
-            plan_id = body.get("plan_id")
+            plan_id = body.get("plan_id", plan_id)
             billing_cycle = body.get("billing_cycle", billing_cycle or "term")
+            term_start_date = body.get("term_start_date", term_start_date)
+            term_end_date = body.get("term_end_date", term_end_date)
+            current_term = body.get("current_term", current_term)
+            academic_session = body.get("academic_session", academic_session)
         except Exception:
             pass
+
+    # Validate custom chosen term dates if provided
+    start_d = None
+    end_d = None
+    if term_start_date and term_end_date:
+        try:
+            start_d = datetime.strptime(term_start_date.strip(), "%Y-%m-%d").date()
+        except Exception:
+            err = "Invalid term start date format. Please use YYYY-MM-DD."
+            if is_json:
+                raise HTTPException(status_code=400, detail=err)
+            return RedirectResponse(url=f"/admin/dashboard?payment_error={quote_plus(err)}", status_code=303)
+
+        try:
+            end_d = datetime.strptime(term_end_date.strip(), "%Y-%m-%d").date()
+        except Exception:
+            err = "Invalid term end date format. Please use YYYY-MM-DD."
+            if is_json:
+                raise HTTPException(status_code=400, detail=err)
+            return RedirectResponse(url=f"/admin/dashboard?payment_error={quote_plus(err)}", status_code=303)
+
+        if end_d < datetime.now(timezone.utc).date():
+            err = "Term ending date cannot be in the past."
+            if is_json:
+                raise HTTPException(status_code=400, detail=err)
+            return RedirectResponse(url=f"/admin/dashboard?payment_error={quote_plus(err)}", status_code=303)
+
+        valid_dates, date_err = SubscriptionService.validate_term_dates(start_d, end_d)
+        if not valid_dates:
+            if is_json:
+                raise HTTPException(status_code=400, detail=date_err)
+            return RedirectResponse(url=f"/admin/dashboard?payment_error={quote_plus(date_err)}", status_code=303)
+    elif term_start_date or term_end_date:
+        err = "Both term start date and end date must be provided."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/admin/dashboard?payment_error={quote_plus(err)}", status_code=303)
 
     sub = school.subscription
     target_plan = None
@@ -329,6 +387,9 @@ async def paystack_initialize(
     original_usd = pricing["undiscounted_usd"]
     discount_usd = pricing["discount_usd"]
     cycle = pricing["billing_cycle"]
+
+    term_val = current_term or school.current_term or "First Term"
+    session_val = academic_session or school.academic_session or "2026/2027"
 
     reference = f"PSK_{uuid.uuid4().hex[:14].upper()}"
     base_url = str(request.base_url).rstrip("/")
@@ -363,10 +424,14 @@ async def paystack_initialize(
             "discount_percent": discount_percent,
             "discount_usd": discount_usd,
             "original_usd": original_usd,
-            "terms_covered": ["First Term", "Second Term", "Third Term"] if cycle == "session" else [school.current_term or "First Term"],
+            "terms_covered": ["First Term", "Second Term", "Third Term"] if cycle == "session" else [term_val],
             "admin_email": current_user.email,
             "fx_rate": fx_rate,
             "usd_amount": amount_usd,
+            "term_start_date": start_d.isoformat() if start_d else None,
+            "term_end_date": end_d.isoformat() if end_d else None,
+            "current_term": term_val,
+            "academic_session": session_val,
         })
     )
     db.add(payment)
@@ -384,6 +449,10 @@ async def paystack_initialize(
             "school_code": school.code,
             "billing_cycle": cycle,
             "discount_percent": discount_percent,
+            "term_start_date": start_d.isoformat() if start_d else None,
+            "term_end_date": end_d.isoformat() if end_d else None,
+            "current_term": term_val,
+            "academic_session": session_val,
         }
     )
 
@@ -403,6 +472,10 @@ async def paystack_initialize(
             "discount_percent": discount_percent,
             "discount_amount_usd": discount_usd,
             "billing_cycle": cycle,
+            "term_start_date": start_d.isoformat() if start_d else None,
+            "term_end_date": end_d.isoformat() if end_d else None,
+            "current_term": term_val,
+            "academic_session": session_val,
             "fx_rate": fx_rate,
             "plan_name": target_plan.name
         }
@@ -470,6 +543,12 @@ async def paystack_mock_checkout(
 ):
     """Interactive simulated Paystack checkout interface for sandbox/testing."""
     payment = db.query(SubscriptionPayment).filter_by(reference=reference).first()
+    meta = {}
+    if payment and payment.metadata_json:
+        try:
+            meta = json.loads(payment.metadata_json)
+        except Exception:
+            pass
     return templates.TemplateResponse(
         request=request,
         name="admin/paystack_mock_checkout.html",
@@ -479,6 +558,7 @@ async def paystack_mock_checkout(
             "amount_kobo": amount,
             "amount_naira": round(amount / 100.0, 2),
             "payment": payment,
+            "metadata": meta,
             "current_user": current_user
         }
     )

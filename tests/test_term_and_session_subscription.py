@@ -1,6 +1,7 @@
 """Automated tests for Academic Term Dates configuration (max 4-month rule) and Full Session subscription with 10% discount."""
 
 from datetime import date, datetime, timezone, timedelta
+import json
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -334,4 +335,177 @@ def test_platform_super_admin_single_term_rejects_exceeding_4_months(client: Tes
     resp = client.post(f"/platform/schools/{school_id}/subscription", json=payload, headers={"Accept": "application/json"})
     assert resp.status_code == 400
     assert "cannot exceed 4 months" in resp.json()["detail"]
+
+
+def test_subscribing_with_custom_term_dates_sets_schedule_and_activates(client: TestClient):
+    """Verify admin can choose their term beginning and ending dates when subscribing, and callback activates with those dates."""
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    today = datetime.now(timezone.utc).date()
+    start_str = today.strftime("%Y-%m-%d")
+    end_str = (today + timedelta(days=85)).strftime("%Y-%m-%d")
+
+    # Initialize payment with custom term dates
+    init_resp = client.post(
+        "/admin/subscription/paystack/initialize",
+        json={
+            "billing_cycle": "term",
+            "current_term": "First Term",
+            "academic_session": "2026/2027",
+            "term_start_date": start_str,
+            "term_end_date": end_str,
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert init_resp.status_code == 200
+    data = init_resp.json()
+    assert data["status"] == "success"
+    assert data["term_start_date"] == start_str
+    assert data["term_end_date"] == end_str
+    assert data["current_term"] == "First Term"
+
+    ref = data["reference"]
+
+    # Verify pending payment metadata
+    with SessionLocal() as db:
+        payment = db.query(SubscriptionPayment).filter_by(reference=ref).first()
+        assert payment is not None
+        meta = json.loads(payment.metadata_json)
+        assert meta["term_start_date"] == start_str
+        assert meta["term_end_date"] == end_str
+        assert meta["current_term"] == "First Term"
+
+    # Simulate callback
+    cb_resp = client.get(f"/admin/subscription/paystack/callback?reference={ref}", follow_redirects=False)
+    assert cb_resp.status_code == 303
+    assert "payment_success=1" in cb_resp.headers["location"]
+
+    # Verify School and Subscription in DB
+    with SessionLocal() as db:
+        school = db.query(School).filter(School.code == "GWA-LAGOS").first()
+        assert school.is_active is True
+        assert school.term_start_date == today
+        assert school.term_end_date == (today + timedelta(days=85))
+        assert school.current_term == "First Term"
+
+        sub = school.subscription
+        assert sub is not None
+        assert sub.status == SubscriptionStatus.ACTIVE
+        assert sub.starts_at.date() == today
+        assert sub.expires_at.date() == (today + timedelta(days=85))
+
+
+def test_subscribing_rejects_term_duration_exceeding_4_months(client: TestClient):
+    """Verify initializing subscription rejects term dates exceeding 4 months duration."""
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    today = datetime.now(timezone.utc).date()
+    start_str = today.strftime("%Y-%m-%d")
+    end_str = (today + timedelta(days=150)).strftime("%Y-%m-%d")  # 5 months
+
+    init_resp = client.post(
+        "/admin/subscription/paystack/initialize",
+        json={
+            "billing_cycle": "term",
+            "term_start_date": start_str,
+            "term_end_date": end_str,
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert init_resp.status_code == 400
+    assert "cannot exceed 4 months" in init_resp.json()["detail"]
+
+
+def test_subscribing_rejects_end_date_before_or_equal_to_start_date(client: TestClient):
+    """Verify initializing subscription rejects end date <= start date."""
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    today = datetime.now(timezone.utc).date()
+    start_str = today.strftime("%Y-%m-%d")
+    end_str = (today - timedelta(days=5)).strftime("%Y-%m-%d")
+
+    init_resp = client.post(
+        "/admin/subscription/paystack/initialize",
+        json={
+            "billing_cycle": "term",
+            "term_start_date": start_str,
+            "term_end_date": end_str,
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert init_resp.status_code == 400
+
+
+def test_subscribing_full_session_with_chosen_term_dates(client: TestClient):
+    """Verify choosing term dates while subscribing to a full academic session sets term dates and 365-day coverage."""
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    today = datetime.now(timezone.utc).date()
+    start_str = today.strftime("%Y-%m-%d")
+    end_str = (today + timedelta(days=90)).strftime("%Y-%m-%d")
+
+    init_resp = client.post(
+        "/admin/subscription/paystack/initialize",
+        json={
+            "billing_cycle": "session",
+            "current_term": "First Term",
+            "academic_session": "2026/2027",
+            "term_start_date": start_str,
+            "term_end_date": end_str,
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert init_resp.status_code == 200
+    data = init_resp.json()
+    ref = data["reference"]
+
+    # Simulate callback
+    cb_resp = client.get(f"/admin/subscription/paystack/callback?reference={ref}", follow_redirects=False)
+    assert cb_resp.status_code == 303
+
+    with SessionLocal() as db:
+        school = db.query(School).filter(School.code == "GWA-LAGOS").first()
+        assert school.term_start_date == today
+        assert school.term_end_date == (today + timedelta(days=90))
+
+        sub = school.subscription
+        assert sub.billing_cycle == "session"
+        assert sub.status == SubscriptionStatus.ACTIVE
+        diff_days = (sub.expires_at.date() - today).days
+        assert diff_days >= 365
+
+
+def test_dashboard_modal_includes_term_date_fields(client: TestClient):
+    """Verify School Admin dashboard Paystack modal renders term date choosing fields."""
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    resp = client.get("/admin/dashboard")
+    assert resp.status_code == 200
+    assert "Choose Term Dates" in resp.text
+    assert "Term Beginning (Start Date)" in resp.text
+    assert "Term Ending (End Date)" in resp.text
+    assert "subModalTermStart" in resp.text
+    assert "subModalTermEnd" in resp.text
+    assert "btnProceedToPaystack" in resp.text
+
 

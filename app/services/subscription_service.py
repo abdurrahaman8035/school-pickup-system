@@ -439,40 +439,80 @@ class SubscriptionService:
         now_utc = datetime.now(timezone.utc)
         current_date = now_utc.date()
 
-        # Set term start date to current date for instant activation
-        school.term_start_date = current_date
+        meta = {}
+        if payment.metadata_json:
+            try:
+                meta = json.loads(payment.metadata_json)
+            except Exception:
+                meta = {}
 
-        # Determine validity duration: add 90 days from the term start date (current date) to the end date
+        chosen_start_date = None
+        chosen_end_date = None
+        if meta.get("term_start_date"):
+            try:
+                chosen_start_date = datetime.strptime(meta["term_start_date"], "%Y-%m-%d").date()
+            except Exception:
+                pass
+        if meta.get("term_end_date"):
+            try:
+                chosen_end_date = datetime.strptime(meta["term_end_date"], "%Y-%m-%d").date()
+            except Exception:
+                pass
+
+        if meta.get("current_term"):
+            school.current_term = meta["current_term"]
+        if meta.get("academic_session"):
+            school.academic_session = meta["academic_session"]
+
         payment_cycle = (payment.billing_cycle or "term").lower()
-        if payment_cycle == "session":
-            # Full academic session covering First, Second, and Third term (~1 academic year)
-            duration_days = 365
-            term_end_date = current_date + timedelta(days=90)
-            school.term_end_date = term_end_date
-            new_expires_at = datetime.combine(current_date + timedelta(days=duration_days), datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
-        else:
-            # 90 days from the term start date (current date) to the end date for instant activation
-            duration_days = 90
-            term_end_date = current_date + timedelta(days=duration_days)
-            school.term_end_date = term_end_date
-            new_expires_at = datetime.combine(term_end_date, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
 
-        new_starts_at = datetime.combine(current_date, datetime.min.time(), tzinfo=timezone.utc)
+        if chosen_start_date and chosen_end_date:
+            school.term_start_date = chosen_start_date
+            school.term_end_date = chosen_end_date
+            new_starts_at = datetime.combine(chosen_start_date, datetime.min.time(), tzinfo=timezone.utc)
+
+            if payment_cycle == "session":
+                # Full academic session: covers 3 terms (~365 days)
+                duration_days = 365
+                new_expires_at = datetime.combine(chosen_start_date + timedelta(days=duration_days), datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+            else:
+                # Single term: covers chosen term end date
+                duration_days = (chosen_end_date - chosen_start_date).days
+                new_expires_at = datetime.combine(chosen_end_date, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+        else:
+            # Fallback default when no custom dates were chosen: term start date is current date with 90 days (or 365 days for session)
+            school.term_start_date = current_date
+            new_starts_at = datetime.combine(current_date, datetime.min.time(), tzinfo=timezone.utc)
+
+            if payment_cycle == "session":
+                duration_days = 365
+                term_end_date = current_date + timedelta(days=90)
+                school.term_end_date = term_end_date
+                new_expires_at = datetime.combine(current_date + timedelta(days=duration_days), datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+            else:
+                duration_days = 90
+                term_end_date = current_date + timedelta(days=duration_days)
+                school.term_end_date = term_end_date
+                new_expires_at = datetime.combine(term_end_date, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+
         sub = school.subscription
 
         if sub:
-            # If current subscription is still active and has future expiration, add to it; otherwise activate instantly from current date
-            sub_exp = None
-            if sub.expires_at:
-                sub_exp = sub.expires_at if sub.expires_at.tzinfo else sub.expires_at.replace(tzinfo=timezone.utc)
-
-            if sub_exp and sub_exp > now_utc and not sub.is_expired:
-                sub.expires_at = sub_exp + timedelta(days=duration_days)
-                if school.term_end_date:
-                    school.term_end_date = sub.expires_at.date()
-            else:
+            if chosen_start_date and chosen_end_date:
                 sub.starts_at = new_starts_at
                 sub.expires_at = new_expires_at
+            else:
+                sub_exp = None
+                if sub.expires_at:
+                    sub_exp = sub.expires_at if sub.expires_at.tzinfo else sub.expires_at.replace(tzinfo=timezone.utc)
+
+                if sub_exp and sub_exp > now_utc and not sub.is_expired:
+                    sub.expires_at = sub_exp + timedelta(days=duration_days)
+                    if school.term_end_date:
+                        school.term_end_date = sub.expires_at.date()
+                else:
+                    sub.starts_at = new_starts_at
+                    sub.expires_at = new_expires_at
 
             sub.status = SubscriptionStatus.ACTIVE
             sub.plan_id = plan.id
@@ -517,6 +557,10 @@ class SubscriptionService:
                 "discount_percent": payment.discount_percent,
                 "plan_name": plan.name,
                 "plan_code": plan.code,
+                "term_start_date": school.term_start_date.isoformat() if school.term_start_date else None,
+                "term_end_date": school.term_end_date.isoformat() if school.term_end_date else None,
+                "current_term": school.current_term,
+                "academic_session": school.academic_session,
                 "duration_days": duration_days,
                 "new_expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
             }),
