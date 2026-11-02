@@ -6,7 +6,8 @@ has reached the end of its subscription period or used up its subscription plan
 and automatically suspending non-operational schools.
 """
 
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
+import calendar
 import json
 import logging
 from typing import List, Optional, Tuple
@@ -16,12 +17,160 @@ from sqlalchemy.orm import Session
 from app.models.audit import AuditLog
 from app.models.school import School
 from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus, SubscriptionPayment
+from app.services.exchange_rate_service import ExchangeRateService
 
 logger = logging.getLogger("school_pickup.subscription_service")
 
 
 class SubscriptionService:
     """Business logic for subscription lifecycle and automated policy enforcement."""
+
+    @staticmethod
+    def validate_term_dates(start_date: date, end_date: date) -> Tuple[bool, Optional[str]]:
+        """
+        Validate academic term start and end dates.
+        Constraint: term end date cannot be more than 4 months from start date.
+        """
+        if not start_date or not end_date:
+            return False, "Both term start date and end date are required."
+        if end_date <= start_date:
+            return False, "Term end date must be after term start date."
+
+        # Compute maximum allowed end date: exactly 4 calendar months
+        year = start_date.year + (start_date.month + 4 - 1) // 12
+        month = (start_date.month + 4 - 1) % 12 + 1
+        max_days_in_month = calendar.monthrange(year, month)[1]
+        max_end_date = date(year, month, min(start_date.day, max_days_in_month))
+
+        if end_date > max_end_date:
+            return False, (
+                f"Academic term duration cannot exceed 4 months from start date. "
+                f"Maximum allowed end date is {max_end_date.strftime('%B %d, %Y')}."
+            )
+
+        return True, None
+
+    @staticmethod
+    def update_school_term_dates(
+        db: Session,
+        school_id: int,
+        current_term: str,
+        academic_session: str,
+        start_date: date,
+        end_date: date,
+        actor_user_id: Optional[int] = None,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[bool, str]:
+        """
+        Set or update a school's current academic term, session, start date and end date.
+        Enforces maximum 4-month term duration constraint.
+        """
+        school = db.query(School).filter_by(id=school_id).first()
+        if not school:
+            return False, "School not found."
+
+        valid, err_msg = SubscriptionService.validate_term_dates(start_date, end_date)
+        if not valid:
+            return False, err_msg or "Invalid term dates."
+
+        term_clean = (current_term or "First Term").strip()
+        session_clean = (academic_session or "2026/2027").strip()
+
+        school.current_term = term_clean
+        school.academic_session = session_clean
+        school.term_start_date = start_date
+        school.term_end_date = end_date
+
+        # If school has an active single-term subscription or trial, sync subscription dates
+        sub = school.subscription
+        if sub and not sub.is_session_subscription:
+            sub.starts_at = datetime.combine(start_date, datetime.min.time(), tzinfo=timezone.utc)
+            now_utc = datetime.now(timezone.utc)
+            new_exp = datetime.combine(end_date, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+            if new_exp > now_utc or sub.is_expired:
+                sub.expires_at = new_exp
+
+        # Audit log entry
+        audit = AuditLog(
+            school_id=school.id,
+            actor_user_id=actor_user_id,
+            event_type="SCHOOL_TERM_DATES_UPDATED",
+            target_type="School",
+            target_id=str(school.id),
+            ip_address=ip_address,
+            details_json=json.dumps({
+                "action": "update_term_dates",
+                "current_term": term_clean,
+                "academic_session": session_clean,
+                "term_start_date": start_date.isoformat(),
+                "term_end_date": end_date.isoformat(),
+                "duration_days": (end_date - start_date).days,
+            }),
+        )
+        db.add(audit)
+        db.commit()
+
+        return True, f"Academic term dates updated successfully for {term_clean} ({session_clean})."
+
+    @staticmethod
+    def calculate_pricing(
+        plan: SubscriptionPlan,
+        billing_cycle: str = "term",
+        fx_rate: Optional[float] = None,
+    ) -> dict:
+        """
+        Calculate subscription pricing for a single term or whole session (3 terms with 10% discount).
+        """
+        if fx_rate is None:
+            fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
+
+        cycle = (billing_cycle or "term").lower()
+        is_session = cycle == "session"
+        terms_count = 3 if is_session else 1
+        discount_percent = 10.0 if is_session else 0.0
+
+        base_cents = plan.price_kobo
+        base_usd = plan.price_dollars
+
+        if is_session:
+            undiscounted_cents = base_cents * 3
+            discount_cents = round(undiscounted_cents * 0.10)
+            final_cents = undiscounted_cents - discount_cents
+
+            undiscounted_usd = round(base_usd * 3, 2)
+            discount_usd = round(undiscounted_usd * 0.10, 2)
+            final_usd = round(undiscounted_usd - discount_usd, 2)
+        else:
+            undiscounted_cents = base_cents
+            discount_cents = 0
+            final_cents = base_cents
+
+            undiscounted_usd = base_usd
+            discount_usd = 0.0
+            final_usd = base_usd
+
+        amount_kobo = ExchangeRateService.convert_cents_to_kobo(final_cents, fx_rate)
+        amount_naira = round(amount_kobo / 100.0, 2)
+
+        undiscounted_kobo = ExchangeRateService.convert_cents_to_kobo(undiscounted_cents, fx_rate)
+        undiscounted_naira = round(undiscounted_kobo / 100.0, 2)
+        naira_savings = round(undiscounted_naira - amount_naira, 2) if is_session else 0.0
+
+        return {
+            "billing_cycle": "session" if is_session else "term",
+            "billing_cycle_display": "Full Academic Session (3 Terms - 10% OFF)" if is_session else "Single Academic Term",
+            "terms_count": terms_count,
+            "discount_percent": discount_percent,
+            "undiscounted_usd": undiscounted_usd,
+            "discount_usd": discount_usd,
+            "final_usd": final_usd,
+            "final_cents": final_cents,
+            "amount_kobo": amount_kobo,
+            "amount_naira": amount_naira,
+            "undiscounted_naira": undiscounted_naira,
+            "naira_savings": naira_savings,
+            "fx_rate": fx_rate,
+        }
 
     @staticmethod
     def is_end_of_period_reached(school: School) -> Tuple[bool, str]:
@@ -287,15 +436,20 @@ class SubscriptionService:
         if not plan:
             return False, f"Plan with ID {payment.plan_id} not found.", None
 
-        # Determine validity duration based on plan's billing interval
-        interval = (plan.billing_interval or "term").lower()
-        if "year" in interval or "annual" in interval:
+        # Determine validity duration based on billing cycle or plan's interval
+        payment_cycle = (payment.billing_cycle or "term").lower()
+        if payment_cycle == "session":
+            # Full academic session covering First, Second, and Third term (~1 academic year)
             duration_days = 365
-        elif "month" in interval:
-            duration_days = 30
         else:
-            # Academic term default (~4 months)
-            duration_days = 120
+            interval = (plan.billing_interval or "term").lower()
+            if "year" in interval or "annual" in interval:
+                duration_days = 365
+            elif "month" in interval:
+                duration_days = 30
+            else:
+                # Academic term default (~4 months)
+                duration_days = 120
 
         now_utc = datetime.now(timezone.utc)
         sub = school.subscription
@@ -314,6 +468,7 @@ class SubscriptionService:
             sub.status = SubscriptionStatus.ACTIVE
             sub.plan_id = plan.id
             sub.auto_renew = True
+            sub.billing_cycle = payment_cycle
         else:
             sub = SchoolSubscription(
                 school_id=school.id,
@@ -321,7 +476,8 @@ class SubscriptionService:
                 status=SubscriptionStatus.ACTIVE,
                 starts_at=now_utc,
                 expires_at=now_utc + timedelta(days=duration_days),
-                auto_renew=True
+                auto_renew=True,
+                billing_cycle=payment_cycle,
             )
             db.add(sub)
             db.flush()
@@ -350,6 +506,8 @@ class SubscriptionService:
                 "amount_naira": payment.amount_naira,
                 "amount_usd": payment.amount_usd,
                 "fx_rate": payment.fx_rate,
+                "billing_cycle": payment_cycle,
+                "discount_percent": payment.discount_percent,
                 "plan_name": plan.name,
                 "plan_code": plan.code,
                 "duration_days": duration_days,

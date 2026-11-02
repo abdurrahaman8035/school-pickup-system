@@ -256,6 +256,16 @@
                             {% endif %}
                         </li>
                         <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">Academic Term & Session:</span>
+                            <span class="fw-semibold text-dark">{{ school.term_display }}</span>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between">
+                            <span class="text-muted">Subscription Coverage:</span>
+                            <span class="badge {% if subscription and subscription.is_session_subscription %}bg-success text-white{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">
+                                {% if subscription and subscription.is_session_subscription %}Full Session (3 Terms &bull; 10% OFF){% else %}Single Term{% endif %}
+                            </span>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between">
                             <span class="text-muted">Term Starts:</span>
                             <span class="fw-semibold">{{ subscription.starts_at.strftime('%B %d, %Y') if subscription and subscription.starts_at else 'N/A' }}</span>
                         </li>

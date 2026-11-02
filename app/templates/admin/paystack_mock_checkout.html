@@ -25,6 +25,11 @@
                     <span class="badge bg-light text-muted border font-monospace">
                         ${{ "{:,.2f}".format(payment.amount_usd) }} USD @ ₦{{ "{:,.2f}".format(payment.fx_rate) }}/$
                     </span>
+                    {% if payment.billing_cycle == 'session' %}
+                    <div class="mt-1">
+                        <span class="badge bg-success text-white">Full Academic Session (3 Terms) &bull; 10% OFF</span>
+                    </div>
+                    {% endif %}
                     {% endif %}
                 </div>
 

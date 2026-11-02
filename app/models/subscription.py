@@ -129,6 +129,7 @@ class SchoolSubscription(Base, TimestampMixin):
     )
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     auto_renew: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    billing_cycle: Mapped[str] = mapped_column(String(50), default="term", nullable=False)
 
     # Relationships
     school: Mapped["School"] = relationship("School", back_populates="subscription")
@@ -138,8 +139,15 @@ class SchoolSubscription(Base, TimestampMixin):
     def plan_type_display(self) -> str:
         """Name of the subscription plan tier or fallback."""
         if self.plan and self.plan.name:
+            if self.is_session_subscription:
+                return f"{self.plan.name} (Full Session)"
             return self.plan.name
         return "Standard Plan"
+
+    @property
+    def is_session_subscription(self) -> bool:
+        """True if the subscription covers the full academic session (3 terms)."""
+        return (self.billing_cycle or "term").lower() == "session"
 
     @property
     def plan_price_formatted(self) -> str:
@@ -301,6 +309,10 @@ class SubscriptionPayment(Base, TimestampMixin):
     amount_usd: Mapped[float] = mapped_column(Float, nullable=False)
     fx_rate: Mapped[float] = mapped_column(Float, nullable=False)
     currency: Mapped[str] = mapped_column(String(10), default="NGN", nullable=False)
+    billing_cycle: Mapped[str] = mapped_column(String(50), default="term", nullable=False)
+    discount_percent: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    original_amount_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    discount_amount_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     status: Mapped[str] = mapped_column(String(50), default="PENDING", index=True, nullable=False)
     gateway: Mapped[str] = mapped_column(String(50), default="PAYSTACK", nullable=False)
     paystack_channel: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)

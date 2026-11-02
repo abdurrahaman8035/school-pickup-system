@@ -1,6 +1,6 @@
 """School administration routes for student management, classes, and guardian authorization."""
 
-from datetime import date
+from datetime import date, datetime
 import json
 from typing import List, Optional
 import uuid
@@ -46,10 +46,12 @@ async def admin_dashboard(
     payment_success: Optional[int] = None,
     payment_ref: Optional[str] = None,
     payment_error: Optional[str] = None,
+    term_success: Optional[int] = None,
+    term_error: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
 ):
-    """School Administrator dashboard overview with subscription and Paystack status."""
+    """School Administrator dashboard overview with subscription, Paystack status, and academic term calendar."""
     school_id = current_user.school_id
     if not school_id:
         raise HTTPException(status_code=400, detail="Administrator not associated with a school.")
@@ -83,11 +85,16 @@ async def admin_dashboard(
     if not subscription and school_id:
         subscription = db.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
 
-    # Live FX Rate and Naira Equivalent
+    # Live FX Rate and Pricing (Term vs Full Session with 10% Discount)
     fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
     plan_naira_equivalent = 0.0
+    term_pricing = None
+    session_pricing = None
+
     if subscription and subscription.plan and subscription.plan.price_dollars > 0:
         plan_naira_equivalent = ExchangeRateService.convert_usd_to_ngn(subscription.plan.price_dollars, fx_rate)
+        term_pricing = SubscriptionService.calculate_pricing(subscription.plan, billing_cycle="term", fx_rate=fx_rate)
+        session_pricing = SubscriptionService.calculate_pricing(subscription.plan, billing_cycle="session", fx_rate=fx_rate)
 
     is_json = request.headers.get("accept", "").startswith("application/json")
     if is_json:
@@ -97,6 +104,8 @@ async def admin_dashboard(
                 "plan_type": subscription.plan_type_display,
                 "plan_name": subscription.plan.name if subscription.plan else "Standard Plan",
                 "plan_code": subscription.plan.code if subscription.plan else None,
+                "billing_cycle": subscription.billing_cycle,
+                "is_session": subscription.is_session_subscription,
                 "status": subscription.status.value if hasattr(subscription.status, "value") else str(subscription.status),
                 "status_display": subscription.status_display,
                 "days_remaining": subscription.days_remaining,
@@ -112,6 +121,8 @@ async def admin_dashboard(
                 "fx_rate_formatted": f"₦{fx_rate:,.2f}",
                 "naira_equivalent": plan_naira_equivalent,
                 "naira_equivalent_formatted": f"₦{plan_naira_equivalent:,.2f}",
+                "term_pricing": term_pricing,
+                "session_pricing": session_pricing,
                 "is_expired": subscription.is_expired,
                 "end_of_period_reached": subscription.end_of_period_reached,
                 "is_period_ended": subscription.is_period_ended,
@@ -121,6 +132,11 @@ async def admin_dashboard(
             "school_id": school_id,
             "school_name": current_user.school.name,
             "school_logo_url": current_user.school.logo_url if current_user.school else None,
+            "current_term": current_user.school.current_term if current_user.school else None,
+            "academic_session": current_user.school.academic_session if current_user.school else None,
+            "term_start_date": current_user.school.term_start_date.isoformat() if current_user.school and current_user.school.term_start_date else None,
+            "term_end_date": current_user.school.term_end_date.isoformat() if current_user.school and current_user.school.term_end_date else None,
+            "term_duration_days": current_user.school.term_duration_days if current_user.school else None,
             "total_students": total_students,
             "total_classes": total_classes,
             "total_staff": total_staff,
@@ -129,6 +145,8 @@ async def admin_dashboard(
             "fx_rate": fx_rate,
             "fx_rate_formatted": f"₦{fx_rate:,.2f}",
             "plan_naira_equivalent": plan_naira_equivalent,
+            "term_pricing": term_pricing,
+            "session_pricing": session_pricing,
             "is_operational": current_user.school.is_operational if current_user.school else True,
             "end_of_period_reached": current_user.school.end_of_period_reached if current_user.school else False,
             "subscription": sub_data
@@ -139,13 +157,18 @@ async def admin_dashboard(
         name="admin/dashboard.html",
         context={
             "current_user": current_user,
+            "school": current_user.school,
             "subscription": subscription,
             "fx_rate": fx_rate,
             "fx_rate_formatted": f"₦{fx_rate:,.2f}",
             "plan_naira_equivalent": plan_naira_equivalent,
+            "term_pricing": term_pricing,
+            "session_pricing": session_pricing,
             "payment_success": payment_success,
             "payment_ref": payment_ref,
             "payment_error": payment_error,
+            "term_success": term_success,
+            "term_error": term_error,
             "is_operational": current_user.school.is_operational if current_user.school else True,
             "is_period_ended": current_user.school.is_period_ended if current_user.school else False,
             "end_of_period_reached": current_user.school.end_of_period_reached if current_user.school else False,
@@ -160,23 +183,121 @@ async def admin_dashboard(
 
 
 # ==========================================
-# 1B. Paystack Subscription Payment Routes
+# 1B. Academic Term Calendar & Schedule
+# ==========================================
+
+@router.post("/term/update")
+async def update_term_schedule(
+    request: Request,
+    current_term: Optional[str] = Form("First Term"),
+    academic_session: Optional[str] = Form("2026/2027"),
+    term_start_date: Optional[str] = Form(None),
+    term_end_date: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """
+    Set academic term start and end dates for the school.
+    Enforces maximum 4-month term duration constraint.
+    """
+    school = current_user.school
+    if not school:
+        raise HTTPException(status_code=400, detail="Administrator not associated with an institution.")
+
+    client_ip = request.client.host if request.client else "127.0.0.1"
+
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            body = await request.json()
+            current_term = body.get("current_term", current_term or "First Term")
+            academic_session = body.get("academic_session", academic_session or "2026/2027")
+            term_start_date = body.get("term_start_date", term_start_date)
+            term_end_date = body.get("term_end_date", term_end_date)
+        except Exception:
+            pass
+
+    if not term_start_date or not term_end_date:
+        err = "Both term start date and end date are required."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/admin/dashboard?term_error={quote_plus(err)}", status_code=303)
+
+    try:
+        d_start = datetime.strptime(term_start_date.strip(), "%Y-%m-%d").date()
+    except Exception:
+        err = "Invalid term start date format. Please use YYYY-MM-DD."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/admin/dashboard?term_error={quote_plus(err)}", status_code=303)
+
+    try:
+        d_end = datetime.strptime(term_end_date.strip(), "%Y-%m-%d").date()
+    except Exception:
+        err = "Invalid term end date format. Please use YYYY-MM-DD."
+        if is_json:
+            raise HTTPException(status_code=400, detail=err)
+        return RedirectResponse(url=f"/admin/dashboard?term_error={quote_plus(err)}", status_code=303)
+
+    ok, msg = SubscriptionService.update_school_term_dates(
+        db=db,
+        school_id=school.id,
+        current_term=current_term,
+        academic_session=academic_session,
+        start_date=d_start,
+        end_date=d_end,
+        actor_user_id=current_user.id,
+        ip_address=client_ip
+    )
+
+    if not ok:
+        if is_json:
+            raise HTTPException(status_code=400, detail=msg)
+        return RedirectResponse(url=f"/admin/dashboard?term_error={quote_plus(msg)}", status_code=303)
+
+    if is_json:
+        return {
+            "status": "success",
+            "message": msg,
+            "current_term": school.current_term,
+            "academic_session": school.academic_session,
+            "term_start_date": school.term_start_date.isoformat() if school.term_start_date else None,
+            "term_end_date": school.term_end_date.isoformat() if school.term_end_date else None,
+            "term_duration_days": school.term_duration_days,
+        }
+
+    return RedirectResponse(url="/admin/dashboard?term_success=1", status_code=303)
+
+
+# ==========================================
+# 1C. Paystack Subscription Payment Routes
 # ==========================================
 
 @router.post("/subscription/paystack/initialize")
 async def paystack_initialize(
     request: Request,
     plan_id: Optional[int] = Form(None),
+    billing_cycle: Optional[str] = Form("term"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
 ):
     """
     Initialize a Paystack payment session for the school's subscription.
-    Converts USD plan price to NGN using the current live exchange rate.
+    Supports single term or whole session (3 terms: 1st, 2nd, and 3rd) with 10% discount.
+    Converts USD price to NGN using the current live exchange rate.
     """
     school = current_user.school
     if not school:
         raise HTTPException(status_code=400, detail="User is not associated with an institution.")
+
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json and not plan_id and request.headers.get("content-type", "").startswith("application/json"):
+        try:
+            body = await request.json()
+            plan_id = body.get("plan_id")
+            billing_cycle = body.get("billing_cycle", billing_cycle or "term")
+        except Exception:
+            pass
 
     sub = school.subscription
     target_plan = None
@@ -193,11 +314,21 @@ async def paystack_initialize(
     if target_plan.price_kobo <= 0:
         raise HTTPException(status_code=400, detail="This plan has custom pricing. Please contact platform support.")
 
-    # Calculate live Naira and kobo amount using live FX rate
+    # Calculate pricing with support for full session 10% discount and live FX rate
     fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
-    amount_kobo = ExchangeRateService.convert_cents_to_kobo(target_plan.price_kobo, fx_rate)
-    amount_naira = round(amount_kobo / 100.0, 2)
-    amount_usd = target_plan.price_dollars
+    pricing = SubscriptionService.calculate_pricing(
+        target_plan,
+        billing_cycle=billing_cycle or "term",
+        fx_rate=fx_rate
+    )
+
+    amount_kobo = pricing["amount_kobo"]
+    amount_naira = pricing["amount_naira"]
+    amount_usd = pricing["final_usd"]
+    discount_percent = pricing["discount_percent"]
+    original_usd = pricing["undiscounted_usd"]
+    discount_usd = pricing["discount_usd"]
+    cycle = pricing["billing_cycle"]
 
     reference = f"PSK_{uuid.uuid4().hex[:14].upper()}"
     base_url = str(request.base_url).rstrip("/")
@@ -214,6 +345,10 @@ async def paystack_initialize(
         amount_usd=amount_usd,
         fx_rate=fx_rate,
         currency="NGN",
+        billing_cycle=cycle,
+        discount_percent=discount_percent,
+        original_amount_usd=original_usd,
+        discount_amount_usd=discount_usd,
         status="PENDING",
         gateway="PAYSTACK",
         metadata_json=json.dumps({
@@ -223,6 +358,12 @@ async def paystack_initialize(
             "plan_id": target_plan.id,
             "plan_name": target_plan.name,
             "plan_code": target_plan.code,
+            "billing_cycle": cycle,
+            "terms_count": pricing["terms_count"],
+            "discount_percent": discount_percent,
+            "discount_usd": discount_usd,
+            "original_usd": original_usd,
+            "terms_covered": ["First Term", "Second Term", "Third Term"] if cycle == "session" else [school.current_term or "First Term"],
             "admin_email": current_user.email,
             "fx_rate": fx_rate,
             "usd_amount": amount_usd,
@@ -237,14 +378,19 @@ async def paystack_initialize(
         amount_kobo=amount_kobo,
         callback_url=callback_url,
         reference=reference,
-        metadata={"school_id": school.id, "plan_id": target_plan.id, "school_code": school.code}
+        metadata={
+            "school_id": school.id,
+            "plan_id": target_plan.id,
+            "school_code": school.code,
+            "billing_cycle": cycle,
+            "discount_percent": discount_percent,
+        }
     )
 
     auth_url = paystack_res.get("data", {}).get("authorization_url")
     if not auth_url:
         raise HTTPException(status_code=502, detail="Failed to obtain Paystack checkout URL.")
 
-    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
     if is_json:
         return {
             "status": "success",
@@ -252,6 +398,11 @@ async def paystack_initialize(
             "reference": reference,
             "amount_naira": amount_naira,
             "amount_kobo": amount_kobo,
+            "amount_usd": amount_usd,
+            "original_amount_usd": original_usd,
+            "discount_percent": discount_percent,
+            "discount_amount_usd": discount_usd,
+            "billing_cycle": cycle,
             "fx_rate": fx_rate,
             "plan_name": target_plan.name
         }

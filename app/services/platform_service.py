@@ -393,6 +393,10 @@ class PlatformService:
             timezone=timezone_str or "Africa/Lagos",
             is_active=True,
             logo_url=logo_url.strip() if logo_url else None,
+            current_term="First Term",
+            academic_session="2026/2027",
+            term_start_date=starts_at.date(),
+            term_end_date=expires_at.date(),
         )
         db.add(new_school)
         db.flush()
@@ -405,6 +409,7 @@ class PlatformService:
             starts_at=starts_at,
             expires_at=expires_at,
             auto_renew=True,
+            billing_cycle="term",
         )
         db.add(sub)
         db.flush()

@@ -1,7 +1,8 @@
 """School and tenant settings models."""
 
+from datetime import date
 from typing import List, Optional, TYPE_CHECKING
-from sqlalchemy import String, Boolean, Text, ForeignKey, UniqueConstraint
+from sqlalchemy import String, Boolean, Text, ForeignKey, UniqueConstraint, Date
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -29,6 +30,12 @@ class School(Base, TimestampMixin):
     timezone: Mapped[str] = mapped_column(String(100), default="Africa/Lagos", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     logo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+    # Academic Term & Session Schedule
+    current_term: Mapped[Optional[str]] = mapped_column(String(50), default="First Term", nullable=True)
+    academic_session: Mapped[Optional[str]] = mapped_column(String(50), default="2026/2027", nullable=True)
+    term_start_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    term_end_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
     # Relationships
     users: Mapped[List["User"]] = relationship(
@@ -95,6 +102,32 @@ class School(Base, TimestampMixin):
     def end_of_period_reached(self) -> bool:
         """Alias for is_period_ended."""
         return self.is_period_ended
+
+    @property
+    def term_duration_days(self) -> Optional[int]:
+        """Number of calendar days for the current configured term."""
+        if self.term_start_date and self.term_end_date:
+            return (self.term_end_date - self.term_start_date).days
+        return None
+
+    @property
+    def term_start_date_formatted(self) -> str:
+        if self.term_start_date:
+            return self.term_start_date.strftime("%d %B %Y")
+        return "Not Set"
+
+    @property
+    def term_end_date_formatted(self) -> str:
+        if self.term_end_date:
+            return self.term_end_date.strftime("%d %B %Y")
+        return "Not Set"
+
+    @property
+    def term_display(self) -> str:
+        """Display label for term and session, e.g. 'First Term (2026/2027)'."""
+        term = self.current_term or "First Term"
+        session = self.academic_session or "2026/2027"
+        return f"{term} ({session})"
 
     def __repr__(self) -> str:
         return f"<School id={self.id} code='{self.code}' name='{self.name}'>"
