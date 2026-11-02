@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}Paystack Secure Checkout &bull; SchoolPass{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4">
+    <div class="col-12 col-md-8 col-lg-6 col-xl-5">
+        <div class="card border-0 shadow-lg rounded-4 overflow-hidden">
+            <!-- Header with Paystack branding -->
+            <div class="p-4 text-white text-center" style="background: linear-gradient(135deg, #09a5db 0%, #001f3f 100%);">
+                <div class="d-inline-flex align-items-center justify-content-center bg-white rounded-3 p-2 mb-2 shadow-sm" style="width: 52px; height: 52px;">
+                    <i class="bi bi-credit-card-2-front-fill text-primary fs-3"></i>
+                </div>
+                <h4 class="fw-bold mb-1">Paystack Checkout</h4>
+                <span class="badge bg-white text-dark border font-monospace px-2.5 py-1">Sandbox / Test Gateway</span>
+            </div>
+
+            <div class="card-body p-4 p-md-5">
+                <div class="text-center mb-4">
+                    <span class="text-muted small text-uppercase fw-bold" style="letter-spacing: 0.05em;">AMOUNT DUE</span>
+                    <div class="display-6 fw-bold text-dark font-monospace mb-1">
+                        ₦{{ "{:,.2f}".format(amount_naira) }}
+                    </div>
+                    {% if payment and payment.amount_usd %}
+                    <span class="badge bg-light text-muted border font-monospace">
+                        ${{ "{:,.2f}".format(payment.amount_usd) }} USD @ ₦{{ "{:,.2f}".format(payment.fx_rate) }}/$
+                    </span>
+                    {% endif %}
+                </div>
+
+                <div class="list-group list-group-flush border rounded-3 mb-4">
+                    <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
+                        <span class="small text-muted">Merchant</span>
+                        <span class="small fw-bold text-dark">SchoolPass Global</span>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
+                        <span class="small text-muted">Institution</span>
+                        <span class="small fw-semibold text-dark">{{ current_user.school.name }}</span>
+                    </div>
+                    {% if payment and payment.plan %}
+                    <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
+                        <span class="small text-muted">Plan Tier</span>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ payment.plan.name }}</span>
+                    </div>
+                    {% endif %}
+                    <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
+                        <span class="small text-muted">Reference</span>
+                        <span class="small font-monospace text-muted">{{ reference }}</span>
+                    </div>
+                    <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
+                        <span class="small text-muted">Admin Account</span>
+                        <span class="small text-dark">{{ current_user.email }}</span>
+                    </div>
+                </div>
+
+                <!-- Simulation Form -->
+                <form method="POST" action="/admin/subscription/paystack/mock-complete">
+                    <input type="hidden" name="reference" value="{{ reference }}">
+
+                    <div class="d-grid gap-2 mb-3">
+                        <button type="submit" name="action" value="success" class="btn btn-success btn-lg fw-bold shadow-sm d-flex align-items-center justify-content-center gap-2">
+                            <i class="bi bi-check-circle-fill"></i> Simulate Successful Payment
+                        </button>
+                        <button type="submit" name="action" value="cancel" class="btn btn-outline-secondary d-flex align-items-center justify-content-center gap-2">
+                            <i class="bi bi-x-circle"></i> Cancel Payment
+                        </button>
+                    </div>
+                </form>
+
+                <div class="text-center text-muted small mt-3">
+                    <i class="bi bi-shield-check text-success me-1"></i> Simulated end-to-end sandbox flow &bull; Instant activation
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

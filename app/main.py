@@ -46,6 +46,14 @@ async def lifespan(app: FastAPI):
     """Application lifecycle management for startup, background monitoring, and graceful shutdown."""
     logger.info("Starting %s v%s in %s mode", settings.APP_NAME, settings.APP_VERSION, settings.ENVIRONMENT)
     
+    # Ensure all database tables exist
+    try:
+        from app.database import engine
+        from app.models.base import Base
+        Base.metadata.create_all(bind=engine)
+    except Exception as e:
+        logger.error("Database schema check failed: %s", e)
+
     # Auto-suspend schools with used-up subscription plans or period ended on startup
     try:
         from app.database import SessionLocal

@@ -33,6 +33,35 @@
     </div>
 </div>
 
+{% if payment_success %}
+<div class="alert alert-success alert-dismissible fade show d-flex align-items-center gap-3 p-3.5 mb-4 rounded-3 shadow-sm border-success" role="alert">
+    <div class="fs-2 text-success">
+        <i class="bi bi-check-circle-fill"></i>
+    </div>
+    <div class="flex-grow-1">
+        <h5 class="alert-heading fw-bold mb-1">Subscription Payment Successful!</h5>
+        <p class="mb-0 small">
+            Your payment has been successfully verified via Paystack and your school's subscription is now fully active. All platform operations are enabled.
+            {% if payment_ref %}<span class="badge bg-light text-dark border font-monospace ms-1">Ref: {{ payment_ref }}</span>{% endif %}
+        </p>
+    </div>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
+
+{% if payment_error %}
+<div class="alert alert-danger alert-dismissible fade show d-flex align-items-center gap-3 p-3.5 mb-4 rounded-3 shadow-sm border-danger" role="alert">
+    <div class="fs-2 text-danger">
+        <i class="bi bi-x-circle-fill"></i>
+    </div>
+    <div class="flex-grow-1">
+        <h5 class="alert-heading fw-bold mb-1">Payment Unsuccessful</h5>
+        <p class="mb-0 small">{{ payment_error }}</p>
+    </div>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
+
 {% if not is_operational %}
 <div class="alert alert-danger border-danger shadow-sm d-flex align-items-center gap-3 p-3.5 mb-4" role="alert">
     <div class="fs-2 text-danger">
@@ -254,10 +283,15 @@
                     {% endif %}
                 </div>
                 <div class="h4 fw-bold text-dark mb-1">{{ subscription.plan_type_display }}</div>
-                <div class="d-flex align-items-baseline gap-1 mb-1">
+                <div class="d-flex align-items-baseline gap-2 mb-1 flex-wrap">
                     <span class="fs-4 fw-bold text-primary">{{ subscription.plan_price_formatted }}</span>
                     {% if subscription.plan and subscription.plan.billing_interval and subscription.plan.price_kobo > 0 %}
                     <span class="text-muted small">/ {{ subscription.plan.billing_interval }}</span>
+                    {% endif %}
+                    {% if plan_naira_equivalent and plan_naira_equivalent > 0 %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle font-monospace px-2 py-1">
+                        ≈ ₦{{ "{:,.2f}".format(plan_naira_equivalent) }}
+                    </span>
                     {% endif %}
                 </div>
                 {% if subscription.plan and subscription.plan.capacity_display %}
@@ -268,10 +302,36 @@
                 {% endif %}
             </div>
 
+            <!-- Live FX Rate and Plan Metrics -->
             <div class="d-flex flex-column gap-2 mb-3">
+                <!-- Current Live FX Rate -->
                 <div class="d-flex justify-content-between align-items-center p-2 rounded-2 border bg-white">
                     <span class="small text-muted d-flex align-items-center gap-1.5">
-                        <i class="bi bi-currency-dollar text-secondary"></i>Plan Charge:
+                        <i class="bi bi-arrow-left-right text-primary"></i>Current FX Rate (Live):
+                    </span>
+                    <span class="small fw-bold text-dark font-monospace d-inline-flex align-items-center gap-1.5">
+                        <span class="pulse-dot pulse-dot-success" style="width: 7px; height: 7px;"></span>
+                        $1.00 = ₦{{ "{:,.2f}".format(fx_rate) }}
+                    </span>
+                </div>
+
+                <!-- Calculated Naira Equivalent -->
+                <div class="d-flex justify-content-between align-items-center p-2 rounded-2 border bg-light-subtle">
+                    <span class="small text-muted d-flex align-items-center gap-1.5">
+                        <i class="bi bi-cash-stack text-success"></i>Naira Equivalent:
+                    </span>
+                    <span class="small fw-bold text-success font-monospace">
+                        {% if plan_naira_equivalent and plan_naira_equivalent > 0 %}
+                        ₦{{ "{:,.2f}".format(plan_naira_equivalent) }}{% if subscription.plan and subscription.plan.billing_interval %} / {{ subscription.plan.billing_interval }}{% endif %}
+                        {% else %}
+                        Custom Quote
+                        {% endif %}
+                    </span>
+                </div>
+
+                <div class="d-flex justify-content-between align-items-center p-2 rounded-2 border bg-white">
+                    <span class="small text-muted d-flex align-items-center gap-1.5">
+                        <i class="bi bi-currency-dollar text-secondary"></i>Plan Charge (USD):
                     </span>
                     <span class="small fw-bold text-dark">
                         {{ subscription.plan_price_display }}
@@ -301,6 +361,28 @@
                 </div>
             </div>
 
+            <!-- Pay with Paystack Button -->
+            {% if subscription.plan and subscription.plan.price_kobo > 0 %}
+            <div class="mb-3">
+                <button type="button" 
+                        class="btn btn-success w-100 shadow-sm fw-bold d-flex align-items-center justify-content-center gap-2 py-2" 
+                        data-bs-toggle="modal" 
+                        data-bs-target="#paystackPaymentModal">
+                    <i class="bi bi-credit-card-2-front-fill"></i>
+                    {% if not is_operational %}
+                        Pay & Activate Plan (Paystack)
+                    {% else %}
+                        Pay / Renew Subscription (Paystack)
+                    {% endif %}
+                </button>
+                <div class="text-center mt-1.5">
+                    <span class="text-muted" style="font-size: 0.72rem;">
+                        <i class="bi bi-shield-lock-fill text-success me-1"></i>Secured by Paystack &bull; Instant activation
+                    </span>
+                </div>
+            </div>
+            {% endif %}
+
             {% if not is_operational %}
             <div class="alert alert-danger py-2.5 px-3 mb-0 small d-flex align-items-start gap-2">
                 <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-0.5"></i>
@@ -328,4 +410,73 @@
         </div>
     </div>
 </div>
+
+<!-- Paystack Payment Modal -->
+{% if subscription and subscription.plan and subscription.plan.price_kobo > 0 %}
+<div class="modal fade" id="paystackPaymentModal" tabindex="-1" aria-labelledby="paystackPaymentModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header border-bottom py-3 px-4" style="background: linear-gradient(135deg, #09a5db 0%, #001f3f 100%); color: #ffffff;">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="bg-white rounded-2 p-1.5 d-flex align-items-center justify-content-center" style="width: 34px; height: 34px;">
+                        <i class="bi bi-credit-card-2-front-fill text-primary fs-5"></i>
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0" id="paystackPaymentModalLabel">Pay with Paystack</h5>
+                        <small class="text-white-50" style="font-size: 0.72rem;">Secure Institutional Checkout</small>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="/admin/subscription/paystack/initialize">
+                <input type="hidden" name="plan_id" value="{{ subscription.plan.id }}">
+                <div class="modal-body p-4">
+                    <div class="card bg-light border-0 p-3 mb-3 rounded-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-muted small">Institution:</span>
+                            <strong class="text-dark">{{ current_user.school.name }}</strong>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-muted small">Subscription Tier:</span>
+                            <span class="badge bg-primary text-white font-monospace">{{ subscription.plan_type_display }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-muted small">Plan Price (USD):</span>
+                            <span class="fw-bold text-dark font-monospace">{{ subscription.plan_price_formatted }}{% if subscription.plan.billing_interval %} / {{ subscription.plan.billing_interval }}{% endif %}</span>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="text-muted small">Live FX Rate:</span>
+                            <span class="fw-bold text-primary font-monospace d-inline-flex align-items-center gap-1">
+                                <span class="pulse-dot pulse-dot-success" style="width: 6px; height: 6px;"></span>
+                                $1.00 = ₦{{ "{:,.2f}".format(fx_rate) }}
+                            </span>
+                        </div>
+                        <hr class="my-2">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <span class="fw-bold text-dark d-block">Amount Payable (NGN):</span>
+                                <small class="text-muted" style="font-size: 0.72rem;">Calculated at current live market rate</small>
+                            </div>
+                            <span class="fs-4 fw-bold text-success font-monospace">₦{{ "{:,.2f}".format(plan_naira_equivalent) }}</span>
+                        </div>
+                    </div>
+
+                    <div class="small text-muted mb-1 d-flex align-items-start gap-2">
+                        <i class="bi bi-shield-check text-success fs-5 flex-shrink-0 mt-0.5"></i>
+                        <div>
+                            Payment will be securely processed in Nigerian Naira (NGN) via Paystack. Upon confirmation, your school's subscription and all drop-off/pickup features will be instantly activated.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top py-2.5 px-4">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-success fw-bold px-4 shadow-sm d-flex align-items-center gap-2">
+                        <i class="bi bi-lock-fill"></i> Proceed to Paystack
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}

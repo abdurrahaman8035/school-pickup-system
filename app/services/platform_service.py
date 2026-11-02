@@ -19,6 +19,7 @@ from app.models.attendance import ArrivalRecord, PickupRecord
 from app.models.qr_pass import QRPass
 from app.models.audit import AuditLog
 from app.security.hashing import hash_password
+from app.services.exchange_rate_service import ExchangeRateService
 from app.services.student_service import sanitize_csv_field
 
 
@@ -149,6 +150,10 @@ class PlatformService:
             .all()
         )
 
+        fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
+        total_mrr_dollars = total_mrr_cents / 100.0
+        total_mrr_naira = round(total_mrr_dollars * fx_rate, 2)
+
         return {
             "total_schools": total_schools,
             "active_schools": active_schools,
@@ -161,9 +166,11 @@ class PlatformService:
             "total_arrivals_today": total_arrivals_today,
             "total_pickups_today": total_pickups_today,
             "total_mrr_cents": total_mrr_cents,
-            "total_mrr_dollars": total_mrr_cents // 100,
-            "total_mrr_kobo": total_mrr_cents,
-            "total_mrr_naira": total_mrr_cents // 100,
+            "total_mrr_dollars": int(total_mrr_dollars) if total_mrr_dollars.is_integer() else round(total_mrr_dollars, 2),
+            "total_mrr_kobo": int(round(total_mrr_naira * 100)),
+            "total_mrr_naira": total_mrr_naira,
+            "fx_rate": fx_rate,
+            "fx_rate_formatted": f"₦{fx_rate:,.2f}",
             "plan_breakdown": plan_breakdown,
             "recent_schools": recent_schools,
             "recent_audits": recent_audits,

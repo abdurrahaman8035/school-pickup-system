@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from app.models.qr_pass import QRPass
     from app.models.attendance import ArrivalRecord, PickupRecord
     from app.models.audit import AuditLog
-    from app.models.subscription import SchoolSubscription
+    from app.models.subscription import SchoolSubscription, SubscriptionPayment
 
 
 class School(Base, TimestampMixin):
@@ -57,6 +57,9 @@ class School(Base, TimestampMixin):
     )
     subscription: Mapped[Optional["SchoolSubscription"]] = relationship(
         "SchoolSubscription", back_populates="school", uselist=False, cascade="all, delete-orphan"
+    )
+    payments: Mapped[List["SubscriptionPayment"]] = relationship(
+        "SubscriptionPayment", back_populates="school", cascade="all, delete-orphan"
     )
 
     @property

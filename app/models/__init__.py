@@ -6,6 +6,7 @@ from app.models.subscription import (
     SubscriptionPlan,
     SchoolSubscription,
     SubscriptionStatus,
+    SubscriptionPayment,
 )
 from app.models.user import (
     User,
@@ -40,6 +41,7 @@ __all__ = [
     "SubscriptionPlan",
     "SchoolSubscription",
     "SubscriptionStatus",
+    "SubscriptionPayment",
     "User",
     "UserRole",
     "StaffProfile",

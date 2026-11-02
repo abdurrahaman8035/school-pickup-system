@@ -6,7 +6,7 @@ has reached the end of its subscription period or used up its subscription plan
 and automatically suspending non-operational schools.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import json
 import logging
 from typing import List, Optional, Tuple
@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models.audit import AuditLog
 from app.models.school import School
-from app.models.subscription import SchoolSubscription, SubscriptionStatus
+from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus, SubscriptionPayment
 
 logger = logging.getLogger("school_pickup.subscription_service")
 
@@ -258,3 +258,106 @@ class SubscriptionService:
                 suspended_schools.append(school)
 
         return suspended_schools
+
+    @staticmethod
+    def process_successful_payment(
+        db: Session,
+        school_id: int,
+        payment_reference: str,
+        channel: Optional[str] = "paystack",
+        actor_user_id: Optional[int] = None,
+        ip_address: str = "127.0.0.1",
+    ) -> Tuple[bool, str, Optional[SchoolSubscription]]:
+        """
+        Process a successfully verified Paystack payment:
+        1. Mark SubscriptionPayment as SUCCESS.
+        2. Activate or renew the school's SchoolSubscription.
+        3. Ensure school.is_active = True and operational.
+        4. Record SUBSCRIPTION_PAYMENT_SUCCESS in AuditLog.
+        """
+        payment = db.query(SubscriptionPayment).filter_by(reference=payment_reference).first()
+        if not payment:
+            return False, f"Payment record for reference '{payment_reference}' not found.", None
+
+        school = db.query(School).filter_by(id=school_id).first()
+        if not school:
+            return False, f"School with ID {school_id} not found.", None
+
+        plan = db.query(SubscriptionPlan).filter_by(id=payment.plan_id).first()
+        if not plan:
+            return False, f"Plan with ID {payment.plan_id} not found.", None
+
+        # Determine validity duration based on plan's billing interval
+        interval = (plan.billing_interval or "term").lower()
+        if "year" in interval or "annual" in interval:
+            duration_days = 365
+        elif "month" in interval:
+            duration_days = 30
+        else:
+            # Academic term default (~4 months)
+            duration_days = 120
+
+        now_utc = datetime.now(timezone.utc)
+        sub = school.subscription
+
+        if sub:
+            # If current subscription is still active and has future expiration, add to it
+            sub_exp = None
+            if sub.expires_at:
+                sub_exp = sub.expires_at if sub.expires_at.tzinfo else sub.expires_at.replace(tzinfo=timezone.utc)
+
+            if sub_exp and sub_exp > now_utc and not sub.is_expired:
+                sub.expires_at = sub_exp + timedelta(days=duration_days)
+            else:
+                sub.expires_at = now_utc + timedelta(days=duration_days)
+
+            sub.status = SubscriptionStatus.ACTIVE
+            sub.plan_id = plan.id
+            sub.auto_renew = True
+        else:
+            sub = SchoolSubscription(
+                school_id=school.id,
+                plan_id=plan.id,
+                status=SubscriptionStatus.ACTIVE,
+                starts_at=now_utc,
+                expires_at=now_utc + timedelta(days=duration_days),
+                auto_renew=True
+            )
+            db.add(sub)
+            db.flush()
+
+        # Update payment record
+        payment.status = "SUCCESS"
+        payment.paid_at = now_utc
+        payment.subscription_id = sub.id
+        if channel:
+            payment.paystack_channel = channel
+
+        # Re-activate school tenant
+        school.is_active = True
+
+        # Audit log entry
+        audit = AuditLog(
+            school_id=school.id,
+            actor_user_id=actor_user_id,
+            event_type="SUBSCRIPTION_PAYMENT_SUCCESS",
+            target_type="SchoolSubscription",
+            target_id=str(sub.id),
+            ip_address=ip_address,
+            details_json=json.dumps({
+                "action": "paystack_payment_success",
+                "reference": payment_reference,
+                "amount_naira": payment.amount_naira,
+                "amount_usd": payment.amount_usd,
+                "fx_rate": payment.fx_rate,
+                "plan_name": plan.name,
+                "plan_code": plan.code,
+                "duration_days": duration_days,
+                "new_expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
+            }),
+        )
+        db.add(audit)
+
+        db.commit()
+        logger.info("Successfully activated subscription for school '%s' (%s) via Paystack reference %s", school.name, school.code, payment_reference)
+        return True, "Payment verified and subscription activated successfully.", sub

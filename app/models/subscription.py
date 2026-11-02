@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional, TYPE_CHECKING
-from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Text, Float
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
@@ -278,3 +278,44 @@ class SchoolSubscription(Base, TimestampMixin):
 
     def __repr__(self) -> str:
         return f"<SchoolSubscription school_id={self.school_id} status='{self.status}'>"
+
+
+class SubscriptionPayment(Base, TimestampMixin):
+    """Ledger of subscription payments made via Paystack or other gateways."""
+
+    __tablename__ = "subscription_payments"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    school_id: Mapped[int] = mapped_column(
+        ForeignKey("schools.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    subscription_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("school_subscriptions.id", ondelete="SET NULL"), nullable=True
+    )
+    plan_id: Mapped[int] = mapped_column(
+        ForeignKey("subscription_plans.id", ondelete="RESTRICT"), nullable=False
+    )
+    reference: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    amount_kobo: Mapped[int] = mapped_column(Integer, nullable=False)  # in kobo for Paystack
+    amount_naira: Mapped[float] = mapped_column(Float, nullable=False)
+    amount_usd: Mapped[float] = mapped_column(Float, nullable=False)
+    fx_rate: Mapped[float] = mapped_column(Float, nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), default="NGN", nullable=False)
+    status: Mapped[str] = mapped_column(String(50), default="PENDING", index=True, nullable=False)
+    gateway: Mapped[str] = mapped_column(String(50), default="PAYSTACK", nullable=False)
+    paystack_channel: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    metadata_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    # Relationships
+    school: Mapped["School"] = relationship("School", back_populates="payments")
+    plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan")
+    subscription: Mapped[Optional["SchoolSubscription"]] = relationship("SchoolSubscription")
+
+    @property
+    def is_success(self) -> bool:
+        return self.status == "SUCCESS"
+
+    def __repr__(self) -> str:
+        return f"<SubscriptionPayment id={self.id} school_id={self.school_id} ref='{self.reference}' amount=₦{self.amount_naira:.2f} status='{self.status}'>"
+

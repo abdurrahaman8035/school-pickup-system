@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # Timezone (Defaulting to Africa/Lagos for Nigerian market)
     DEFAULT_TIMEZONE: str = "Africa/Lagos"
 
+    # Paystack Payment Gateway & Live FX Rate Configuration
+    PAYSTACK_SECRET_KEY: str = "sk_test_mock_secret_key"
+    PAYSTACK_PUBLIC_KEY: str = "pk_test_mock_public_key"
+    PAYSTACK_MOCK_MODE: bool = True
+    DEFAULT_USD_NGN_RATE: float = 1350.00
+    EXCHANGE_RATE_API_URL: str = "https://open.er-api.com/v6/latest/USD"
+
     @property
     def cors_origins_list(self) -> List[str]:
         """Parse CORS origins into a list of strings."""

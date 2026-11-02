@@ -75,6 +75,8 @@ async def platform_dashboard(
                 "total_pickups_today": metrics["total_pickups_today"],
                 "total_mrr_dollars": metrics["total_mrr_dollars"],
                 "total_mrr_naira": metrics["total_mrr_naira"],
+                "fx_rate": metrics.get("fx_rate", 1350.0),
+                "fx_rate_formatted": metrics.get("fx_rate_formatted", "₦1,350.00"),
             }
         })
 
@@ -85,6 +87,8 @@ async def platform_dashboard(
             "request": request,
             "current_user": current_user,
             "metrics": metrics,
+            "fx_rate": metrics.get("fx_rate", 1350.0),
+            "fx_rate_formatted": metrics.get("fx_rate_formatted", "₦1,350.00"),
             "success": success,
             "error": error,
         }
@@ -664,6 +668,8 @@ async def list_subscription_plans(
 ):
     """List all available platform subscription tiers."""
     plans = PlatformService.list_plans(db)
+    from app.services.exchange_rate_service import ExchangeRateService
+    fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
 
     accept = request.headers.get("accept", "")
     if accept.startswith("application/json") or request.query_params.get("format") == "json":
@@ -676,6 +682,8 @@ async def list_subscription_plans(
             "request": request,
             "current_user": current_user,
             "plans": plans,
+            "fx_rate": fx_rate,
+            "fx_rate_formatted": f"₦{fx_rate:,.2f}",
             "success": success,
             "error": error,
         }

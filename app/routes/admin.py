@@ -1,7 +1,9 @@
 """School administration routes for student management, classes, and guardian authorization."""
 
 from datetime import date
+import json
 from typing import List, Optional
+import uuid
 from urllib.parse import quote_plus
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -13,7 +15,7 @@ from app.dependencies import require_role, verify_school_access
 from app.models.user import User, UserRole, ParentProfile
 from app.models.student import Student, ClassGroup, GuardianRelationshipType, StudentGuardian
 from app.models.attendance import ArrivalRecord, ArrivalStatus
-from app.models.subscription import SchoolSubscription
+from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionPayment
 from app.schemas.student import (
     StudentCreateRequest,
     StudentUpdateRequest,
@@ -26,6 +28,9 @@ from app.services.student_service import StudentService
 from app.services.guardian_service import GuardianService
 from app.services.reporting_service import ReportingService
 from app.services.staff_service import StaffService
+from app.services.exchange_rate_service import ExchangeRateService
+from app.services.paystack_service import PaystackService
+from app.services.subscription_service import SubscriptionService
 
 router = APIRouter(prefix="/admin", tags=["School Administration"])
 templates = Jinja2Templates(directory="app/templates")
@@ -38,10 +43,13 @@ templates = Jinja2Templates(directory="app/templates")
 @router.get("/dashboard")
 async def admin_dashboard(
     request: Request,
+    payment_success: Optional[int] = None,
+    payment_ref: Optional[str] = None,
+    payment_error: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
 ):
-    """School Administrator dashboard overview."""
+    """School Administrator dashboard overview with subscription and Paystack status."""
     school_id = current_user.school_id
     if not school_id:
         raise HTTPException(status_code=400, detail="Administrator not associated with a school.")
@@ -75,6 +83,12 @@ async def admin_dashboard(
     if not subscription and school_id:
         subscription = db.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
 
+    # Live FX Rate and Naira Equivalent
+    fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
+    plan_naira_equivalent = 0.0
+    if subscription and subscription.plan and subscription.plan.price_dollars > 0:
+        plan_naira_equivalent = ExchangeRateService.convert_usd_to_ngn(subscription.plan.price_dollars, fx_rate)
+
     is_json = request.headers.get("accept", "").startswith("application/json")
     if is_json:
         sub_data = None
@@ -94,6 +108,10 @@ async def admin_dashboard(
                 "price_formatted": subscription.plan_price_formatted,
                 "price_display": subscription.plan_price_display,
                 "billing_interval": subscription.plan.billing_interval if subscription.plan else "term",
+                "fx_rate": fx_rate,
+                "fx_rate_formatted": f"₦{fx_rate:,.2f}",
+                "naira_equivalent": plan_naira_equivalent,
+                "naira_equivalent_formatted": f"₦{plan_naira_equivalent:,.2f}",
                 "is_expired": subscription.is_expired,
                 "end_of_period_reached": subscription.end_of_period_reached,
                 "is_period_ended": subscription.is_period_ended,
@@ -108,6 +126,9 @@ async def admin_dashboard(
             "total_staff": total_staff,
             "total_guardians": total_guardians,
             "on_campus_count": on_campus_count,
+            "fx_rate": fx_rate,
+            "fx_rate_formatted": f"₦{fx_rate:,.2f}",
+            "plan_naira_equivalent": plan_naira_equivalent,
             "is_operational": current_user.school.is_operational if current_user.school else True,
             "end_of_period_reached": current_user.school.end_of_period_reached if current_user.school else False,
             "subscription": sub_data
@@ -119,6 +140,12 @@ async def admin_dashboard(
         context={
             "current_user": current_user,
             "subscription": subscription,
+            "fx_rate": fx_rate,
+            "fx_rate_formatted": f"₦{fx_rate:,.2f}",
+            "plan_naira_equivalent": plan_naira_equivalent,
+            "payment_success": payment_success,
+            "payment_ref": payment_ref,
+            "payment_error": payment_error,
             "is_operational": current_user.school.is_operational if current_user.school else True,
             "is_period_ended": current_user.school.is_period_ended if current_user.school else False,
             "end_of_period_reached": current_user.school.end_of_period_reached if current_user.school else False,
@@ -130,6 +157,193 @@ async def admin_dashboard(
             "recent_students": recent_students
         }
     )
+
+
+# ==========================================
+# 1B. Paystack Subscription Payment Routes
+# ==========================================
+
+@router.post("/subscription/paystack/initialize")
+async def paystack_initialize(
+    request: Request,
+    plan_id: Optional[int] = Form(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """
+    Initialize a Paystack payment session for the school's subscription.
+    Converts USD plan price to NGN using the current live exchange rate.
+    """
+    school = current_user.school
+    if not school:
+        raise HTTPException(status_code=400, detail="User is not associated with an institution.")
+
+    sub = school.subscription
+    target_plan = None
+    if plan_id:
+        target_plan = db.query(SubscriptionPlan).filter_by(id=plan_id).first()
+    elif sub and sub.plan:
+        target_plan = sub.plan
+    else:
+        target_plan = db.query(SubscriptionPlan).filter_by(is_active=True).first()
+
+    if not target_plan:
+        raise HTTPException(status_code=400, detail="No subscription plan available to purchase.")
+
+    if target_plan.price_kobo <= 0:
+        raise HTTPException(status_code=400, detail="This plan has custom pricing. Please contact platform support.")
+
+    # Calculate live Naira and kobo amount using live FX rate
+    fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
+    amount_kobo = ExchangeRateService.convert_cents_to_kobo(target_plan.price_kobo, fx_rate)
+    amount_naira = round(amount_kobo / 100.0, 2)
+    amount_usd = target_plan.price_dollars
+
+    reference = f"PSK_{uuid.uuid4().hex[:14].upper()}"
+    base_url = str(request.base_url).rstrip("/")
+    callback_url = f"{base_url}/admin/subscription/paystack/callback"
+
+    # Create pending SubscriptionPayment record
+    payment = SubscriptionPayment(
+        school_id=school.id,
+        subscription_id=sub.id if sub else None,
+        plan_id=target_plan.id,
+        reference=reference,
+        amount_kobo=amount_kobo,
+        amount_naira=amount_naira,
+        amount_usd=amount_usd,
+        fx_rate=fx_rate,
+        currency="NGN",
+        status="PENDING",
+        gateway="PAYSTACK",
+        metadata_json=json.dumps({
+            "school_id": school.id,
+            "school_name": school.name,
+            "school_code": school.code,
+            "plan_id": target_plan.id,
+            "plan_name": target_plan.name,
+            "plan_code": target_plan.code,
+            "admin_email": current_user.email,
+            "fx_rate": fx_rate,
+            "usd_amount": amount_usd,
+        })
+    )
+    db.add(payment)
+    db.commit()
+
+    # Call PaystackService
+    paystack_res = PaystackService.initialize_transaction(
+        email=current_user.email,
+        amount_kobo=amount_kobo,
+        callback_url=callback_url,
+        reference=reference,
+        metadata={"school_id": school.id, "plan_id": target_plan.id, "school_code": school.code}
+    )
+
+    auth_url = paystack_res.get("data", {}).get("authorization_url")
+    if not auth_url:
+        raise HTTPException(status_code=502, detail="Failed to obtain Paystack checkout URL.")
+
+    is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
+    if is_json:
+        return {
+            "status": "success",
+            "authorization_url": auth_url,
+            "reference": reference,
+            "amount_naira": amount_naira,
+            "amount_kobo": amount_kobo,
+            "fx_rate": fx_rate,
+            "plan_name": target_plan.name
+        }
+
+    return RedirectResponse(url=auth_url, status_code=303)
+
+
+@router.get("/subscription/paystack/callback")
+async def paystack_callback(
+    request: Request,
+    reference: Optional[str] = None,
+    trxref: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Handle redirect back from Paystack, verify transaction, and activate subscription."""
+    ref = reference or trxref
+    if not ref:
+        return RedirectResponse(url="/admin/dashboard?payment_error=No+transaction+reference+provided", status_code=303)
+
+    payment = db.query(SubscriptionPayment).filter_by(reference=ref).first()
+    if not payment:
+        return RedirectResponse(url=f"/admin/dashboard?payment_error=Transaction+reference+{ref}+not+found", status_code=303)
+
+    if payment.school_id != current_user.school_id:
+        return RedirectResponse(url="/admin/dashboard?payment_error=Unauthorized+transaction", status_code=303)
+
+    # If already marked SUCCESS, redirect cleanly
+    if payment.status == "SUCCESS":
+        return RedirectResponse(url=f"/admin/dashboard?payment_success=1&payment_ref={ref}", status_code=303)
+
+    # Verify transaction with Paystack
+    verify_res = PaystackService.verify_transaction(ref)
+    data = verify_res.get("data", {})
+    trx_status = data.get("status")
+
+    if trx_status == "success":
+        channel = data.get("channel", "paystack")
+        client_ip = request.client.host if request.client else "127.0.0.1"
+        success, msg, sub = SubscriptionService.process_successful_payment(
+            db=db,
+            school_id=current_user.school_id,
+            payment_reference=ref,
+            channel=channel,
+            actor_user_id=current_user.id,
+            ip_address=client_ip
+        )
+        if success:
+            return RedirectResponse(url=f"/admin/dashboard?payment_success=1&payment_ref={ref}", status_code=303)
+        return RedirectResponse(url=f"/admin/dashboard?payment_error={quote_plus(msg)}", status_code=303)
+
+    # Verification failed
+    payment.status = "FAILED"
+    db.commit()
+    return RedirectResponse(url="/admin/dashboard?payment_error=Payment+verification+failed", status_code=303)
+
+
+@router.get("/subscription/paystack/mock-checkout")
+async def paystack_mock_checkout(
+    request: Request,
+    reference: str,
+    amount: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Interactive simulated Paystack checkout interface for sandbox/testing."""
+    payment = db.query(SubscriptionPayment).filter_by(reference=reference).first()
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/paystack_mock_checkout.html",
+        context={
+            "request": request,
+            "reference": reference,
+            "amount_kobo": amount,
+            "amount_naira": round(amount / 100.0, 2),
+            "payment": payment,
+            "current_user": current_user
+        }
+    )
+
+
+@router.post("/subscription/paystack/mock-complete")
+async def paystack_mock_complete(
+    reference: str = Form(...),
+    action: str = Form("success"),
+    current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
+):
+    """Process simulated checkout completion (success or cancel)."""
+    if action == "cancel":
+        return RedirectResponse(url="/admin/dashboard?payment_error=Transaction+cancelled+by+user", status_code=303)
+    return RedirectResponse(url=f"/admin/subscription/paystack/callback?reference={reference}", status_code=303)
+
 
 
 # ==========================================

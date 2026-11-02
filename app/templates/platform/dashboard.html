@@ -7,11 +7,16 @@
     <!-- Header -->
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-2 border-bottom">
         <div>
-            <div class="d-flex align-items-center gap-2 mb-1">
+            <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
                 <span class="badge-role badge-superadmin d-inline-flex align-items-center">
                     <i class="bi bi-shield-shaded me-1"></i>Platform Super Admin
                 </span>
                 <span class="text-muted small">Multi-Tenant Global Oversight</span>
+                <span class="badge bg-white text-dark border px-2.5 py-1.5 rounded-pill shadow-sm d-inline-flex align-items-center gap-1.5 font-monospace" title="Current Live USD to NGN Exchange Rate">
+                    <span class="pulse-dot pulse-dot-success" style="width: 7px; height: 7px;"></span>
+                    <span class="text-muted small">Live FX:</span>
+                    <strong class="text-primary">$1.00 = ₦{{ "{:,.2f}".format(fx_rate) }}</strong>
+                </span>
             </div>
             <h2 class="h3 fw-bold text-dark mb-0">Platform Executive Dashboard</h2>
         </div>
@@ -111,13 +116,17 @@
                     <div>
                         <span class="text-muted small fw-bold text-uppercase">Platform Revenue</span>
                         <div class="h2 fw-bold text-dark mb-0 mt-1">${{ "{:,}".format(metrics.total_mrr_dollars) }}</div>
+                        <div class="small fw-bold text-success font-monospace mt-0.5">
+                            ≈ ₦{{ "{:,.0f}".format(metrics.total_mrr_naira) }} NGN
+                        </div>
                     </div>
                     <div class="stat-icon bg-warning bg-opacity-10 text-warning">
                         <i class="bi bi-cash-stack"></i>
                     </div>
                 </div>
-                <div class="small text-muted pt-2 border-top">
-                    Per academic term &bull; <span class="text-info fw-semibold">{{ metrics.total_trial_schools }} on trial</span>
+                <div class="small text-muted pt-2 border-top d-flex justify-content-between align-items-center flex-wrap">
+                    <span>FX: <strong class="text-dark font-monospace">$1 = ₦{{ "{:,.2f}".format(fx_rate) }}</strong></span>
+                    <span class="text-info fw-semibold">{{ metrics.total_trial_schools }} trial</span>
                 </div>
             </div>
         </div>
