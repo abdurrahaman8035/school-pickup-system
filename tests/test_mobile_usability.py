@@ -175,3 +175,79 @@ def test_dropoff_and_pickup_no_scroll_and_no_manual_spds_option(client: TestClie
     if parent_pickup_resp.status_code == 200:
         assert 'id="qrContainer"' in parent_pickup_resp.text
         assert 'id="qrImage"' in parent_pickup_resp.text
+
+
+def test_schools_dashboards_replace_schoolpass_with_school_name_and_logo(client: TestClient):
+    """
+    Verify on schools dashboards (School Admin, Staff, Parent) the navbar brand
+    and sidebar header display their school's name and logo instead of SchoolPass.
+    """
+    from app.database import SessionLocal
+    from app.models.school import School
+
+    db = SessionLocal()
+    greenwood = db.query(School).filter(School.code == "GWA-LAGOS").first()
+    orig_logo = greenwood.logo_url
+    greenwood.logo_url = "/static/uploads/logos/greenwood_crest.png"
+    db.commit()
+    db.close()
+
+    try:
+        # 1. School Admin Dashboard
+        client.get("/auth/logout")
+        client.post(
+            "/auth/login",
+            json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+        )
+        admin_resp = client.get("/admin/dashboard")
+        assert admin_resp.status_code == 200
+        admin_html = admin_resp.text
+        # Main navbar brand displays school logo and school name
+        assert 'navbar-brand' in admin_html
+        assert "Greenwood Academy, Lagos" in admin_html
+        assert "/static/uploads/logos/greenwood_crest.png" in admin_html
+
+        # 2. Staff Dashboard
+        client.get("/auth/logout")
+        client.post(
+            "/auth/login",
+            json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+        )
+        staff_resp = client.get("/staff/dashboard")
+        assert staff_resp.status_code == 200
+        staff_html = staff_resp.text
+        assert "Greenwood Academy, Lagos" in staff_html
+        assert "/static/uploads/logos/greenwood_crest.png" in staff_html
+
+        # 3. Parent Dashboard
+        client.get("/auth/logout")
+        client.post(
+            "/auth/login",
+            json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+        )
+        parent_resp = client.get("/parent/dashboard")
+        assert parent_resp.status_code == 200
+        parent_html = parent_resp.text
+        assert "Greenwood Academy, Lagos" in parent_html
+        assert "/static/uploads/logos/greenwood_crest.png" in parent_html
+
+        # 4. Platform Super Admin (Not a school dashboard - retains platform brand SchoolPass)
+        client.get("/auth/logout")
+        client.post(
+            "/auth/login",
+            json={"email": "superadmin@schoolpickup.local", "password": "Password123!"}
+        )
+        plat_resp = client.get("/platform/dashboard")
+        assert plat_resp.status_code == 200
+        plat_html = plat_resp.text
+        assert "SchoolPass" in plat_html
+        assert "bi-shield-check" in plat_html
+
+    finally:
+        db2 = SessionLocal()
+        greenwood2 = db2.query(School).filter(School.code == "GWA-LAGOS").first()
+        if greenwood2:
+            greenwood2.logo_url = orig_logo
+            db2.commit()
+        db2.close()
+

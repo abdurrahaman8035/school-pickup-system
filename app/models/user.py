@@ -57,6 +57,17 @@ class User(Base, TimestampMixin):
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
 
+    @property
+    def display_school(self) -> Optional["School"]:
+        """The primary educational institution entity for this user context."""
+        if self.school:
+            return self.school
+        if self.parent_profile and self.parent_profile.student_links:
+            for link in self.parent_profile.student_links:
+                if link.student and link.student.school:
+                    return link.student.school
+        return None
+
     def __repr__(self) -> str:
         return f"<User id={self.id} email='{self.email}' role='{self.role}'>"
 

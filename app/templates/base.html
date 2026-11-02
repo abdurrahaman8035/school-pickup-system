@@ -463,31 +463,40 @@
                     <span class="small text-dark fw-bold">Menu</span>
                 </button>
                 {% endif %}
+                {% set effective_school = current_user.display_school if current_user and current_user.display_school is defined else (current_user.school if current_user else None) %}
+                {% if effective_school %}
+                <a class="navbar-brand d-flex align-items-center gap-2 m-0 text-truncate" href="/" title="{{ effective_school.name }}" style="max-width: 320px;">
+                    {% if effective_school.logo_url %}
+                    <img src="{{ effective_school.logo_url }}" alt="{{ effective_school.name }} Logo" class="rounded border shadow-xs bg-white flex-shrink-0" style="width: 32px; height: 32px; max-height: 32px; object-fit: contain;">
+                    {% else %}
+                    <span class="brand-badge bg-primary text-white flex-shrink-0" style="width: 32px; height: 32px; border-radius: 8px;">
+                        <i class="bi bi-mortarboard-fill fs-5"></i>
+                    </span>
+                    {% endif %}
+                    <span class="fw-bold tracking-tight text-truncate">{{ effective_school.name }}</span>
+                </a>
+                {% else %}
                 <a class="navbar-brand d-flex align-items-center gap-2 m-0" href="/">
                     <span class="brand-badge">
                         <i class="bi bi-shield-check fs-5"></i>
                     </span>
                     <span class="fw-bold tracking-tight">SchoolPass</span>
                 </a>
+                {% endif %}
             </div>
 
-            <!-- Right Side: School Name, User Logged In & Sign Out -->
+            <!-- Right Side: School Code, User Logged In & Sign Out -->
             <div class="d-flex align-items-center gap-2 ms-auto">
                 {% if current_user %}
                     {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
                     
-                    <!-- School Name Display -->
-                    {% if current_user.school %}
-                    <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small d-none d-md-inline-flex align-items-center gap-1.5" title="Enrolled School">
-                        {% if current_user.school.logo_url %}
-                        <img src="{{ current_user.school.logo_url }}" alt="Logo" class="rounded-circle bg-white" style="width: 18px; height: 18px; object-fit: contain;">
-                        {% else %}
-                        <i class="bi bi-mortarboard text-primary"></i>
-                        {% endif %}
-                        <span>{{ current_user.school.name }}</span>
+                    <!-- School Code Display -->
+                    {% if effective_school %}
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small d-none d-md-inline-flex align-items-center gap-1 font-monospace" title="School Code: {{ effective_school.code }}">
+                        <i class="bi bi-building me-1 text-primary"></i>{{ effective_school.code }}
                     </span>
-                    {% if urole == 'SCHOOL_ADMIN' and current_user.school.subscription %}
-                    {% set nav_sub = current_user.school.subscription %}
+                    {% if urole == 'SCHOOL_ADMIN' and effective_school.subscription %}
+                    {% set nav_sub = effective_school.subscription %}
                     <span class="badge bg-white text-dark border px-2.5 py-1.5 rounded-pill small d-none d-xl-inline-flex align-items-center" title="Subscription Status">
                         <i class="bi bi-patch-check-fill text-primary me-1.5"></i>Plan: {{ nav_sub.plan_type_display }} ({{ nav_sub.plan_price_formatted }}) &bull; <span class="{{ nav_sub.days_badge_class.split()[0] }} fw-bold ms-1">{{ nav_sub.days_remaining_display }}</span>
                     </span>
@@ -523,10 +532,21 @@
             <!-- Offcanvas Header for Mobile View -->
             <div class="offcanvas-header d-lg-none border-bottom py-3 px-3 bg-white">
                 <div class="d-flex align-items-center gap-2">
-                    <span class="brand-badge" style="width: 32px; height: 32px;">
-                        <i class="bi bi-shield-check"></i>
-                    </span>
-                    <span class="fw-bold tracking-tight text-dark fs-6">SchoolPass</span>
+                    {% if effective_school %}
+                        {% if effective_school.logo_url %}
+                        <img src="{{ effective_school.logo_url }}" alt="{{ effective_school.name }} Logo" class="rounded border shadow-xs bg-white flex-shrink-0" style="width: 32px; height: 32px; max-height: 32px; object-fit: contain;">
+                        {% else %}
+                        <span class="brand-badge bg-primary text-white flex-shrink-0" style="width: 32px; height: 32px; border-radius: 8px;">
+                            <i class="bi bi-mortarboard-fill"></i>
+                        </span>
+                        {% endif %}
+                        <span class="fw-bold tracking-tight text-dark fs-6 text-truncate" style="max-width: 220px;" title="{{ effective_school.name }}">{{ effective_school.name }}</span>
+                    {% else %}
+                        <span class="brand-badge" style="width: 32px; height: 32px;">
+                            <i class="bi bi-shield-check"></i>
+                        </span>
+                        <span class="fw-bold tracking-tight text-dark fs-6">SchoolPass</span>
+                    {% endif %}
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#sidebarResponsiveMenu" aria-label="Close"></button>
             </div>
@@ -680,7 +700,7 @@
             <footer class="py-3.5 text-center text-muted small border-top bg-white mt-auto">
                 <div class="container-fluid d-flex flex-column flex-sm-row justify-content-center align-items-center gap-2">
                     <div>
-                        &copy; <span id="currentFooterYear">2026</span> <a href="https://linktr.ee/abdurrahamanabdullahi20" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-none text-dark hover-primary"><i class="bi bi-star-fill text-warning me-1"></i>5-Star Technologies</a> &bull; WhatsApp: <a href="https://wa.me/2348140237801" target="_blank" rel="noopener noreferrer" class="text-decoration-none text-success fw-semibold"><i class="bi bi-whatsapp me-1"></i>+2348140237801</a>
+                        &copy; <span id="currentFooterYear">2026</span> <a href="https://linktr.ee/abdurrahamanabdullahi20" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-none text-dark hover-primary"><i class="bi bi-star-fill text-warning me-1"></i>5-Star Technologies</a> &bull; Powered by <span class="fw-semibold text-dark">SchoolPass</span> &bull; WhatsApp: <a href="https://wa.me/2348140237801" target="_blank" rel="noopener noreferrer" class="text-decoration-none text-success fw-semibold"><i class="bi bi-whatsapp me-1"></i>+2348140237801</a>
                     </div>
                 </div>
             </footer>
