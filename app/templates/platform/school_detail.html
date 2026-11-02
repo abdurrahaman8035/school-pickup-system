@@ -245,7 +245,7 @@
                             </span>
                             {% elif sub_val == 'ACTIVE' %}
                             <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
-                                <i class="bi bi-check-circle me-1"></i>Active Term Subscription
+                                <i class="bi bi-check-circle me-1"></i>Active Subscription
                             </span>
                             {% elif sub_val == 'SUSPENDED' %}
                             <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
@@ -255,30 +255,37 @@
                             <span class="badge bg-warning text-dark">{{ sub_val }}</span>
                             {% endif %}
                         </li>
-                        <li class="list-group-item px-0 d-flex justify-content-between">
-                            <span class="text-muted">Academic Term & Session:</span>
-                            <span class="fw-semibold text-dark">{{ school.term_display }}</span>
-                        </li>
-                        <li class="list-group-item px-0 d-flex justify-content-between">
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
                             <span class="text-muted">Subscription Coverage:</span>
                             <span class="badge {% if subscription and subscription.is_session_subscription %}bg-success text-white{% else %}bg-secondary-subtle text-secondary-emphasis{% endif %}">
                                 {% if subscription and subscription.is_session_subscription %}Full Session (3 Terms &bull; 10% OFF){% else %}Single Term{% endif %}
                             </span>
                         </li>
-                        <li class="list-group-item px-0 d-flex justify-content-between">
-                            <span class="text-muted">Term Starts:</span>
-                            <span class="fw-semibold">{{ subscription.starts_at.strftime('%B %d, %Y') if subscription and subscription.starts_at else 'N/A' }}</span>
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                            <span class="text-muted">Academic Term & Session:</span>
+                            <span class="fw-semibold text-dark">{{ school.term_display }}</span>
                         </li>
-                        <li class="list-group-item px-0 d-flex justify-content-between">
-                            <span class="text-muted">Term Ends (Renewal):</span>
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                            <span class="text-muted">Academic Term Schedule:</span>
                             <span>
-                                <strong class="text-dark">{{ subscription.expires_at.strftime('%B %d, %Y') if subscription and subscription.expires_at else 'N/A' }}</strong>
-                                {% if days_remaining is not none %}
-                                <span class="badge bg-light text-muted border ms-1">{{ days_remaining }} days left</span>
+                                <strong class="text-dark">{{ school.term_start_date_formatted }} &ndash; {{ school.term_end_date_formatted }}</strong>
+                                {% if school.term_duration_days %}
+                                <span class="badge bg-info-subtle text-info border border-info-subtle ms-1">{{ school.term_duration_days }} days (max 4 mo.)</span>
                                 {% endif %}
                             </span>
                         </li>
-                        <li class="list-group-item px-0 d-flex justify-content-between">
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                            <span class="text-muted">Subscription Expiration:</span>
+                            <span>
+                                <strong class="text-dark">{{ subscription.expires_at.strftime('%B %d, %Y') if subscription and subscription.expires_at else 'N/A' }}</strong>
+                                {% if days_remaining is not none %}
+                                <span class="badge {% if subscription and subscription.is_expired %}bg-danger text-white{% elif days_remaining <= 14 %}bg-warning text-dark{% else %}bg-light text-muted border{% endif %} ms-1">
+                                    {{ subscription.days_remaining_display if subscription else days_remaining ~ ' days left' }}
+                                </span>
+                                {% endif %}
+                            </span>
+                        </li>
+                        <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
                             <span class="text-muted">Auto-Renew:</span>
                             <span>{{ 'Enabled' if subscription and subscription.auto_renew else 'Disabled' }}</span>
                         </li>
@@ -287,10 +294,10 @@
                     <!-- Update Subscription & Term Schedule Form -->
                     <div class="bg-light p-3 rounded-3 border mt-3">
                         <h6 class="fw-bold small text-uppercase text-muted mb-2.5">Adjust Term & Subscription</h6>
-                        <form method="post" action="/platform/schools/{{ school.id }}/subscription">
+                        <form method="post" action="/platform/schools/{{ school.id }}/subscription" onsubmit="return validatePlatformTermDates()">
                             <div class="mb-2.5">
                                 <label class="form-label small fw-semibold text-muted mb-1">Subscription Tier</label>
-                                <select name="plan_id" class="form-select form-select-sm">
+                                <select name="plan_id" class="form-select form-select-sm" required>
                                     {% for p in available_plans %}
                                     <option value="{{ p.id }}" {% if p.id == plan.id %}selected{% endif %}>
                                         {{ p.name }} ({% if p.price_dollars > 0 %}${{ "{:,.2f}".format(p.price_dollars) if p.price_dollars % 1 != 0 else "{:,}".format(p.price_dollars|int) }}{% else %}Custom{% endif %}/term &bull; {{ p.capacity_display|lower }})
@@ -302,22 +309,47 @@
                                 <label class="form-label small fw-semibold text-muted mb-1">Subscription Status</label>
                                 <select name="status" class="form-select form-select-sm">
                                     <option value="TRIAL" {% if sub_val == 'TRIAL' %}selected{% endif %}>1-Term Free Trial</option>
-                                    <option value="ACTIVE" {% if sub_val == 'ACTIVE' %}selected{% endif %}>Active Paid Term</option>
+                                    <option value="ACTIVE" {% if sub_val == 'ACTIVE' %}selected{% endif %}>Active Subscription</option>
+                                    <option value="SUSPENDED" {% if sub_val == 'SUSPENDED' %}selected{% endif %}>Suspended</option>
                                     <option value="PAST_DUE" {% if sub_val == 'PAST_DUE' %}selected{% endif %}>Past Due</option>
                                     <option value="CANCELLED" {% if sub_val == 'CANCELLED' %}selected{% endif %}>Cancelled</option>
                                 </select>
                             </div>
-                            <div class="row g-2 mb-3">
+                            <div class="mb-2.5">
+                                <label class="form-label small fw-semibold text-muted mb-1">Subscription Coverage / Billing Cycle</label>
+                                <select name="billing_cycle" id="platformBillingCycle" class="form-select form-select-sm" onchange="calculateDetailTermDuration()">
+                                    <option value="term" {% if not subscription or not subscription.is_session_subscription %}selected{% endif %}>Single Term (~4 Months Max)</option>
+                                    <option value="session" {% if subscription and subscription.is_session_subscription %}selected{% endif %}>Full Academic Session (3 Terms &bull; 10% OFF)</option>
+                                </select>
+                            </div>
+                            <div class="row g-2 mb-2.5">
                                 <div class="col-6">
-                                    <label class="form-label small fw-semibold text-muted mb-1">Term Start Date</label>
-                                    <input type="date" name="starts_at" class="form-control form-control-sm" value="{{ starts_at_date or '' }}">
+                                    <label class="form-label small fw-semibold text-muted mb-1">Academic Term</label>
+                                    <select name="current_term" class="form-select form-select-sm">
+                                        <option value="First Term" {% if school.current_term == 'First Term' %}selected{% endif %}>First Term</option>
+                                        <option value="Second Term" {% if school.current_term == 'Second Term' %}selected{% endif %}>Second Term</option>
+                                        <option value="Third Term" {% if school.current_term == 'Third Term' %}selected{% endif %}>Third Term</option>
+                                    </select>
                                 </div>
                                 <div class="col-6">
-                                    <label class="form-label small fw-semibold text-muted mb-1">Term End Date</label>
-                                    <input type="date" name="expires_at" class="form-control form-control-sm" value="{{ expires_at_date or '' }}">
+                                    <label class="form-label small fw-semibold text-muted mb-1">Academic Session</label>
+                                    <input type="text" name="academic_session" class="form-control form-control-sm" placeholder="e.g. 2026/2027" value="{{ school.academic_session or '2026/2027' }}">
                                 </div>
                             </div>
-                            <button type="submit" class="btn btn-outline-primary btn-sm w-100">
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label class="form-label small fw-semibold text-muted mb-1">Schedule Start Date</label>
+                                    <input type="date" name="starts_at" id="detailStartDate" class="form-control form-control-sm" value="{{ starts_at_date or '' }}" required onchange="calculateDetailTermDuration()">
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label small fw-semibold text-muted mb-1">Schedule End Date</label>
+                                    <input type="date" name="expires_at" id="detailEndDate" class="form-control form-control-sm" value="{{ expires_at_date or '' }}" required onchange="calculateDetailTermDuration()">
+                                </div>
+                            </div>
+                            <div id="detailDurationNotice" class="alert alert-light border small py-1.5 px-2.5 mb-2.5" style="font-size: 0.75rem;">
+                                <i class="bi bi-info-circle text-primary me-1"></i>Term cannot exceed 4 months from start date.
+                            </div>
+                            <button type="submit" id="btnSavePlatformTerm" class="btn btn-outline-primary btn-sm w-100 fw-bold">
                                 <i class="bi bi-calendar-check me-1"></i>Save Term & Subscription Settings
                             </button>
                         </form>
@@ -496,4 +528,61 @@
         </div>
     </div>
 </div>
+
+<script>
+function calculateDetailTermDuration() {
+    const startInput = document.getElementById('detailStartDate');
+    const endInput = document.getElementById('detailEndDate');
+    const cycleInput = document.getElementById('platformBillingCycle');
+    const notice = document.getElementById('detailDurationNotice');
+    const saveBtn = document.getElementById('btnSavePlatformTerm');
+
+    if (!startInput || !endInput || !notice) return;
+
+    const startVal = startInput.value;
+    const endVal = endInput.value;
+    const cycle = cycleInput ? cycleInput.value : 'term';
+
+    if (!startVal || !endVal) {
+        notice.className = 'alert alert-light border small py-1.5 px-2.5 mb-2.5';
+        notice.innerHTML = '<i class="bi bi-info-circle text-primary me-1"></i>Term cannot exceed 4 months from start date.';
+        if (saveBtn) saveBtn.disabled = false;
+        return;
+    }
+
+    const startDate = new Date(startVal + 'T00:00:00');
+    const endDate = new Date(endVal + 'T00:00:00');
+
+    if (endDate <= startDate) {
+        notice.className = 'alert alert-danger border-danger small py-1.5 px-2.5 mb-2.5';
+        notice.innerHTML = '<i class="bi bi-x-circle text-danger me-1"></i>Schedule end date must be after start date.';
+        if (saveBtn) saveBtn.disabled = true;
+        return;
+    }
+
+    const diffDays = Math.ceil(Math.abs(endDate - startDate) / (1000 * 60 * 60 * 24));
+    const maxDate = new Date(startDate);
+    maxDate.setMonth(maxDate.getMonth() + 4);
+
+    if (cycle === 'term' && endDate > maxDate) {
+        notice.className = 'alert alert-danger border-danger small py-1.5 px-2.5 mb-2.5';
+        notice.innerHTML = '<i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Single term cannot exceed 4 months (' + diffDays + ' days selected; max end date is ' + maxDate.toISOString().split('T')[0] + ').';
+        if (saveBtn) saveBtn.disabled = true;
+    } else {
+        notice.className = 'alert alert-success border-success small py-1.5 px-2.5 mb-2.5';
+        notice.innerHTML = '<i class="bi bi-check-circle text-success me-1"></i>Duration: ' + diffDays + ' days (' + (cycle === 'session' ? 'Full Session coverage' : 'within 4-month term limit') + ').';
+        if (saveBtn) saveBtn.disabled = false;
+    }
+}
+
+function validatePlatformTermDates() {
+    calculateDetailTermDuration();
+    const saveBtn = document.getElementById('btnSavePlatformTerm');
+    return saveBtn ? !saveBtn.disabled : true;
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    calculateDetailTermDuration();
+});
+</script>
 {% endblock %}

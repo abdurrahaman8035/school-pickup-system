@@ -237,3 +237,101 @@ def test_school_admin_dashboard_displays_term_and_session_pricing(client: TestCl
     assert data["session_pricing"]["discount_percent"] == 10.0
     assert data["current_term"] is not None
     assert data["academic_session"] is not None
+
+
+def test_platform_super_admin_school_detail_displays_synced_term_schedule(client: TestClient):
+    """Verify platform super admin school details page displays synced term schedule and coverage."""
+    # Log in as platform super admin
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "superadmin@schoolpickup.local", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    with SessionLocal() as db:
+        school = db.query(School).filter(School.code == "GWA-LAGOS").first()
+        assert school is not None
+        school_id = school.id
+
+    resp = client.get(f"/platform/schools/{school_id}")
+    assert resp.status_code == 200
+    assert "Subscription &amp; Term Schedule" in resp.text or "Subscription & Term Schedule" in resp.text
+    assert "Academic Term &amp; Session" in resp.text or "Academic Term & Session" in resp.text
+    assert "Academic Term Schedule" in resp.text
+    assert "Subscription Coverage" in resp.text
+    assert "Adjust Term &amp; Subscription" in resp.text or "Adjust Term & Subscription" in resp.text
+
+
+def test_platform_super_admin_updates_school_subscription_and_syncs_all(client: TestClient):
+    """Verify changes made on school details page sync school term dates, session, subscription cycle, and operational status."""
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "superadmin@schoolpickup.local", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    with SessionLocal() as db:
+        school = db.query(School).filter(School.code == "GWA-LAGOS").first()
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.price_kobo > 0).first()
+        school_id = school.id
+        plan_id = plan.id
+
+    # Update through Platform Super Admin route
+    payload = {
+        "plan_id": plan_id,
+        "status": "ACTIVE",
+        "billing_cycle": "session",
+        "current_term": "Second Term",
+        "academic_session": "2026/2027",
+        "starts_at": "2027-01-10",
+        "expires_at": "2027-12-31",
+    }
+    resp = client.post(f"/platform/schools/{school_id}/subscription", json=payload, headers={"Accept": "application/json"})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "success"
+
+    # Verify everything synced in DB
+    with SessionLocal() as db:
+        sch = db.query(School).filter_by(id=school_id).first()
+        assert sch.current_term == "Second Term"
+        assert sch.academic_session == "2026/2027"
+        assert sch.term_start_date == date(2027, 1, 10)
+        assert sch.term_end_date == date(2027, 12, 31)
+        assert sch.is_active is True
+
+        sub = sch.subscription
+        assert sub is not None
+        assert sub.billing_cycle == "session"
+        assert sub.status == SubscriptionStatus.ACTIVE
+        assert sub.starts_at.date() == date(2027, 1, 10)
+        assert sub.expires_at.date() == date(2027, 12, 31)
+
+
+def test_platform_super_admin_single_term_rejects_exceeding_4_months(client: TestClient):
+    """Verify updating a single-term subscription on school details page rejects durations > 4 months."""
+    login_resp = client.post(
+        "/auth/login",
+        json={"email": "superadmin@schoolpickup.local", "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    with SessionLocal() as db:
+        school = db.query(School).filter(School.code == "GWA-LAGOS").first()
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.price_kobo > 0).first()
+        school_id = school.id
+        plan_id = plan.id
+
+    # Single term with 5 months duration
+    payload = {
+        "plan_id": plan_id,
+        "status": "ACTIVE",
+        "billing_cycle": "term",
+        "current_term": "First Term",
+        "academic_session": "2026/2027",
+        "starts_at": "2026-09-01",
+        "expires_at": "2027-02-15",
+    }
+    resp = client.post(f"/platform/schools/{school_id}/subscription", json=payload, headers={"Accept": "application/json"})
+    assert resp.status_code == 400
+    assert "cannot exceed 4 months" in resp.json()["detail"]
+

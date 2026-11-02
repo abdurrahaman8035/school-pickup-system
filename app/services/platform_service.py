@@ -278,8 +278,18 @@ class PlatformService:
                 delta = (sub.expires_at.date() - now_utc.date()).days
                 days_remaining = max(0, delta)
                 expires_at_date = sub.expires_at.strftime("%Y-%m-%d")
+            elif school.term_end_date:
+                expires_at_date = school.term_end_date.strftime("%Y-%m-%d")
+
             if sub.starts_at:
                 starts_at_date = sub.starts_at.strftime("%Y-%m-%d")
+            elif school.term_start_date:
+                starts_at_date = school.term_start_date.strftime("%Y-%m-%d")
+        else:
+            if school.term_start_date:
+                starts_at_date = school.term_start_date.strftime("%Y-%m-%d")
+            if school.term_end_date:
+                expires_at_date = school.term_end_date.strftime("%Y-%m-%d")
 
         # Recent 10 audit logs for this school
         audits = (
@@ -669,12 +679,15 @@ class PlatformService:
         super_admin: User,
         new_plan_id: int,
         status_str: Optional[str] = None,
+        billing_cycle: Optional[str] = None,
+        current_term: Optional[str] = None,
+        academic_session: Optional[str] = None,
         starts_at_str: Optional[str] = None,
         expires_at_str: Optional[str] = None,
         auto_renew: Optional[bool] = None,
         ip_address: str = "127.0.0.1",
     ) -> Tuple[bool, str]:
-        """Upgrade, downgrade, or update trial/term dates and status of a school's subscription."""
+        """Upgrade, downgrade, or update trial/term dates, academic term schedule, and status of a school's subscription."""
         school = db.query(School).filter(School.id == school_id).first()
         if not school:
             return False, "School not found."
@@ -685,46 +698,78 @@ class PlatformService:
 
         now_utc = datetime.now(timezone.utc)
 
+        # Parse dates if supplied
+        d_start = None
+        d_end = None
+        if starts_at_str and starts_at_str.strip():
+            try:
+                d_start = datetime.strptime(starts_at_str.strip(), "%Y-%m-%d").date()
+            except Exception:
+                return False, "Invalid start date format (must be YYYY-MM-DD)."
+
+        if expires_at_str and expires_at_str.strip():
+            try:
+                d_end = datetime.strptime(expires_at_str.strip(), "%Y-%m-%d").date()
+            except Exception:
+                return False, "Invalid end date format (must be YYYY-MM-DD)."
+
+        # Determine effective billing cycle
+        effective_cycle = (billing_cycle or (school.subscription.billing_cycle if school.subscription else "term") or "term").lower()
+
+        # Validate date relationship and 4-month rule for single term
+        if d_start and d_end:
+            if d_end <= d_start:
+                return False, "Term end date must be after start date."
+            if effective_cycle == "term":
+                from app.services.subscription_service import SubscriptionService
+                valid_term, term_err = SubscriptionService.validate_term_dates(d_start, d_end)
+                if not valid_term:
+                    return False, term_err
+
+        # Create or update subscription
         if not school.subscription:
             sub = SchoolSubscription(
                 school_id=school.id,
                 plan_id=new_plan.id,
                 status=SubscriptionStatus.TRIAL if status_str == "TRIAL" else SubscriptionStatus.ACTIVE,
-                starts_at=now_utc,
-                expires_at=now_utc + timedelta(days=90),
-                auto_renew=True,
+                starts_at=datetime.combine(d_start, datetime.min.time(), tzinfo=timezone.utc) if d_start else now_utc,
+                expires_at=datetime.combine(d_end, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc) if d_end else (now_utc + timedelta(days=90)),
+                auto_renew=auto_renew if auto_renew is not None else True,
+                billing_cycle=effective_cycle,
             )
             db.add(sub)
         else:
             sub = school.subscription
             sub.plan_id = new_plan.id
+            sub.billing_cycle = effective_cycle
+            if d_start:
+                sub.starts_at = datetime.combine(d_start, datetime.min.time(), tzinfo=timezone.utc)
+            if d_end:
+                sub.expires_at = datetime.combine(d_end, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
+            if auto_renew is not None:
+                sub.auto_renew = auto_renew
 
-        # Update status if supplied
+        # Sync School Academic Term & Session schedule
+        if current_term and current_term.strip():
+            school.current_term = current_term.strip()
+        if academic_session and academic_session.strip():
+            school.academic_session = academic_session.strip()
+        if d_start:
+            school.term_start_date = d_start
+        if d_end:
+            school.term_end_date = d_end
+
+        # Update status if supplied and sync school.is_active
         if status_str:
             clean_status = status_str.strip().upper()
             try:
                 sub.status = SubscriptionStatus(clean_status)
+                if clean_status in ["ACTIVE", "TRIAL"]:
+                    school.is_active = True
+                elif clean_status in ["SUSPENDED", "CANCELLED", "PAST_DUE"]:
+                    school.is_active = False
             except ValueError:
                 pass
-
-        # Update start date if supplied
-        if starts_at_str:
-            try:
-                d_start = datetime.strptime(starts_at_str.strip(), "%Y-%m-%d").date()
-                sub.starts_at = datetime.combine(d_start, datetime.min.time(), tzinfo=timezone.utc)
-            except Exception:
-                pass
-
-        # Update end date if supplied
-        if expires_at_str:
-            try:
-                d_end = datetime.strptime(expires_at_str.strip(), "%Y-%m-%d").date()
-                sub.expires_at = datetime.combine(d_end, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
-            except Exception:
-                pass
-
-        if auto_renew is not None:
-            sub.auto_renew = auto_renew
 
         audit = AuditLog(
             school_id=school.id,
@@ -737,15 +782,22 @@ class PlatformService:
                 "new_plan": new_plan.name,
                 "new_plan_code": new_plan.code,
                 "status": sub.status.value if hasattr(sub.status, "value") else str(sub.status),
+                "billing_cycle": sub.billing_cycle,
+                "current_term": school.current_term,
+                "academic_session": school.academic_session,
+                "term_start_date": school.term_start_date.isoformat() if school.term_start_date else None,
+                "term_end_date": school.term_end_date.isoformat() if school.term_end_date else None,
                 "starts_at": sub.starts_at.isoformat() if sub.starts_at else None,
                 "expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
+                "school_is_active": school.is_active,
             }),
         )
         db.add(audit)
         db.commit()
 
-        status_text = "1-Term Free Trial" if sub.status == SubscriptionStatus.TRIAL else "Active Term"
-        return True, f"Subscription for '{school.name}' updated to {new_plan.name} ({status_text})."
+        status_text = "1-Term Free Trial" if sub.status == SubscriptionStatus.TRIAL else "Active Subscription"
+        cycle_text = "Full Session (10% OFF)" if sub.is_session_subscription else "Single Term"
+        return True, f"Subscription & schedule for '{school.name}' updated to {new_plan.name} ({status_text} - {cycle_text})."
 
     @staticmethod
     def list_plans(db: Session) -> List[Dict[str, Any]]:

@@ -607,20 +607,26 @@ async def update_school_subscription(
     db: Session = Depends(get_db),
     plan_id: Optional[int] = Form(None),
     status: Optional[str] = Form(None),
+    billing_cycle: Optional[str] = Form(None),
+    current_term: Optional[str] = Form(None),
+    academic_session: Optional[str] = Form(None),
     starts_at: Optional[str] = Form(None),
     expires_at: Optional[str] = Form(None),
     auto_renew: Optional[bool] = Form(None),
     current_user: User = Depends(require_role(UserRole.SUPER_ADMIN))
 ):
-    """Change an institution's subscription plan, status (Trial/Active), or term start and end dates."""
+    """Change an institution's subscription plan, status (Trial/Active), billing cycle, or term start and end dates."""
     client_ip = request.client.host if request.client else "127.0.0.1"
 
     is_json = request.headers.get("accept", "").startswith("application/json") or request.headers.get("content-type", "").startswith("application/json")
-    if is_json and not plan_id:
+    if is_json and not plan_id and request.headers.get("content-type", "").startswith("application/json"):
         try:
             body = await request.json()
             plan_id = body.get("plan_id")
             status = body.get("status")
+            billing_cycle = body.get("billing_cycle")
+            current_term = body.get("current_term")
+            academic_session = body.get("academic_session")
             starts_at = body.get("starts_at")
             expires_at = body.get("expires_at")
             auto_renew = body.get("auto_renew")
@@ -628,7 +634,12 @@ async def update_school_subscription(
             raise HTTPException(status_code=400, detail="Invalid JSON body")
 
     if not plan_id:
-        raise HTTPException(status_code=400, detail="Plan ID is required.")
+        if is_json:
+            raise HTTPException(status_code=400, detail="Plan ID is required.")
+        return RedirectResponse(
+            url=f"/platform/schools/{school_id}?error={quote_plus('Plan ID is required.')}",
+            status_code=303
+        )
 
     ok, msg = PlatformService.update_school_plan(
         db=db,
@@ -636,6 +647,9 @@ async def update_school_subscription(
         super_admin=current_user,
         new_plan_id=int(plan_id),
         status_str=status,
+        billing_cycle=billing_cycle,
+        current_term=current_term,
+        academic_session=academic_session,
         starts_at_str=starts_at,
         expires_at_str=expires_at,
         auto_renew=auto_renew,
@@ -643,13 +657,18 @@ async def update_school_subscription(
     )
 
     if not ok:
-        raise HTTPException(status_code=400, detail=msg)
+        if is_json:
+            raise HTTPException(status_code=400, detail=msg)
+        return RedirectResponse(
+            url=f"/platform/schools/{school_id}?error={quote_plus(msg)}",
+            status_code=303
+        )
 
     if is_json:
         return JSONResponse({"status": "success", "message": msg})
 
     return RedirectResponse(
-        url=f"/platform/schools/{school_id}?success={msg}",
+        url=f"/platform/schools/{school_id}?success={quote_plus(msg)}",
         status_code=303
     )
 
