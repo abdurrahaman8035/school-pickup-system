@@ -816,6 +816,24 @@ def test_auto_suspend_when_end_of_subscription_period_reached(super_admin_client
     assert "subscribe again" in add_student.json()["detail"].lower()
 
 
+def test_super_admin_auto_suspend_check_html_form_redirect(super_admin_client: TestClient):
+    """
+    Verify clicking the Auto-Suspend Check button in browser UI (HTML form submit)
+    triggers the sweep and redirects to /platform/schools?success=... without 500 error.
+    """
+    resp = super_admin_client.post(
+        "/platform/schools/auto-suspend-check",
+        follow_redirects=False
+    )
+    assert resp.status_code == 303
+    assert "/platform/schools?success=" in resp.headers["location"]
+
+    # Follow redirect with HTML accept header
+    follow_resp = super_admin_client.get(resp.headers["location"], headers={"Accept": "text/html"})
+    assert follow_resp.status_code == 200
+    assert "auto-suspended" in follow_resp.text
+
+
 def test_super_admin_provision_page_renders_logo_and_subscription_options(super_admin_client: TestClient):
     """Verify Provision New School Tenant page includes logo upload and subscription model options."""
     resp = super_admin_client.get("/platform/schools/create")

@@ -2,6 +2,7 @@
 
 import json
 from typing import Optional
+from urllib.parse import quote_plus
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
