@@ -187,10 +187,14 @@ def test_paystack_callback_activates_subscription_and_reactivates_school(client:
         payment = db.query(SubscriptionPayment).filter_by(reference=ref).first()
 
         assert school.is_active is True
+        assert school.term_start_date == datetime.now(timezone.utc).date()
+        assert school.term_end_date == datetime.now(timezone.utc).date() + timedelta(days=90)
         assert sub.status == SubscriptionStatus.ACTIVE
         assert sub.is_expired is False
         sub_exp = sub.expires_at if sub.expires_at.tzinfo else sub.expires_at.replace(tzinfo=timezone.utc)
         assert sub_exp > datetime.now(timezone.utc)
+        diff_days = (sub_exp.date() - datetime.now(timezone.utc).date()).days
+        assert diff_days == 90
         assert payment.status == "SUCCESS"
         assert payment.paid_at is not None
 

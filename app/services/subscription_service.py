@@ -436,34 +436,43 @@ class SubscriptionService:
         if not plan:
             return False, f"Plan with ID {payment.plan_id} not found.", None
 
-        # Determine validity duration based on billing cycle or plan's interval
+        now_utc = datetime.now(timezone.utc)
+        current_date = now_utc.date()
+
+        # Set term start date to current date for instant activation
+        school.term_start_date = current_date
+
+        # Determine validity duration: add 90 days from the term start date (current date) to the end date
         payment_cycle = (payment.billing_cycle or "term").lower()
         if payment_cycle == "session":
             # Full academic session covering First, Second, and Third term (~1 academic year)
             duration_days = 365
+            term_end_date = current_date + timedelta(days=90)
+            school.term_end_date = term_end_date
+            new_expires_at = datetime.combine(current_date + timedelta(days=duration_days), datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
         else:
-            interval = (plan.billing_interval or "term").lower()
-            if "year" in interval or "annual" in interval:
-                duration_days = 365
-            elif "month" in interval:
-                duration_days = 30
-            else:
-                # Academic term default (~4 months)
-                duration_days = 120
+            # 90 days from the term start date (current date) to the end date for instant activation
+            duration_days = 90
+            term_end_date = current_date + timedelta(days=duration_days)
+            school.term_end_date = term_end_date
+            new_expires_at = datetime.combine(term_end_date, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc)
 
-        now_utc = datetime.now(timezone.utc)
+        new_starts_at = datetime.combine(current_date, datetime.min.time(), tzinfo=timezone.utc)
         sub = school.subscription
 
         if sub:
-            # If current subscription is still active and has future expiration, add to it
+            # If current subscription is still active and has future expiration, add to it; otherwise activate instantly from current date
             sub_exp = None
             if sub.expires_at:
                 sub_exp = sub.expires_at if sub.expires_at.tzinfo else sub.expires_at.replace(tzinfo=timezone.utc)
 
             if sub_exp and sub_exp > now_utc and not sub.is_expired:
                 sub.expires_at = sub_exp + timedelta(days=duration_days)
+                if school.term_end_date:
+                    school.term_end_date = sub.expires_at.date()
             else:
-                sub.expires_at = now_utc + timedelta(days=duration_days)
+                sub.starts_at = new_starts_at
+                sub.expires_at = new_expires_at
 
             sub.status = SubscriptionStatus.ACTIVE
             sub.plan_id = plan.id
@@ -473,8 +482,8 @@ class SubscriptionService:
                 school_id=school.id,
                 plan_id=plan.id,
                 status=SubscriptionStatus.ACTIVE,
-                starts_at=now_utc,
-                expires_at=now_utc + timedelta(days=duration_days),
+                starts_at=new_starts_at,
+                expires_at=new_expires_at,
                 billing_cycle=payment_cycle,
             )
             db.add(sub)
