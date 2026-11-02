@@ -140,6 +140,18 @@ async def root(
     return RedirectResponse(url="/auth/login", status_code=303)
 
 
+@app.get("/login", tags=["Authentication"])
+async def root_login():
+    """Direct root login URL redirecting to /auth/login."""
+    return RedirectResponse(url="/auth/login", status_code=307)
+
+
+@app.get("/login/{school_code}", tags=["Authentication"])
+async def root_school_login(school_code: str):
+    """Direct root school code login URL redirecting to /auth/login/{school_code}."""
+    return RedirectResponse(url=f"/auth/login/{school_code}", status_code=307)
+
+
 @app.get("/api/health", tags=["Monitoring"])
 async def health_check():
     """System health check endpoint verifying service availability."""

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 
-{% block title %}Sign In &bull; SchoolPass{% endblock %}
+{% block title %}{% if school %}Sign In &bull; {{ school.name }}{% else %}Sign In &bull; SchoolPass{% endif %}{% endblock %}
 
-{# Remove navigation bar completely on the login page as requested #}
+{# Remove navigation bar completely on the login page for focused, distraction-free authentication #}
 {% block navbar %}{% endblock %}
 
 {% block main_container %}
@@ -17,14 +17,79 @@
                         
                         <!-- Brand Identity & Header -->
                         <div class="text-center mb-4">
-                            <div class="login-logo-container mb-3 d-inline-flex align-items-center justify-content-center">
-                                <div class="brand-badge-large shadow-sm">
-                                    <i class="bi bi-shield-lock-fill"></i>
+                            {% if school %}
+                                {# School-Specific Branded Header #}
+                                {% if school.logo_url %}
+                                <div class="school-login-logo-container mb-3 text-center">
+                                    <img src="{{ school.logo_url }}" 
+                                         alt="{{ school.name }} Logo" 
+                                         class="school-brand-logo img-fluid rounded-3 shadow-sm p-2 bg-white border"
+                                         style="max-height: 76px; max-width: 220px; object-fit: contain;">
                                 </div>
-                            </div>
-                            <h2 class="h4 fw-bold text-dark mb-1 font-heading">Welcome to SchoolPass</h2>
-                            <p class="text-muted small mb-0">Sign in to your institution or parent account</p>
+                                {% else %}
+                                <div class="login-logo-container mb-3 d-inline-flex align-items-center justify-content-center">
+                                    <div class="brand-badge-large shadow-sm" style="background: linear-gradient(135deg, #1e40af 0%, #3b82f6 100%);">
+                                        <i class="bi bi-mortarboard-fill"></i>
+                                    </div>
+                                </div>
+                                {% endif %}
+
+                                <div class="mb-2">
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle font-monospace px-3 py-1.5 rounded-pill" style="font-size: 0.75rem;">
+                                        <i class="bi bi-building me-1"></i>Portal: {{ school.code }}
+                                    </span>
+                                </div>
+                                <h2 class="h4 fw-bold text-dark mb-1 font-heading">Welcome to {{ school.name }}</h2>
+                                <p class="text-muted small mb-0">Authorized institutional portal for staff, parents & drop-off operations</p>
+                                
+                                <div class="mt-2.5">
+                                    <a href="/auth/login" class="text-secondary small text-decoration-none d-inline-flex align-items-center gap-1 opacity-75 hover-opacity-100">
+                                        <i class="bi bi-arrow-left-short"></i> Switch School / Platform Sign In
+                                    </a>
+                                </div>
+
+                            {% else %}
+                                {# Platform-Wide Default Header #}
+                                <div class="login-logo-container mb-3 d-inline-flex align-items-center justify-content-center">
+                                    <div class="brand-badge-large shadow-sm">
+                                        <i class="bi bi-shield-lock-fill"></i>
+                                    </div>
+                                </div>
+                                <h2 class="h4 fw-bold text-dark mb-1 font-heading">Welcome to SchoolPass</h2>
+                                <p class="text-muted small mb-0">Sign in to your institution or parent account</p>
+
+                                <div class="mt-2.5">
+                                    <button type="button" 
+                                            class="btn btn-link btn-sm text-decoration-none text-primary p-0 small fw-medium" 
+                                            onclick="toggleSchoolLookup()">
+                                        <i class="bi bi-building me-1"></i>Access your school's branded link?
+                                    </button>
+                                    <div id="schoolLookupBox" class="mt-2.5 d-none text-start p-2.5 bg-light rounded-3 border">
+                                        <label for="schoolCodeJumpInput" class="form-label text-muted small fw-bold mb-1" style="font-size: 0.72rem; letter-spacing: 0.05em;">ENTER SCHOOL CODE</label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="text" 
+                                                   id="schoolCodeJumpInput" 
+                                                   class="form-control text-uppercase font-monospace" 
+                                                   placeholder="e.g. GWA-LAGOS"
+                                                   onkeydown="if(event.key==='Enter'){jumpToSchoolCode();}">
+                                            <button class="btn btn-primary px-3" type="button" onclick="jumpToSchoolCode()">
+                                                Go <i class="bi bi-arrow-right-short"></i>
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            {% endif %}
                         </div>
+
+                        <!-- School Inactive / Suspended Notice (if applicable) -->
+                        {% if school and school.is_suspended_or_inactive %}
+                        <div class="alert alert-warning border-warning-subtle small py-2.5 px-3 mb-4 rounded-3 d-flex align-items-center gap-2 text-start" role="alert">
+                            <i class="bi bi-exclamation-triangle-fill text-warning fs-5 flex-shrink-0"></i>
+                            <div>
+                                <span class="fw-bold">Subscription Notice:</span> {{ school.name }}'s subscription plan is currently inactive or expired. You can sign in to view subscription status or manage institution settings.
+                            </div>
+                        </div>
+                        {% endif %}
 
                         <!-- Error Feedback Banner -->
                         {% if error %}
@@ -36,7 +101,11 @@
                         {% endif %}
 
                         <!-- Login Form -->
-                        <form method="POST" action="/auth/login" id="loginForm" novalidate>
+                        <form method="POST" action="{% if school %}/auth/login/{{ school.code }}{% else %}/auth/login{% endif %}" id="loginForm" novalidate>
+                            {% if school %}
+                            <input type="hidden" name="school_code" value="{{ school.code }}">
+                            {% endif %}
+
                             <div class="mb-3.5">
                                 <label for="email" class="form-label text-uppercase fw-bold text-muted" style="font-size: 0.72rem; letter-spacing: 0.05em;">Email Address</label>
                                 <div class="input-group input-group-modern">
@@ -94,18 +163,7 @@
                             </div>
 
                             <div class="d-grid gap-2 mt-2">
-                                <button type="button" 
-                                        class="demo-role-btn btn btn-sm text-start d-flex align-items-center justify-content-between p-2" 
-                                        onclick="autofill('superadmin@schoolpickup.local', this)">
-                                    <span class="d-flex align-items-center">
-                                        <span class="demo-icon-badge bg-danger-subtle text-danger me-2">
-                                            <i class="bi bi-shield-shaded"></i>
-                                        </span>
-                                        <span class="small fw-semibold text-dark">Platform Super Admin</span>
-                                    </span>
-                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Global</span>
-                                </button>
-
+                                {% if not school or (school and school.code.upper() == 'GWA-LAGOS') %}
                                 <button type="button" 
                                         class="demo-role-btn btn btn-sm text-start d-flex align-items-center justify-content-between p-2" 
                                         onclick="autofill('admin@greenwood.edu.ng', this)">
@@ -115,7 +173,7 @@
                                         </span>
                                         <span class="small fw-semibold text-dark">School Admin (Greenwood)</span>
                                     </span>
-                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Lagos</span>
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Admin</span>
                                 </button>
 
                                 <button type="button" 
@@ -125,7 +183,7 @@
                                         <span class="demo-icon-badge bg-success-subtle text-success me-2">
                                             <i class="bi bi-qr-code-scan"></i>
                                         </span>
-                                        <span class="small fw-semibold text-dark">Gate Staff (Scanner)</span>
+                                        <span class="small fw-semibold text-dark">Gate Staff (Greenwood)</span>
                                     </span>
                                     <span class="badge bg-success-subtle text-success border border-success-subtle">Staff</span>
                                 </button>
@@ -141,7 +199,9 @@
                                     </span>
                                     <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle">Parent</span>
                                 </button>
+                                {% endif %}
 
+                                {% if not school or (school and school.code.upper() == 'SPS-ABUJA') %}
                                 <button type="button" 
                                         class="demo-role-btn btn btn-sm text-start d-flex align-items-center justify-content-between p-2" 
                                         onclick="autofill('admin@starlight.edu.ng', this)">
@@ -153,15 +213,28 @@
                                     </span>
                                     <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Abuja</span>
                                 </button>
+                                {% endif %}
+
+                                <button type="button" 
+                                        class="demo-role-btn btn btn-sm text-start d-flex align-items-center justify-content-between p-2" 
+                                        onclick="autofill('superadmin@schoolpickup.local', this)">
+                                    <span class="d-flex align-items-center">
+                                        <span class="demo-icon-badge bg-danger-subtle text-danger me-2">
+                                            <i class="bi bi-shield-shaded"></i>
+                                        </span>
+                                        <span class="small fw-semibold text-dark">Platform Super Admin</span>
+                                    </span>
+                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">Global</span>
+                                </button>
                             </div>
                         </div>
 
                     </div>
                 </div>
                 
-                <!-- Security reassurance note below card -->
-                <div class="text-center mt-3 text-muted small">
-                    <span class="d-inline-flex align-items-center gap-1.5 opacity-75">
+                <!-- Security reassurance note below card with high-contrast text -->
+                <div class="text-center mt-3 security-note">
+                    <span class="d-inline-flex align-items-center gap-1.5 opacity-90">
                         <i class="bi bi-shield-check text-success"></i> End-to-end encrypted session &bull; Argon2id verified
                     </span>
                 </div>
@@ -174,21 +247,28 @@
 
 {% block extra_head %}
 <style>
-    /* Login Page Aesthetic Overhaul */
+    /* Premium Institutional Authentication Background */
     body {
-        background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 50%, #f1f5f9 100%) !important;
+        background-color: #0b1120 !important;
+        background-image: 
+            radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.18) 0px, transparent 50%),
+            radial-gradient(at 100% 0%, rgba(99, 102, 241, 0.22) 0px, transparent 50%),
+            radial-gradient(at 50% 100%, rgba(15, 23, 42, 0.95) 0px, transparent 100%),
+            linear-gradient(180deg, #0b1120 0%, #0f172a 100%) !important;
+        background-attachment: fixed;
         min-height: 100vh;
+        color: #0f172a;
     }
 
     .login-wrapper {
-        min-height: calc(100vh - 70px);
+        min-height: 100vh;
     }
 
     .login-card {
-        border-radius: 20px;
-        background: rgba(255, 255, 255, 0.95);
-        backdrop-filter: blur(12px);
-        box-shadow: 0 20px 40px -15px rgba(15, 23, 42, 0.1), 0 0 1px 1px rgba(226, 232, 240, 0.8) !important;
+        border-radius: 24px;
+        background: #ffffff;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
         transition: transform 0.25s ease, box-shadow 0.25s ease;
     }
 
@@ -202,6 +282,16 @@
         align-items: center;
         justify-content: center;
         font-size: 1.75rem;
+    }
+
+    .school-brand-logo {
+        background: #ffffff;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    }
+
+    .security-note {
+        color: #94a3b8;
+        font-size: 0.82rem;
     }
 
     .input-group-modern .input-group-text {
@@ -276,6 +366,27 @@
             passwordInput.setAttribute('type', isPassword ? 'text' : 'password');
             togglePasswordIcon.className = isPassword ? 'bi bi-eye-slash' : 'bi bi-eye';
         });
+    }
+
+    // Toggle School code lookup input on general login page
+    function toggleSchoolLookup() {
+        const box = document.getElementById('schoolLookupBox');
+        if (box) {
+            box.classList.toggle('d-none');
+            const inp = document.getElementById('schoolCodeJumpInput');
+            if (inp && !box.classList.contains('d-none')) {
+                inp.focus();
+            }
+        }
+    }
+
+    // Jump to school-branded login URL
+    function jumpToSchoolCode() {
+        const inp = document.getElementById('schoolCodeJumpInput');
+        if (inp && inp.value.trim()) {
+            const code = inp.value.trim().toUpperCase();
+            window.location.href = '/auth/login/' + encodeURIComponent(code);
+        }
     }
 
     // 1-Click Autofill with smooth visual feedback

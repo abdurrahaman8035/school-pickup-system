@@ -4,11 +4,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
 from app.dependencies import get_current_user, get_current_user_optional
+from app.models.school import School
 from app.models.user import User, UserRole
 from app.schemas.auth import LoginRequest, LoginResponse, UserMeResponse
 from app.security.session import create_session_token
@@ -17,6 +19,14 @@ from app.services.auth_service import AuthService
 settings = get_settings()
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 templates = Jinja2Templates(directory="app/templates")
+
+
+def get_school_by_code(db: Session, school_code: Optional[str]) -> Optional[School]:
+    """Look up a school tenant case-insensitively by its unique school code."""
+    if not school_code:
+        return None
+    clean_code = school_code.strip().upper()
+    return db.query(School).filter(func.upper(School.code) == clean_code).first()
 
 
 def get_role_redirect_url(role: UserRole) -> str:
@@ -33,46 +43,73 @@ def get_role_redirect_url(role: UserRole) -> str:
 
 
 @router.get("/login", response_class=HTMLResponse)
+@router.get("/login/{school_code}", response_class=HTMLResponse)
 async def login_page(
     request: Request,
+    school_code: Optional[str] = None,
+    school: Optional[str] = None,
+    code: Optional[str] = None,
     error: Optional[str] = None,
-    current_user: Optional[User] = Depends(get_current_user_optional)
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db)
 ):
-    """Render the mobile-first login interface or redirect if already signed in."""
+    """
+    Render the mobile-first login interface (general or school-branded)
+    or redirect to user dashboard if already signed in.
+    """
     if current_user:
         return RedirectResponse(url=get_role_redirect_url(current_user.role), status_code=303)
+
+    target_code = school_code or school or code
+    school_obj = None
+    if target_code:
+        school_obj = get_school_by_code(db, target_code)
+        if not school_obj and not error:
+            error = f"School code '{target_code}' not found. Showing general portal login."
 
     return templates.TemplateResponse(
         request=request,
         name="auth/login.html",
-        context={"error": error, "current_user": None}
+        context={
+            "error": error,
+            "current_user": None,
+            "school": school_obj,
+            "school_code": school_obj.code if school_obj else None,
+        }
     )
 
 
 @router.post("/login")
+@router.post("/login/{school_code}")
 async def login(
     request: Request,
     response: Response,
+    school_code: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     """
     Handle user login via either HTML Form submission or JSON payload.
-    Sets a secure, HTTP-only session cookie.
+    Supports school-specific branded flows and sets a secure, HTTP-only session cookie.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
     is_json = request.headers.get("content-type", "").startswith("application/json")
+    target_school_code = school_code
 
     if is_json:
         try:
             body = await request.json()
             email = body.get("email", "")
             password = body.get("password", "")
+            if not target_school_code:
+                target_school_code = body.get("school_code") or body.get("school") or body.get("code")
         except Exception:
             raise HTTPException(status_code=400, detail="Invalid JSON payload")
     else:
         form = await request.form()
         email = str(form.get("email", ""))
         password = str(form.get("password", ""))
+        if not target_school_code:
+            target_school_code = form.get("school_code") or form.get("school") or form.get("code")
 
     user, error_msg = AuthService.authenticate(db, email, password, client_ip)
 
@@ -82,10 +119,16 @@ async def login(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail=error_msg or "Invalid email or password"
             )
+        school_obj = get_school_by_code(db, str(target_school_code)) if target_school_code else None
         return templates.TemplateResponse(
             request=request,
             name="auth/login.html",
-            context={"error": error_msg, "current_user": None},
+            context={
+                "error": error_msg,
+                "current_user": None,
+                "school": school_obj,
+                "school_code": school_obj.code if school_obj else None,
+            },
             status_code=status.HTTP_400_BAD_REQUEST
         )
 

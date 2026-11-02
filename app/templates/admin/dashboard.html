@@ -16,6 +16,9 @@
                     <i class="bi bi-building me-1"></i>School Administrator Portal
                 </span>
                 <span class="badge bg-light text-muted border font-monospace">{{ current_user.school.code }}</span>
+                <a href="/auth/login/{{ current_user.school.code }}" target="_blank" class="badge bg-primary-subtle text-primary border border-primary-subtle text-decoration-none font-monospace d-inline-flex align-items-center gap-1" title="Direct Branded Login Portal Link">
+                    <i class="bi bi-box-arrow-up-right"></i> /login/{{ current_user.school.code }}
+                </a>
             </div>
             <h2 class="h3 fw-bold text-dark mb-0">{{ current_user.school.name }}</h2>
         </div>
