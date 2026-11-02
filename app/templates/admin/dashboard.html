@@ -14,7 +14,7 @@
         <h2 class="h3 fw-bold text-dark mb-0">{{ current_user.school.name }}</h2>
     </div>
     <div class="d-flex align-items-center gap-2 flex-wrap">
-        <a href="/admin/students/create" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm">
+        <a href="/admin/students/create" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm {% if not is_operational %}disabled opacity-75{% endif %}" {% if not is_operational %}title="Your subscription plan has expired. Please subscribe again." aria-disabled="true"{% endif %}>
             <i class="bi bi-person-plus-fill me-1.5"></i> Add Student
         </a>
         <a href="/admin/students/export/csv" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
@@ -22,6 +22,20 @@
         </a>
     </div>
 </div>
+
+{% if not is_operational %}
+<div class="alert alert-danger border-danger shadow-sm d-flex align-items-center gap-3 p-3.5 mb-4" role="alert">
+    <div class="fs-2 text-danger">
+        <i class="bi bi-exclamation-octagon-fill"></i>
+    </div>
+    <div class="flex-grow-1">
+        <h5 class="alert-heading fw-bold mb-1">Your Subscription Plan Has Expired</h5>
+        <p class="mb-0 small">
+            Your school's subscription plan is currently inactive or expired. You need to subscribe again to register new students, add staff accounts, or access gate drop-off and pickup operations.
+        </p>
+    </div>
+</div>
+{% endif %}
 
 <!-- Overview Metric Cards -->
 <div class="row row-cols-2 row-cols-md-3 row-cols-xl-5 g-2 g-md-3 mb-4">
@@ -224,6 +238,12 @@
                     {% endif %}
                 </div>
                 <div class="h4 fw-bold text-dark mb-1">{{ subscription.plan_type_display }}</div>
+                <div class="d-flex align-items-baseline gap-1 mb-1">
+                    <span class="fs-4 fw-bold text-primary">{{ subscription.plan_price_formatted }}</span>
+                    {% if subscription.plan and subscription.plan.billing_interval and subscription.plan.price_kobo > 0 %}
+                    <span class="text-muted small">/ {{ subscription.plan.billing_interval }}</span>
+                    {% endif %}
+                </div>
                 {% if subscription.plan and subscription.plan.capacity_display %}
                 <div class="small text-muted d-flex align-items-center gap-1.5 mt-1">
                     <i class="bi bi-people-fill text-secondary"></i>
@@ -233,6 +253,14 @@
             </div>
 
             <div class="d-flex flex-column gap-2 mb-3">
+                <div class="d-flex justify-content-between align-items-center p-2 rounded-2 border bg-white">
+                    <span class="small text-muted d-flex align-items-center gap-1.5">
+                        <i class="bi bi-currency-dollar text-secondary"></i>Plan Charge:
+                    </span>
+                    <span class="small fw-bold text-dark">
+                        {{ subscription.plan_price_display }}
+                    </span>
+                </div>
                 <div class="d-flex justify-content-between align-items-center p-2 rounded-2 border bg-white">
                     <span class="small text-muted d-flex align-items-center gap-1.5">
                         <i class="bi bi-clock-history text-secondary"></i>Days Remaining:
@@ -257,10 +285,12 @@
                 </div>
             </div>
 
-            {% if subscription.is_expired %}
-            <div class="alert alert-danger py-2 px-3 mb-0 small d-flex align-items-center gap-2">
-                <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
-                <span>Subscription expired. Please contact support to renew.</span>
+            {% if not is_operational %}
+            <div class="alert alert-danger py-2.5 px-3 mb-0 small d-flex align-items-start gap-2">
+                <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-0.5"></i>
+                <div>
+                    <strong>Plan Expired:</strong> Your subscription plan has expired and you need to subscribe again to register new students, add staff, or access drop-off and pickup.
+                </div>
             </div>
             {% elif subscription.is_expiring_soon %}
             <div class="alert alert-warning py-2 px-3 mb-0 small d-flex align-items-center gap-2">

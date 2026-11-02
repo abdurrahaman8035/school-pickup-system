@@ -122,6 +122,7 @@ class ParentService:
                 "class_name": student.class_group.name if student.class_group else "Unassigned",
                 "school_id": student.school_id,
                 "school_name": student.school.name,
+                "is_school_operational": student.school.is_operational if student.school else True,
                 "relationship": link.relationship_type.value if hasattr(link.relationship_type, "value") else str(link.relationship_type),
                 "can_dropoff": link.can_dropoff,
                 "can_pickup": link.can_pickup,

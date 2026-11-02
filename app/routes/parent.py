@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from typing import Optional
+from urllib.parse import quote_plus
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -25,6 +26,8 @@ templates = Jinja2Templates(directory="app/templates")
 @router.get("/dashboard")
 async def parent_dashboard(
     request: Request,
+    error: Optional[str] = None,
+    message: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.PARENT))
 ):
@@ -52,7 +55,9 @@ async def parent_dashboard(
             "current_user": current_user,
             "parent_profile": parent_profile,
             "children": children,
-            "recent_feed": recent_feed
+            "recent_feed": recent_feed,
+            "error": error,
+            "message": message
         }
     )
 
@@ -115,6 +120,16 @@ async def generate_qr_pass_page(
     if not student:
         raise HTTPException(status_code=404, detail="Student not found.")
 
+    if student.school and not student.school.is_operational:
+        msg = "Drop-off and pickup passes are currently unavailable. Please contact your school administrator for assistance."
+        is_json = request.headers.get("accept", "").startswith("application/json")
+        if is_json:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return RedirectResponse(
+            url=f"/parent/dashboard?error={quote_plus(msg)}",
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+
     qr_pass, raw_token, qr_data_uri = QRService.generate_qr_pass(
         db=db,
         school_id=student.school_id,
@@ -174,6 +189,12 @@ async def generate_qr_pass_api(
     student = db.query(Student).filter(Student.id == req.student_id).first()
     if not student:
         raise HTTPException(status_code=404, detail="Student not found.")
+
+    if student.school and not student.school.is_operational:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Drop-off and pickup passes are currently unavailable. Please contact your school administrator for assistance."
+        )
 
     qr_pass, raw_token, qr_data_uri = QRService.generate_qr_pass(
         db=db,

@@ -52,6 +52,13 @@ class ArrivalService:
         if not student:
             raise HTTPException(status_code=404, detail="Student not found in your school.")
 
+        # Check school operational status
+        if student.school and not student.school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your school account or subscription is currently inactive or suspended. Please contact your school administrator for assistance."
+            )
+
         # Ensure canonical student_id
         student_id = student.id
 

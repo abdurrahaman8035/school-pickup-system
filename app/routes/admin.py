@@ -90,7 +90,12 @@ async def admin_dashboard(
                 "expires_at": subscription.expires_at.isoformat() if subscription.expires_at else None,
                 "expires_at_formatted": subscription.expires_at_formatted,
                 "capacity": subscription.plan.capacity_display if subscription.plan else None,
-                "is_expired": subscription.is_expired
+                "price_dollars": subscription.plan.price_dollars if subscription.plan else 0,
+                "price_formatted": subscription.plan_price_formatted,
+                "price_display": subscription.plan_price_display,
+                "billing_interval": subscription.plan.billing_interval if subscription.plan else "term",
+                "is_expired": subscription.is_expired,
+                "is_operational": current_user.school.is_operational if current_user.school else True
             }
         return {
             "school_id": school_id,
@@ -100,6 +105,7 @@ async def admin_dashboard(
             "total_staff": total_staff,
             "total_guardians": total_guardians,
             "on_campus_count": on_campus_count,
+            "is_operational": current_user.school.is_operational if current_user.school else True,
             "subscription": sub_data
         }
 
@@ -109,6 +115,7 @@ async def admin_dashboard(
         context={
             "current_user": current_user,
             "subscription": subscription,
+            "is_operational": current_user.school.is_operational if current_user.school else True,
             "total_students": total_students,
             "total_classes": total_classes,
             "total_staff": total_staff,
@@ -182,6 +189,11 @@ async def create_student_page(
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
 ):
     """Render student registration form."""
+    if current_user.school and not current_user.school.is_operational:
+        return RedirectResponse(
+            url="/admin/students?error=" + quote_plus("Your subscription plan has expired and you need to subscribe again."),
+            status_code=status.HTTP_303_SEE_OTHER
+        )
     classes = StudentService.list_classes(db, current_user.school_id)
     return templates.TemplateResponse(
         request=request,
@@ -198,7 +210,17 @@ async def create_student(
 ):
     """Handle student registration via Form or JSON."""
     client_ip = request.client.host if request.client else "127.0.0.1"
-    is_json = request.headers.get("content-type", "").startswith("application/json")
+    is_json = request.headers.get("content-type", "").startswith("application/json") or \
+              request.headers.get("accept", "").startswith("application/json")
+
+    if current_user.school and not current_user.school.is_operational:
+        msg = "Your subscription plan has expired. You need to subscribe again to register students."
+        if is_json:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return RedirectResponse(
+            url="/admin/students?error=" + quote_plus("Your subscription plan has expired and you need to subscribe again."),
+            status_code=status.HTTP_303_SEE_OTHER
+        )
 
     if is_json:
         data_dict = await request.json()
@@ -805,6 +827,15 @@ async def import_students_csv(
     is_json = request.headers.get("accept", "").startswith("application/json") or \
               request.headers.get("content-type", "").startswith("application/json")
 
+    if current_user.school and not current_user.school.is_operational:
+        msg = "Your subscription plan has expired. You need to subscribe again to import students."
+        if is_json:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return RedirectResponse(
+            url=f"/admin/students?error={quote_plus('Your subscription plan has expired and you need to subscribe again.')}",
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+
     # Read uploaded file bytes
     file_bytes = await file.read()
 
@@ -1051,6 +1082,18 @@ async def create_staff_account(
     current_user: User = Depends(require_role(UserRole.SCHOOL_ADMIN))
 ):
     """Create a new staff or admin user account for this school."""
+    is_json = request.headers.get("accept", "").startswith("application/json") or \
+              request.headers.get("content-type", "").startswith("application/json")
+
+    if current_user.school and not current_user.school.is_operational:
+        msg = "Your subscription plan has expired. You need to subscribe again to add staff."
+        if is_json:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return RedirectResponse(
+            url=f"/admin/staff?error={quote_plus('Your subscription plan has expired and you need to subscribe again.')}",
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+
     form = await request.form()
     client_ip = request.client.host if request.client else "127.0.0.1"
 

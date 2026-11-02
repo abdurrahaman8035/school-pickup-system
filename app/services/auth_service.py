@@ -73,10 +73,6 @@ class AuthService:
             db.commit()
             return None, "This account is inactive. Please contact school administration."
 
-        # Check school active status
-        if user.school_id and user.school and not user.school.is_active:
-            return None, "Your school account is currently inactive or suspended."
-
         # Record successful login
         audit = AuditLog(
             school_id=user.school_id,

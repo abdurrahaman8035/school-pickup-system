@@ -6,6 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.models.user import User, UserRole, StaffProfile
+from app.models.school import School
 from app.models.audit import AuditLog
 from app.security.hashing import hash_password
 
@@ -40,6 +41,13 @@ class StaffService:
         client_ip: Optional[str] = None
     ) -> User:
         """Create a new staff member or school administrator for this school."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your subscription plan has expired. You need to subscribe again to add staff."
+            )
+
         norm_email = email.strip().lower()
 
         # Check unique email across system

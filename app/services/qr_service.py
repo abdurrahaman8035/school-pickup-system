@@ -69,6 +69,13 @@ class QRService:
                 detail="Student record not found or inactive."
             )
 
+        # Check school operational status
+        if student.school and not student.school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Drop-off and pickup passes are currently unavailable. Please contact your school administrator for assistance."
+            )
+
         # 2. Verify parent profile exists and is linked to the student
         link = db.query(StudentGuardian).filter(
             StudentGuardian.school_id == school_id,

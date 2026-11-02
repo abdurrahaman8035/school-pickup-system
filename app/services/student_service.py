@@ -9,6 +9,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.student import Student, ClassGroup
+from app.models.school import School
 from app.models.subscription import SchoolSubscription
 from app.models.audit import AuditLog
 from app.schemas.student import StudentCreateRequest, StudentUpdateRequest, ClassGroupCreateRequest
@@ -82,6 +83,13 @@ class StudentService:
         client_ip: Optional[str] = "127.0.0.1"
     ) -> Student:
         """Register a new student within the specified school tenant."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your subscription plan has expired. You need to subscribe again to register students."
+            )
+
         clean_adm = data.admission_number.strip().upper()
 
         # Check for duplicate admission number within this school
@@ -311,6 +319,13 @@ class StudentService:
         Validates columns, enforces student capacity limits, checks for duplicates,
         safely resolves or creates class groups, and logs an audit entry.
         """
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your subscription plan has expired. You need to subscribe again to import students."
+            )
+
         if not file_bytes:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

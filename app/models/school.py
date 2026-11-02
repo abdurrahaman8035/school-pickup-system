@@ -59,6 +59,28 @@ class School(Base, TimestampMixin):
         "SchoolSubscription", back_populates="school", uselist=False, cascade="all, delete-orphan"
     )
 
+    @property
+    def is_operational(self) -> bool:
+        """
+        True if the school is active and its subscription is currently active / not expired.
+        When False, the school is considered inactive or suspended. Users can log in,
+        but cannot add students/staff or access drop-off and pickup.
+        """
+        if not self.is_active:
+            return False
+        if self.subscription:
+            status_val = self.subscription.status.value if hasattr(self.subscription.status, "value") else str(self.subscription.status)
+            if status_val in ["SUSPENDED", "CANCELLED", "PAST_DUE"]:
+                return False
+            if self.subscription.is_expired:
+                return False
+        return True
+
+    @property
+    def is_suspended_or_inactive(self) -> bool:
+        """True if the school is suspended, deactivated, or its subscription plan has expired."""
+        return not self.is_operational
+
     def __repr__(self) -> str:
         return f"<School id={self.id} code='{self.code}' name='{self.name}'>"
 

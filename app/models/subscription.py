@@ -59,6 +59,16 @@ class SubscriptionPlan(Base, TimestampMixin):
         return f"{val:.2f}" if not val.is_integer() else f"{int(val)}"
 
     @property
+    def price_display(self) -> str:
+        """Formatted display price with dollar sign and interval, e.g. '$59.99 / term' or 'Custom Pricing'."""
+        if self.price_kobo == 0:
+            return "Custom Pricing"
+        val = self.price_kobo / 100.0
+        val_str = f"{val:,.2f}" if not val.is_integer() else f"{int(val):,}"
+        interval = f" / {self.billing_interval}" if self.billing_interval else ""
+        return f"${val_str}{interval}"
+
+    @property
     def capacity_display(self) -> str:
         """Dynamic display of student enrollment capacity reflecting min and max limits."""
         min_s = self.min_students if self.min_students is not None else 0
@@ -130,6 +140,23 @@ class SchoolSubscription(Base, TimestampMixin):
         if self.plan and self.plan.name:
             return self.plan.name
         return "Standard Plan"
+
+    @property
+    def plan_price_formatted(self) -> str:
+        """Formatted plan price string with dollar sign, e.g. '$59.99' or 'Custom'."""
+        if not self.plan:
+            return "N/A"
+        if self.plan.price_kobo == 0:
+            return "Custom"
+        val = self.plan.price_kobo / 100.0
+        return f"${val:,.2f}" if not val.is_integer() else f"${int(val):,}"
+
+    @property
+    def plan_price_display(self) -> str:
+        """Formatted charge display for this subscription, e.g. '$59.99 / term'."""
+        if self.plan:
+            return self.plan.price_display
+        return "N/A"
 
     @property
     def is_expired(self) -> bool:

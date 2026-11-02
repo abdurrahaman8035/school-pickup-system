@@ -22,13 +22,37 @@
                     </p>
                 </div>
                 <div>
+                    {% if is_operational %}
                     <a href="/staff/manual-entry" class="btn btn-outline-secondary d-inline-flex align-items-center shadow-sm">
                         <i class="bi bi-pencil-square me-1.5"></i> Manual Check-In
                     </a>
+                    {% else %}
+                    <button class="btn btn-outline-secondary d-inline-flex align-items-center shadow-sm opacity-50" disabled title="Please contact your school administrator for assistance.">
+                        <i class="bi bi-lock-fill me-1.5"></i> Manual Check-In
+                    </button>
+                    {% endif %}
                 </div>
             </div>
         </div>
     </div>
+
+    {% if not is_operational %}
+    <div class="col-12">
+        <div class="alert alert-danger shadow-sm d-flex align-items-center gap-3 p-3.5 mb-0" role="alert">
+            <i class="bi bi-exclamation-octagon-fill fs-2 text-danger flex-shrink-0"></i>
+            <div>
+                <h5 class="alert-heading fw-bold mb-1">Operations Restricted</h5>
+                <p class="mb-0 small">
+                    {% if current_user.role.value == 'SCHOOL_ADMIN' or current_user.role == 'SCHOOL_ADMIN' %}
+                    Your subscription plan has expired and you need to subscribe again. Drop-off and pickup gate operations are currently restricted.
+                    {% else %}
+                    Your school account or subscription is currently inactive or suspended. Please contact your school administrator for assistance.
+                    {% endif %}
+                </p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
 
     <!-- Attendance Metric Summary Cards -->
     <div class="col-6 col-md-3">
@@ -108,9 +132,15 @@
                     <p class="text-muted mb-0 small">Scan parent-phone QR codes at the gate to check students in.</p>
                 </div>
             </div>
+            {% if is_operational %}
             <a href="/staff/scanner/dropoff" class="btn btn-success btn-touch w-100 shadow-sm mt-auto">
                 <i class="bi bi-qr-code-scan me-2 fs-5"></i> Launch Drop-Off Scanner
             </a>
+            {% else %}
+            <button class="btn btn-secondary btn-touch w-100 shadow-sm mt-auto opacity-75" disabled title="Operations restricted. Please contact your school administrator for assistance.">
+                <i class="bi bi-lock-fill me-2 fs-5"></i> Drop-Off Scanner Unavailable
+            </button>
+            {% endif %}
         </div>
     </div>
 
@@ -125,9 +155,15 @@
                     <p class="text-muted mb-0 small">Verify authorized guardians and confirm student pickups.</p>
                 </div>
             </div>
+            {% if is_operational %}
             <a href="/staff/scanner/pickup" class="btn btn-primary btn-touch w-100 shadow-sm mt-auto">
                 <i class="bi bi-camera-fill me-2 fs-5"></i> Launch Pickup Scanner
             </a>
+            {% else %}
+            <button class="btn btn-secondary btn-touch w-100 shadow-sm mt-auto opacity-75" disabled title="Operations restricted. Please contact your school administrator for assistance.">
+                <i class="bi bi-lock-fill me-2 fs-5"></i> Pickup Scanner Unavailable
+            </button>
+            {% endif %}
         </div>
     </div>
 

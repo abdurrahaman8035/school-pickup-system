@@ -230,8 +230,8 @@ def test_super_admin_update_subscription_dates_and_status(super_admin_client: Te
 def test_super_admin_suspend_and_activate_school(super_admin_client: TestClient):
     """
     Verify institution lifecycle management:
-    Suspending a school immediately prevents its staff/parents from signing in.
-    Re-activating restores access.
+    Inactive/suspended schools can still log in, but drop-off/pickup and adding students/staff are blocked.
+    Re-activating restores full operational access.
     """
     db: Session = SessionLocal()
     starlight = db.query(School).filter(School.code == "SPS-ABUJA").first()
@@ -247,14 +247,42 @@ def test_super_admin_suspend_and_activate_school(super_admin_client: TestClient)
     )
     assert suspend_resp.status_code == 200
 
-    # Verify staff login is now rejected because school is suspended
+    # Verify staff CAN log in even though school is suspended
     staff_client = TestClient(super_admin_client.app)
     staff_login_resp = staff_client.post(
         "/auth/login",
         json={"email": "staff.chinedu@starlight.edu.ng", "password": "Password123!"}
     )
-    assert staff_login_resp.status_code == 401
-    assert "inactive or suspended" in staff_login_resp.json()["detail"].lower()
+    assert staff_login_resp.status_code == 200
+
+    # But staff CANNOT access scanner (drop-off / pickup)
+    scanner_resp = staff_client.get(
+        "/staff/scanner/dropoff",
+        headers={"Accept": "application/json"}
+    )
+    assert scanner_resp.status_code == 403
+    assert "contact your school administrator for assistance" in scanner_resp.json()["detail"].lower()
+
+    # Verify school admin can log in, but cannot add students or staff
+    admin_client = TestClient(super_admin_client.app)
+    admin_login_resp = admin_client.post(
+        "/auth/login",
+        json={"email": "admin@starlight.edu.ng", "password": "Password123!"}
+    )
+    assert admin_login_resp.status_code == 200
+
+    create_student_resp = admin_client.post(
+        "/admin/students/create",
+        json={
+            "admission_number": "SPS-TEST-SUSPEND",
+            "first_name": "Suspended",
+            "last_name": "Student",
+            "grade_level": "Grade 1",
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_student_resp.status_code == 403
+    assert "need to subscribe again" in create_student_resp.json()["detail"].lower()
 
     # 2. Re-activate Starlight Prep
     activate_resp = super_admin_client.post(
@@ -264,12 +292,9 @@ def test_super_admin_suspend_and_activate_school(super_admin_client: TestClient)
     )
     assert activate_resp.status_code == 200
 
-    # Verify staff login succeeds again!
-    staff_login_ok = staff_client.post(
-        "/auth/login",
-        json={"email": "staff.chinedu@starlight.edu.ng", "password": "Password123!"}
-    )
-    assert staff_login_ok.status_code == 200
+    # Verify staff scanner access is restored!
+    scanner_active_resp = staff_client.get("/staff/scanner/dropoff")
+    assert scanner_active_resp.status_code == 200
 
 
 def test_super_admin_change_school_subscription_tier(super_admin_client: TestClient):

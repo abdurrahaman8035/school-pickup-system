@@ -182,6 +182,8 @@ def test_school_admin_dashboard_metrics_and_html(client: TestClient):
     assert "Professional" in html_resp.text
     assert "days remaining" in html_resp.text
     assert "Expires:" in html_resp.text
+    assert "$29.99" in html_resp.text
+    assert "Plan Charge" in html_resp.text
 
     # 2. JSON API
     json_resp = client.get("/admin/dashboard", headers={"Accept": "application/json"})
@@ -200,6 +202,9 @@ def test_school_admin_dashboard_metrics_and_html(client: TestClient):
     assert data["subscription"]["days_remaining"] >= 0
     assert "days remaining" in data["subscription"]["days_remaining_display"]
     assert data["subscription"]["expires_at"] is not None
+    assert data["subscription"]["price_formatted"] == "$29.99"
+    assert data["subscription"]["price_display"] == "$29.99 / term"
+    assert data["subscription"]["is_operational"] is True
 
 
 def test_school_subscription_helper_properties():
@@ -287,5 +292,128 @@ def test_school_subscription_helper_properties():
     assert sub_unlimited.is_expired is False
     assert sub_unlimited.is_expiring_soon is False
     assert sub_unlimited.banner_border_class == "border-primary"
+
+    # Price formatting
+    assert plan.price_dollars == 50000.0
+    assert plan.price_formatted == "50000"
+    assert plan.price_display == "$50,000 / term"
+    assert sub_future.plan_price_formatted == "$50,000"
+    assert sub_future.plan_price_display == "$50,000 / term"
+
+
+def test_inactive_or_suspended_school_access_restrictions(client: TestClient):
+    """
+    Verify complete operational lockouts when a school is inactive or subscription has expired:
+    1. School Admin can log in, sees expiration warning, but cannot add students or staff.
+    2. Staff can log in, sees banner, but scanner & confirmation endpoints return 403 with assistance message.
+    3. Parent can log in, sees notice, and QR pass generation returns 403 with assistance message.
+    """
+    from app.database import SessionLocal
+    from app.models.school import School
+    from app.models.subscription import SchoolSubscription, SubscriptionStatus
+    from datetime import datetime, timezone, timedelta
+
+    db = SessionLocal()
+    greenwood = db.query(School).filter(School.code == "GWA-LAGOS").first()
+    assert greenwood is not None, "Greenwood Academy must exist in test database"
+    school_id = greenwood.id
+    sub = db.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
+
+    # Save original state
+    orig_status = sub.status
+    orig_expires = sub.expires_at
+
+    try:
+        # Expire Greenwood's subscription by setting past expiration date
+        sub.expires_at = datetime.now(timezone.utc) - timedelta(days=5)
+        db.commit()
+
+        # 1. School Admin Check
+        admin_client = TestClient(client.app)
+        login_admin = admin_client.post(
+            "/auth/login",
+            json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+        )
+        assert login_admin.status_code == 200, "School admin of expired school must be able to log in"
+
+        # Check dashboard shows expired alert and message
+        dash_resp = admin_client.get("/admin/dashboard")
+        assert dash_resp.status_code == 200
+        assert "Your subscription plan has expired" in dash_resp.text
+        assert "need to subscribe again" in dash_resp.text
+
+        # Adding new student must be rejected
+        add_student = admin_client.post(
+            "/admin/students/create",
+            json={"admission_number": "EXPIRED-001", "first_name": "Test", "last_name": "Child"},
+            headers={"Accept": "application/json"}
+        )
+        assert add_student.status_code == 403
+        assert "need to subscribe again" in add_student.json()["detail"].lower()
+
+        # Adding staff must be rejected
+        add_staff = admin_client.post(
+            "/admin/staff/create",
+            json={
+                "first_name": "Expired",
+                "last_name": "Staff",
+                "email": "expstaff@greenwood.edu.ng",
+                "phone_number": "+2348000000099",
+                "role": "TEACHER"
+            },
+            headers={"Accept": "application/json"}
+        )
+        assert add_staff.status_code == 403
+        assert "need to subscribe again" in add_staff.json()["detail"].lower()
+
+        # 2. Staff Check
+        staff_client = TestClient(client.app)
+        login_staff = staff_client.post(
+            "/auth/login",
+            json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+        )
+        assert login_staff.status_code == 200, "Staff of expired school must be able to log in"
+
+        staff_dash = staff_client.get("/staff/dashboard")
+        assert staff_dash.status_code == 200
+        assert "contact your school administrator for assistance" in staff_dash.text.lower()
+
+        # Staff dropoff scanner blocked
+        staff_dropoff = staff_client.get("/staff/scanner/dropoff", headers={"Accept": "application/json"})
+        assert staff_dropoff.status_code == 403
+        assert "contact your school administrator for assistance" in staff_dropoff.json()["detail"].lower()
+
+        # Staff pickup scanner blocked
+        staff_pickup = staff_client.get("/staff/scanner/pickup", headers={"Accept": "application/json"})
+        assert staff_pickup.status_code == 403
+        assert "contact your school administrator for assistance" in staff_pickup.json()["detail"].lower()
+
+        # 3. Parent Check
+        parent_client = TestClient(client.app)
+        login_parent = parent_client.post(
+            "/auth/login",
+            json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+        )
+        assert login_parent.status_code == 200, "Parent of expired school must be able to log in"
+
+        parent_dash = parent_client.get("/parent/dashboard")
+        assert parent_dash.status_code == 200
+        assert "contact your school administrator for assistance" in parent_dash.text.lower()
+
+        # Generating QR pass is blocked
+        gen_pass = parent_client.get("/parent/qr/generate?student_id=1&purpose=DROP_OFF", headers={"Accept": "application/json"})
+        assert gen_pass.status_code == 403
+        assert "contact your school administrator for assistance" in gen_pass.json()["detail"].lower()
+
+    finally:
+        # Restore original state
+        db2 = SessionLocal()
+        sub2 = db2.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
+        sub2.status = orig_status
+        sub2.expires_at = orig_expires
+        db2.commit()
+        db2.close()
+        db.close()
+
 
 

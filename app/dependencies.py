@@ -35,10 +35,6 @@ def get_current_user_optional(
     if not user or not user.is_active:
         return None
 
-    # Check if user's school is active (if attached to a school)
-    if user.school_id and user.school and not user.school.is_active:
-        return None
-
     return user
 
 

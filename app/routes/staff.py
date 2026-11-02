@@ -2,6 +2,7 @@
 
 from datetime import date
 from typing import Optional, List
+from urllib.parse import quote_plus
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
@@ -26,6 +27,14 @@ router = APIRouter(prefix="/staff", tags=["Staff Portal"])
 templates = Jinja2Templates(directory="app/templates")
 
 
+def get_staff_restriction_message(current_user: User) -> str:
+    """Return role-tailored restriction message when a school is inactive, suspended, or expired."""
+    role_val = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if role_val == "SCHOOL_ADMIN":
+        return "Your subscription plan has expired and you need to subscribe again."
+    return "Your school account or subscription is currently inactive or suspended. Please contact your school administrator for assistance."
+
+
 # ==========================================
 # 1. Staff Operations Dashboard
 # ==========================================
@@ -33,6 +42,8 @@ templates = Jinja2Templates(directory="app/templates")
 @router.get("/dashboard")
 async def staff_dashboard(
     request: Request,
+    error: Optional[str] = None,
+    message: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))
 ):
@@ -45,6 +56,7 @@ async def staff_dashboard(
     metrics = ArrivalService.get_attendance_metrics(db, school_id)
     recent_arrivals = ArrivalService.get_today_arrivals(db, school_id, limit=5)
     recent_pickups = PickupService.get_today_pickups(db, school_id, limit=5)
+    is_operational = current_user.school.is_operational if current_user.school else True
 
     is_json = request.headers.get("accept", "").startswith("application/json")
     if is_json:
@@ -52,7 +64,8 @@ async def staff_dashboard(
             "school_id": school_id,
             "metrics": metrics,
             "recent_arrivals_count": len(recent_arrivals),
-            "recent_pickups_count": len(recent_pickups)
+            "recent_pickups_count": len(recent_pickups),
+            "is_operational": is_operational
         }
 
     return templates.TemplateResponse(
@@ -61,10 +74,13 @@ async def staff_dashboard(
         context={
             "current_user": current_user,
             "school": current_user.school,
+            "is_operational": is_operational,
             "metrics": metrics,
             "recent_arrivals": recent_arrivals,
             "recent_pickups": recent_pickups,
-            "today_date": date.today()
+            "today_date": date.today(),
+            "error": error,
+            "message": message
         }
     )
 
@@ -79,6 +95,16 @@ async def scanner_dropoff_page(
     current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))
 ):
     """Camera scanner interface configured for student drop-off arrival check-ins."""
+    if current_user.school and not current_user.school.is_operational:
+        msg = get_staff_restriction_message(current_user)
+        is_json = request.headers.get("accept", "").startswith("application/json")
+        if is_json:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return RedirectResponse(
+            url=f"/staff/dashboard?error={quote_plus(msg)}",
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+
     return templates.TemplateResponse(
         request=request,
         name="staff/scanner.html",
@@ -99,6 +125,16 @@ async def scanner_pickup_page(
     current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))
 ):
     """Camera scanner interface configured for student departure verification and release."""
+    if current_user.school and not current_user.school.is_operational:
+        msg = get_staff_restriction_message(current_user)
+        is_json = request.headers.get("accept", "").startswith("application/json")
+        if is_json:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return RedirectResponse(
+            url=f"/staff/dashboard?error={quote_plus(msg)}",
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+
     return templates.TemplateResponse(
         request=request,
         name="staff/scanner.html",
@@ -129,6 +165,11 @@ async def confirm_arrival_endpoint(
     Consumes active QR pass if provided and prevents duplicate daily arrivals.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
+    if current_user.school and not current_user.school.is_operational:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=get_staff_restriction_message(current_user)
+        )
     target_student_id = req.student_id if req.student_id is not None else req.admission_number
     if not target_student_id:
         raise HTTPException(status_code=400, detail="Student identifier or admission number is required.")
@@ -209,6 +250,11 @@ async def confirm_pickup_endpoint(
     Validates physical guardian authorization, completes arrival session, and consumes pass.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
+    if current_user.school and not current_user.school.is_operational:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=get_staff_restriction_message(current_user)
+        )
     target_student_id = req.student_id if req.student_id is not None else req.admission_number
     if not target_student_id:
         raise HTTPException(status_code=400, detail="Student identifier or admission number is required.")
@@ -251,6 +297,11 @@ async def emergency_override_pickup_endpoint(
     Execute emergency override pickup with mandatory school admin authorization.
     """
     client_ip = request.client.host if request.client else "127.0.0.1"
+    if current_user.school and not current_user.school.is_operational:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=get_staff_restriction_message(current_user)
+        )
     target_student_id = req.student_id if req.student_id is not None else req.admission_number
     if not target_student_id:
         raise HTTPException(status_code=400, detail="Student identifier or admission number is required.")
@@ -330,6 +381,16 @@ async def manual_entry_page(
     current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))
 ):
     """Manual student lookup and check-in/release interface for phone-less or exception situations."""
+    if current_user.school and not current_user.school.is_operational:
+        msg = get_staff_restriction_message(current_user)
+        is_json = request.headers.get("accept", "").startswith("application/json")
+        if is_json:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=msg)
+        return RedirectResponse(
+            url=f"/staff/dashboard?error={quote_plus(msg)}",
+            status_code=status.HTTP_303_SEE_OTHER
+        )
+
     students = (
         db.query(Student)
         .filter(Student.school_id == current_user.school_id, Student.is_active == True)
