@@ -1,1 +1,1 @@
-"""Automated test suite for School Pickup SaaS."""
+"""Automated test suite for SchoolPass."""

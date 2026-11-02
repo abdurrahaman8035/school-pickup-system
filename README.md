@@ -1,6 +1,6 @@
-# School Drop-Off & Pickup Management SaaS (SPDS)
+# SchoolPass (School Drop-Off & Pickup Management)
 
-A complete, functional, multi-tenant SaaS platform for modern school arrival and departure management. Featuring parent-phone dynamic QR generation, mobile camera scanning, authorized guardian verification, double-step child release, real-time campus attendance tracking, immutable audit trails, and strict school tenant isolation.
+A complete, functional, multi-tenant platform for modern school arrival and departure management. Featuring parent-phone dynamic QR generation, mobile camera scanning, authorized guardian verification, double-step child release, real-time campus attendance tracking, immutable audit trails, and strict school tenant isolation.
 
 ---
 
@@ -46,7 +46,7 @@ The parent’s smartphone is the primary source of verification. No printed card
 ## 2. Multi-Tenant Role Hierarchy
 
 1. **Platform Super Administrator** (`SUPER_ADMIN`):
-   - Global SaaS oversight, subscription management, and cross-school analytics.
+   - Global SchoolPass oversight, subscription management, and cross-school analytics.
    - Private student records remain tenant-isolated.
 2. **School Administrator** (`SCHOOL_ADMIN`):
    - School dashboard, class groups, student registry, guardian linking.

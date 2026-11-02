@@ -1,4 +1,4 @@
-"""Platform Super Administrator service for SaaS management, school lifecycle, and global analytics."""
+"""Platform Super Administrator service for SchoolPass management, school lifecycle, and global analytics."""
 
 import csv
 from datetime import date, datetime, timedelta, timezone
@@ -24,7 +24,7 @@ class PlatformService:
 
     @staticmethod
     def get_platform_metrics(db: Session) -> Dict[str, Any]:
-        """Aggregate global SaaS KPIs across all school tenants."""
+        """Aggregate global SchoolPass KPIs across all school tenants."""
         today = date.today()
 
         total_schools = db.query(func.count(School.id)).scalar() or 0

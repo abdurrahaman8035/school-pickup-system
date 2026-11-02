@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    description="Multi-School Drop-Off & Pickup Management SaaS with parent-phone QR verification.",
+    description="Multi-School Drop-Off & Pickup Management with parent-phone QR verification.",
     debug=settings.DEBUG,
     lifespan=lifespan
 )

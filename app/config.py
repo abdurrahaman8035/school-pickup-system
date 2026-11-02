@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Core settings and environment variables for the application."""
 
-    APP_NAME: str = "School Drop-Off & Pickup SaaS"
+    APP_NAME: str = "SchoolPass"
     APP_VERSION: str = "0.1.0"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True

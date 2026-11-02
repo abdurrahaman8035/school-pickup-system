@@ -1,4 +1,4 @@
-"""Platform Super Administrator route controllers for multi-tenant governance, SaaS plans, and global analytics."""
+"""Platform Super Administrator route controllers for multi-tenant governance, SchoolPass plans, and global analytics."""
 
 import json
 from typing import Optional

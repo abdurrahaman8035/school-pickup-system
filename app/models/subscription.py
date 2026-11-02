@@ -1,4 +1,4 @@
-"""SaaS subscription plans and school subscription models."""
+"""SchoolPass subscription plans and school subscription models."""
 
 from datetime import datetime, timezone
 from enum import Enum

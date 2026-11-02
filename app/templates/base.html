@@ -58,6 +58,8 @@
             background: linear-gradient(180deg, #0f172a 0%, #1e293b 100%);
             border-bottom: 1px solid rgba(255, 255, 255, 0.08);
             box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.25);
+            min-height: 58px;
+            z-index: 1030;
         }
 
         .brand-badge {
@@ -80,26 +82,75 @@
             gap: 0.65rem;
         }
 
-        .navbar-modern .nav-link {
-            color: #94a3b8 !important;
-            font-size: 0.88rem;
-            font-weight: 500;
-            padding: 0.5rem 0.85rem !important;
-            border-radius: 8px;
-            transition: all 0.2s ease-in-out;
-            display: inline-flex;
-            align-items: center;
+        /* Sidebar Responsive Menu Styles */
+        .sidebar-menu-wrapper {
+            width: 250px;
+            min-width: 250px;
+            background: #0f172a;
+            border-right: 1px solid rgba(255, 255, 255, 0.08);
+            display: flex;
+            flex-direction: column;
+            z-index: 1040;
         }
 
-        .navbar-modern .nav-link:hover {
-            color: #ffffff !important;
+        @media (min-width: 992px) {
+            .sidebar-menu-wrapper {
+                position: sticky;
+                top: 58px;
+                height: calc(100vh - 58px);
+                overflow-y: auto;
+            }
+        }
+
+        .sidebar-menu-wrapper .nav-link {
+            color: #94a3b8;
+            font-size: 0.9rem;
+            font-weight: 500;
+            padding: 0.65rem 0.95rem;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            transition: all 0.2s ease;
+            margin-bottom: 3px;
+            text-decoration: none;
+        }
+
+        .sidebar-menu-wrapper .nav-link i {
+            font-size: 1.15rem;
+            width: 22px;
+            text-align: center;
+            color: #64748b;
+            transition: color 0.2s ease;
+        }
+
+        .sidebar-menu-wrapper .nav-link:hover {
+            color: #ffffff;
             background-color: rgba(255, 255, 255, 0.08);
         }
 
-        .navbar-modern .nav-link.active {
-            color: #ffffff !important;
-            background-color: rgba(79, 70, 229, 0.4);
+        .sidebar-menu-wrapper .nav-link:hover i {
+            color: #38bdf8;
+        }
+
+        .sidebar-menu-wrapper .nav-link.active {
+            color: #ffffff;
+            background: linear-gradient(90deg, rgba(79, 70, 229, 0.35) 0%, rgba(6, 182, 212, 0.15) 100%);
+            border-left: 3px solid #06b6d4;
             font-weight: 600;
+        }
+
+        .sidebar-menu-wrapper .nav-link.active i {
+            color: #06b6d4;
+        }
+
+        .sidebar-section-title {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #64748b;
+            padding: 0.5rem 0.95rem 0.35rem 0.95rem;
         }
 
         /* Modern Card System */
@@ -299,112 +350,245 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    <!-- Navigation Bar -->
+    <!-- Top Navigation Bar: Contains Only Title/Logo, School Name, User Logged In & Sign Out -->
     {% block navbar %}
-    <nav class="navbar navbar-expand-lg navbar-dark navbar-modern sticky-top">
+    <nav class="navbar navbar-dark navbar-modern sticky-top">
         <div class="container-fluid px-3 px-lg-4">
-            <a class="navbar-brand" href="/">
-                <span class="brand-badge">
-                    <i class="bi bi-shield-check fs-5"></i>
-                </span>
-                <span class="fw-bold tracking-tight">SchoolPass<span class="text-primary-subtle fw-normal">SaaS</span></span>
-            </a>
-            
-            <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#mainNavbar" aria-controls="mainNavbar" aria-expanded="false" aria-label="Toggle navigation">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            
-            <div class="collapse navbar-collapse" id="mainNavbar">
+            <!-- Left Side: Mobile Hamburger Toggle + Title/Logo -->
+            <div class="d-flex align-items-center gap-2">
+                {% if current_user %}
+                <button class="btn btn-outline-light border-0 d-lg-none p-1 me-1" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarResponsiveMenu" aria-controls="sidebarResponsiveMenu" aria-label="Toggle navigation menu">
+                    <i class="bi bi-list fs-3"></i>
+                </button>
+                {% endif %}
+                <a class="navbar-brand d-flex align-items-center gap-2 m-0" href="/">
+                    <span class="brand-badge">
+                        <i class="bi bi-shield-check fs-5"></i>
+                    </span>
+                    <span class="fw-bold tracking-tight">SchoolPass</span>
+                </a>
+            </div>
+
+            <!-- Right Side: School Name, User Logged In & Sign Out -->
+            <div class="d-flex align-items-center gap-2 ms-auto">
                 {% if current_user %}
                     {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
-                    <ul class="navbar-nav me-auto ps-lg-3 gap-1">
-                        {% if urole == 'SUPER_ADMIN' %}
-                            <li class="nav-item"><a class="nav-link" href="/platform/dashboard"><i class="bi bi-speedometer2 me-1.5"></i>Dashboard</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/platform/schools"><i class="bi bi-building me-1.5"></i>Schools</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/platform/plans"><i class="bi bi-tag me-1.5"></i>Plans</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/platform/audit-logs"><i class="bi bi-journal-text me-1.5"></i>Audit Trail</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/platform/settings"><i class="bi bi-gear me-1.5"></i>Settings</a></li>
-                        {% elif urole == 'SCHOOL_ADMIN' %}
-                            <li class="nav-item"><a class="nav-link" href="/admin/dashboard"><i class="bi bi-speedometer2 me-1.5"></i>Dashboard</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/admin/students"><i class="bi bi-mortarboard me-1.5"></i>Students</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/admin/guardians"><i class="bi bi-person-heart me-1.5"></i>Guardians</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/admin/staff"><i class="bi bi-people me-1.5"></i>Staff</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/admin/reports/attendance"><i class="bi bi-bar-chart me-1.5"></i>Attendance</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/admin/reports/pickups"><i class="bi bi-box-arrow-right me-1.5"></i>Pickups</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/admin/audit-logs"><i class="bi bi-journal-text me-1.5"></i>Audits</a></li>
-                        {% elif urole == 'STAFF' %}
-                            <li class="nav-item"><a class="nav-link" href="/staff/dashboard"><i class="bi bi-speedometer2 me-1.5"></i>Dashboard</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/staff/scanner/dropoff"><i class="bi bi-qr-code me-1.5"></i>Drop-Off Scanner</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/staff/scanner/pickup"><i class="bi bi-camera-fill me-1.5"></i>Pickup Scanner</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/staff/arrivals"><i class="bi bi-card-checklist me-1.5"></i>Arrivals</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/staff/pickups"><i class="bi bi-box-arrow-right me-1.5"></i>Pickups</a></li>
-                        {% elif urole == 'PARENT' %}
-                            <li class="nav-item"><a class="nav-link" href="/parent/dashboard"><i class="bi bi-house me-1.5"></i>My Children</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/parent/history"><i class="bi bi-clock-history me-1.5"></i>History</a></li>
-                            <li class="nav-item"><a class="nav-link" href="/parent/settings"><i class="bi bi-person-gear me-1.5"></i>Settings</a></li>
-                        {% endif %}
-                    </ul>
-                {% endif %}
-                
-                <ul class="navbar-nav ms-auto align-items-lg-center gap-2">
-                    {% if current_user %}
-                        {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
-                        <li class="nav-item">
-                            <span class="badge-role {% if urole == 'SUPER_ADMIN' %}badge-superadmin{% elif urole == 'SCHOOL_ADMIN' %}badge-schooladmin{% elif urole == 'STAFF' %}badge-staff{% else %}badge-parent{% endif %} d-inline-flex align-items-center">
-                                <i class="bi {% if urole == 'SUPER_ADMIN' %}bi-shield-shaded{% elif urole == 'SCHOOL_ADMIN' %}bi-building{% elif urole == 'STAFF' %}bi-qr-code{% else %}bi-person-heart{% endif %} me-1.5"></i>
-                                {{ current_user.full_name }} &bull; {{ urole|replace('_', ' ')|title }}
-                            </span>
-                        </li>
-                        {% if current_user.school %}
-                        <li class="nav-item">
-                            <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small">
-                                <i class="bi bi-mortarboard me-1"></i>{{ current_user.school.name }}
-                            </span>
-                        </li>
-                        {% endif %}
-                        <li class="nav-item ms-lg-1">
-                            <a class="btn btn-sm btn-outline-light d-inline-flex align-items-center" href="/auth/logout">
-                                <i class="bi bi-box-arrow-right me-1.5"></i>Sign Out
-                            </a>
-                        </li>
-                    {% else %}
-                        <li class="nav-item">
-                            <a class="btn btn-sm btn-primary d-inline-flex align-items-center px-3" href="/auth/login">
-                                <i class="bi bi-box-arrow-in-right me-1.5"></i>Sign In
-                            </a>
-                        </li>
+                    
+                    <!-- School Name Display -->
+                    {% if current_user.school %}
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis border px-2.5 py-1.5 rounded-pill small d-none d-md-inline-flex align-items-center" title="Enrolled School">
+                        <i class="bi bi-mortarboard me-1.5 text-primary"></i>{{ current_user.school.name }}
+                    </span>
                     {% endif %}
-                </ul>
+
+                    <!-- User Logged In Display -->
+                    <span class="badge-role {% if urole == 'SUPER_ADMIN' %}badge-superadmin{% elif urole == 'SCHOOL_ADMIN' %}badge-schooladmin{% elif urole == 'STAFF' %}badge-staff{% else %}badge-parent{% endif %} d-inline-flex align-items-center">
+                        <i class="bi {% if urole == 'SUPER_ADMIN' %}bi-shield-shaded{% elif urole == 'SCHOOL_ADMIN' %}bi-building{% elif urole == 'STAFF' %}bi-qr-code{% else %}bi-person-heart{% endif %} me-1.5"></i>
+                        <span class="d-none d-sm-inline">{{ current_user.full_name }} &bull; </span>{{ urole|replace('_', ' ')|title }}
+                    </span>
+
+                    <!-- Sign Out Button -->
+                    <a class="btn btn-sm btn-outline-light d-inline-flex align-items-center ms-1" href="/auth/logout" title="Sign Out">
+                        <i class="bi bi-box-arrow-right me-sm-1.5"></i><span class="d-none d-sm-inline">Sign Out</span>
+                    </a>
+                {% else %}
+                    <a class="btn btn-sm btn-primary d-inline-flex align-items-center px-3" href="/auth/login">
+                        <i class="bi bi-box-arrow-in-right me-1.5"></i>Sign In
+                    </a>
+                {% endif %}
             </div>
         </div>
     </nav>
     {% endblock navbar %}
 
-    <!-- Main Content Area -->
-    {% block main_container %}
-    <main class="container py-4 flex-grow-1">
-        {% block content %}{% endblock %}
-    </main>
-    {% endblock main_container %}
-
-    <!-- Footer -->
-    {% block footer %}
-    <footer class="py-3.5 text-center text-muted small border-top bg-white">
-        <div class="container d-flex flex-column flex-sm-row justify-content-center align-items-center gap-2">
-            <div>
-                &copy; <span id="currentFooterYear">2026</span> <a href="https://linktr.ee/abdurrahamanabdullahi20" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-none text-dark hover-primary"><i class="bi bi-star-fill text-warning me-1"></i>5-Star Technologies</a> &bull; WhatsApp: <a href="https://wa.me/2348140237801" target="_blank" rel="noopener noreferrer" class="text-decoration-none text-success fw-semibold"><i class="bi bi-whatsapp me-1"></i>+2348140237801</a>
+    <!-- Main Layout Wrapper (Sidebar + Main Content Area) -->
+    <div class="d-flex flex-grow-1 w-100 position-relative">
+        {% if current_user %}
+        {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
+        <!-- Responsive Sidebar Navigation Menu -->
+        <aside class="offcanvas-lg offcanvas-start sidebar-menu-wrapper" tabindex="-1" id="sidebarResponsiveMenu" aria-labelledby="sidebarResponsiveMenuLabel">
+            <!-- Offcanvas Header for Mobile View -->
+            <div class="offcanvas-header d-lg-none border-bottom border-white border-opacity-10 py-3 px-3">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="brand-badge" style="width: 32px; height: 32px;">
+                        <i class="bi bi-shield-check"></i>
+                    </span>
+                    <span class="fw-bold tracking-tight text-white fs-6">SchoolPass</span>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sidebarResponsiveMenu" aria-label="Close"></button>
             </div>
+
+            <!-- Sidebar Body with all Role Menu Items -->
+            <div class="offcanvas-body d-flex flex-column p-3 h-100">
+                <!-- Mobile School Badge (visible on phone inside sidebar) -->
+                {% if current_user.school %}
+                <div class="d-md-none p-2.5 rounded-3 bg-white bg-opacity-5 border border-white border-opacity-10 mb-3">
+                    <div class="text-uppercase fw-bold text-muted small" style="font-size: 0.68rem; letter-spacing: 0.06em;">CURRENT INSTITUTION</div>
+                    <div class="fw-semibold text-white small text-truncate mt-0.5" title="{{ current_user.school.name }}">
+                        <i class="bi bi-building me-1 text-info"></i>{{ current_user.school.name }}
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Section Header -->
+                <div class="sidebar-section-title">PORTAL MENU</div>
+
+                <!-- Navigation Links for Logged-In User Role -->
+                <ul class="nav flex-column gap-1 mb-auto">
+                    {% if urole == 'SUPER_ADMIN' %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="/platform/dashboard"><i class="bi bi-speedometer2"></i><span>Dashboard</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/platform/schools"><i class="bi bi-building"></i><span>Schools</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/platform/plans"><i class="bi bi-tag"></i><span>Plans</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/platform/audit-logs"><i class="bi bi-journal-text"></i><span>Audit Trail</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/platform/settings"><i class="bi bi-gear"></i><span>Settings</span></a>
+                        </li>
+                    {% elif urole == 'SCHOOL_ADMIN' %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/dashboard"><i class="bi bi-speedometer2"></i><span>Dashboard</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/students"><i class="bi bi-mortarboard"></i><span>Students</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/guardians"><i class="bi bi-person-heart"></i><span>Guardians</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/staff"><i class="bi bi-people"></i><span>Staff</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/reports/attendance"><i class="bi bi-bar-chart"></i><span>Attendance</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/reports/pickups"><i class="bi bi-box-arrow-right"></i><span>Pickups</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/audit-logs"><i class="bi bi-journal-text"></i><span>Audits</span></a>
+                        </li>
+                    {% elif urole == 'STAFF' %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="/staff/dashboard"><i class="bi bi-speedometer2"></i><span>Dashboard</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/staff/scanner/dropoff"><i class="bi bi-qr-code"></i><span>Drop-Off Scanner</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/staff/scanner/pickup"><i class="bi bi-camera-fill"></i><span>Pickup Scanner</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/staff/arrivals"><i class="bi bi-card-checklist"></i><span>Arrivals</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/staff/pickups"><i class="bi bi-box-arrow-right"></i><span>Pickups</span></a>
+                        </li>
+                    {% elif urole == 'PARENT' %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="/parent/dashboard"><i class="bi bi-house"></i><span>My Children</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/parent/history"><i class="bi bi-clock-history"></i><span>History</span></a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="/parent/settings"><i class="bi bi-person-gear"></i><span>Settings</span></a>
+                        </li>
+                    {% endif %}
+                </ul>
+
+                <!-- Sidebar Footer Quick Info & Sign Out -->
+                <div class="pt-3 mt-3 border-top border-white border-opacity-10">
+                    <div class="d-flex align-items-center justify-content-between">
+                        <div class="d-flex align-items-center gap-2 text-truncate me-2">
+                            <div class="rounded-circle bg-primary bg-opacity-25 text-primary-subtle d-flex align-items-center justify-content-center fw-bold" style="width: 34px; height: 34px; font-size: 0.85rem;">
+                                {{ current_user.first_name[0] if current_user.first_name else 'U' }}
+                            </div>
+                            <div class="text-truncate">
+                                <div class="text-white small fw-bold text-truncate" style="font-size: 0.85rem;">{{ current_user.full_name }}</div>
+                                <div class="text-muted" style="font-size: 0.72rem;">{{ urole|replace('_', ' ')|title }}</div>
+                            </div>
+                        </div>
+                        <a href="/auth/logout" class="btn btn-sm btn-outline-secondary py-1 px-2 text-light" title="Sign Out">
+                            <i class="bi bi-box-arrow-right"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </aside>
+        {% endif %}
+
+        <!-- Main Content Area Wrapper -->
+        <div class="main-content-wrapper flex-grow-1 d-flex flex-column min-w-0">
+            {% block main_container %}
+            <main class="container-fluid px-3 px-lg-4 py-4 flex-grow-1">
+                {% block content %}{% endblock %}
+            </main>
+            {% endblock main_container %}
+
+            <!-- Footer (Preserving Company Copyright Information) -->
+            {% block footer %}
+            <footer class="py-3.5 text-center text-muted small border-top bg-white mt-auto">
+                <div class="container-fluid d-flex flex-column flex-sm-row justify-content-center align-items-center gap-2">
+                    <div>
+                        &copy; <span id="currentFooterYear">2026</span> <a href="https://linktr.ee/abdurrahamanabdullahi20" target="_blank" rel="noopener noreferrer" class="fw-semibold text-decoration-none text-dark hover-primary"><i class="bi bi-star-fill text-warning me-1"></i>5-Star Technologies</a> &bull; WhatsApp: <a href="https://wa.me/2348140237801" target="_blank" rel="noopener noreferrer" class="text-decoration-none text-success fw-semibold"><i class="bi bi-whatsapp me-1"></i>+2348140237801</a>
+                    </div>
+                </div>
+            </footer>
+            {% endblock footer %}
         </div>
-    </footer>
-    {% endblock footer %}
+    </div>
 
     <!-- Bootstrap 5 JS Bundle -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
     <script>
+        // Footer Year Automatic Update
         const yearElem = document.getElementById('currentFooterYear');
         if (yearElem) {
             yearElem.textContent = new Date().getFullYear();
         }
+
+        // Active Link Highlighting & Responsive Offcanvas Auto-Close
+        document.addEventListener('DOMContentLoaded', function () {
+            const currentPath = window.location.pathname;
+            const sidebarLinks = document.querySelectorAll('#sidebarResponsiveMenu .nav-link');
+            
+            let exactMatchFound = false;
+            sidebarLinks.forEach(link => {
+                const href = link.getAttribute('href');
+                if (href && currentPath === href) {
+                    link.classList.add('active');
+                    exactMatchFound = true;
+                }
+            });
+
+            if (!exactMatchFound) {
+                sidebarLinks.forEach(link => {
+                    const href = link.getAttribute('href');
+                    if (href && href !== '/' && currentPath.startsWith(href) && !href.includes('dashboard')) {
+                        link.classList.add('active');
+                    }
+                });
+            }
+
+            // Close offcanvas drawer on link click in mobile view
+            const offcanvasEl = document.getElementById('sidebarResponsiveMenu');
+            if (offcanvasEl && typeof bootstrap !== 'undefined' && bootstrap.Offcanvas) {
+                sidebarLinks.forEach(link => {
+                    link.addEventListener('click', function () {
+                        const bsOffcanvas = bootstrap.Offcanvas.getInstance(offcanvasEl);
+                        if (bsOffcanvas && window.innerWidth < 992) {
+                            bsOffcanvas.hide();
+                        }
+                    });
+                });
+            }
+        });
     </script>
     {% block extra_scripts %}{% endblock %}
 </body>
