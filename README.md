@@ -260,3 +260,4 @@ For production environments:
 2. Restrict `CORS_ORIGINS` and `ALLOWED_HOSTS` to your production domains.
 3. Set `SESSION_SECURE_COOKIE=true` behind HTTPS/TLS.
 4. Schedule `scripts/send_invoice_reminders.py` via cron or worker scheduler for automated due-date reminder emails.
+# school-pickup-system
