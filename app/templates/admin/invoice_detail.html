@@ -1,0 +1,589 @@
+{% extends "base.html" %}
+
+{% block title %}Invoice {{ invoice.invoice_number }} &bull; SafePik{% endblock %}
+
+{% block extra_head %}
+<style>
+/* =========================================================
+   Executive Invoice Professional Styling & Print Isolation
+   ========================================================= */
+
+.invoice-sheet {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+}
+
+.invoice-accent-bar {
+    height: 4px;
+    background: linear-gradient(90deg, #0f172a 0%, #4f46e5 60%, #06b6d4 100%);
+    border-radius: 2px;
+    margin: 1.25rem 0;
+}
+
+.invoice-meta-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    height: 100%;
+}
+
+.invoice-table thead th {
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+    font-size: 0.78rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 700;
+    border: none;
+    padding: 0.75rem 1rem;
+}
+
+.invoice-table tbody td {
+    padding: 1rem;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.invoice-status-stamp {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.4rem 1rem;
+    border-radius: 9999px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.invoice-status-stamp.stamp-paid {
+    background: #ecfdf5;
+    color: #065f46;
+    border: 2px solid #10b981;
+}
+
+.invoice-status-stamp.stamp-pending {
+    background: #fffbeb;
+    color: #92400e;
+    border: 2px solid #f59e0b;
+}
+
+.invoice-status-stamp.stamp-other {
+    background: #f1f5f9;
+    color: #334155;
+    border: 2px solid #94a3b8;
+}
+
+.invoice-signature-line {
+    border-bottom: 1px solid #94a3b8;
+    width: 220px;
+    margin-top: 2rem;
+    margin-bottom: 0.5rem;
+}
+
+.invoice-seal-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 68px;
+    height: 68px;
+    border: 2px dashed #0f172a;
+    border-radius: 50%;
+    font-size: 0.62rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    text-align: center;
+    line-height: 1.1;
+    color: #0f172a;
+    opacity: 0.85;
+}
+
+/* =========================================================
+   STRICT PRINT ISOLATION: DISPLAY ONLY THE INVOICE
+   ========================================================= */
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 10mm 12mm 10mm 12mm;
+    }
+
+    /* Force print container and body to show ONLY invoiceDocument */
+    html, body {
+        background: #ffffff !important;
+        background-color: #ffffff !important;
+        color: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        height: auto !important;
+        min-height: auto !important;
+        font-size: 9.5pt !important;
+    }
+
+    /* Hide outer scaffolding, navbars, sidebars, buttons, flash alerts, and customer care button */
+    .d-print-none,
+    .no-print,
+    nav,
+    .navbar,
+    .navbar-modern,
+    .sidebar-menu-wrapper,
+    #sidebarResponsiveMenu,
+    .breadcrumb,
+    .alert,
+    .modal,
+    .modal-backdrop,
+    .offcanvas,
+    .offcanvas-backdrop,
+    footer,
+    #floatingWhatsappBtn,
+    .floating-whatsapp-btn,
+    .btn,
+    button {
+        display: none !important;
+        visibility: hidden !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+    }
+
+    /* Collapse wrapper layout containers */
+    .container, .container-fluid, .content-wrapper, main {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+
+    #invoiceDocument {
+        display: block !important;
+        visibility: visible !important;
+        position: static !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        background: #ffffff !important;
+    }
+
+    #invoiceDocument * {
+        visibility: visible !important;
+    }
+
+    .invoice-table thead th {
+        background-color: #f1f5f9 !important;
+        color: #000000 !important;
+        border-bottom: 2px solid #000000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .invoice-meta-box {
+        background-color: #f8fafc !important;
+        border: 1px solid #cbd5e1 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .invoice-accent-bar {
+        background: #0f172a !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .invoice-status-stamp.stamp-paid {
+        border-color: #059669 !important;
+        color: #065f46 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .invoice-status-stamp.stamp-pending {
+        border-color: #d97706 !important;
+        color: #92400e !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    /* Avoid page-breaks inside sections */
+    .invoice-header-section,
+    .invoice-meta-section,
+    .invoice-table-section,
+    .invoice-bank-section,
+    .invoice-terms-section,
+    .invoice-footer-section,
+    tr {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+    }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 900px;">
+    <!-- Breadcrumb & Top Bar (Hidden on Print) -->
+    <div class="d-flex justify-content-between align-items-center mb-4 d-print-none flex-wrap gap-2">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb small mb-0">
+                <li class="breadcrumb-item"><a href="/admin/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                <li class="breadcrumb-item"><a href="/admin/invoices" class="text-decoration-none text-muted">Invoices</a></li>
+                <li class="breadcrumb-item active font-monospace" aria-current="page">{{ invoice.invoice_number }}</li>
+            </ol>
+        </nav>
+        <div class="d-flex gap-2">
+            <button type="button" onclick="window.print()" class="btn btn-dark btn-sm d-inline-flex align-items-center shadow-sm">
+                <i class="bi bi-printer me-1.5"></i>Print Invoice / Save PDF
+            </button>
+            {% if invoice.status == 'PENDING' %}
+            <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center fw-bold shadow-sm"
+                    data-bs-toggle="modal" data-bs-target="#submitTransferModal">
+                <i class="bi bi-send-check me-1.5"></i>{% if invoice.bank_reference %}Update Transfer &amp; Receipt{% else %}Submit Bank Transfer Details{% endif %}
+            </button>
+            {% endif %}
+            {% if invoice.receipt_url %}
+            <a href="{{ invoice.receipt_url }}" target="_blank" class="btn btn-outline-info btn-sm d-inline-flex align-items-center">
+                <i class="bi bi-file-earmark-{% if invoice.is_receipt_pdf %}pdf{% else %}image{% endif %} me-1.5"></i>View Receipt
+            </a>
+            {% endif %}
+            <a href="/admin/invoices" class="btn btn-light btn-sm border">Back</a>
+        </div>
+    </div>
+
+    <!-- Flash Messages (Hidden on Print) -->
+    {% if success %}
+    <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm d-print-none" role="alert">
+        <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+        <div>{{ success }}</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm d-print-none" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+        <div>{{ error }}</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+
+    <!-- Official Printable Term Invoice Document (Sole Element Printed) -->
+    <div class="card invoice-sheet p-4 p-md-5 rounded-4 mb-4" id="invoiceDocument">
+        <!-- Section 1: Official Corporate Header -->
+        <div class="invoice-header-section">
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
+                <div>
+                    <h3 class="fw-bold text-dark mb-0 font-heading" style="letter-spacing: -0.02em;">
+                        {{ invoice_settings.invoice_company_name if invoice_settings.invoice_company_name is not none and invoice_settings.invoice_company_name != '' else '5-Star Technologies Limited' }}
+                    </h3>
+                    {% if invoice_settings.invoice_company_tagline %}
+                    <div class="text-primary fw-semibold small mb-1">
+                        {{ invoice_settings.invoice_company_tagline }}
+                    </div>
+                    {% endif %}
+                    <div class="text-muted small mt-1" style="line-height: 1.45;">
+                        {% set inv_addr = invoice_settings.invoice_company_address if invoice_settings.invoice_company_address is not none else 'Plot 12, Commercial District, Victoria Island, Lagos, Nigeria' %}
+                        {% if inv_addr %}{{ inv_addr }}<br>{% endif %}
+                        {% set inv_rc = invoice_settings.invoice_tax_rc_number if invoice_settings.invoice_tax_rc_number is not none else 'RC: 1894204 | TIN: 24891024-0001' %}
+                        {% if inv_rc %}<span class="text-dark font-monospace fw-semibold">{{ inv_rc }}</span> &bull; {% endif %}
+                        {% set inv_email = invoice_settings.invoice_support_email if invoice_settings.invoice_support_email is not none else 'billing@safepik.ng' %}
+                        {% if inv_email %}Email: <a href="mailto:{{ inv_email }}" class="text-decoration-none text-muted">{{ inv_email }}</a> &bull; {% endif %}
+                        {% set inv_phone = invoice_settings.invoice_support_phone if invoice_settings.invoice_support_phone is not none else '+234 814 023 7801' %}
+                        {% if inv_phone %}Tel: {{ inv_phone }}{% endif %}
+                    </div>
+                </div>
+
+                <div class="text-md-end ms-auto">
+                    <div class="text-uppercase fw-bold text-muted small letter-spacing-1 mb-1">
+                        {{ invoice_settings.invoice_header_title if invoice_settings.invoice_header_title is not none and invoice_settings.invoice_header_title != '' else 'OFFICIAL TERM INVOICE' }}
+                    </div>
+                    <div class="font-monospace fw-bold fs-4 text-dark mb-2 tracking-tight">
+                        {{ invoice.invoice_number }}
+                    </div>
+                    <div>
+                        {% if invoice.status == 'PAID' %}
+                        <div class="invoice-status-stamp stamp-paid shadow-sm">
+                            <i class="bi bi-check-circle-fill me-1.5"></i>PAID &amp; SETTLED
+                        </div>
+                        <div class="text-success small fw-semibold mt-1">
+                            Reconciled: {{ invoice.paid_at | lagos_time('%B %d, %Y') if invoice.paid_at else '' }}
+                        </div>
+                        {% elif invoice.status == 'PENDING' %}
+                        <div class="invoice-status-stamp stamp-pending shadow-sm">
+                            <i class="bi bi-clock-history me-1.5"></i>PENDING PAYMENT
+                        </div>
+                        <div class="text-danger small fw-semibold mt-1">
+                            Due: {{ invoice.due_date.strftime('%B %d, %Y') if invoice.due_date else '' }}
+                        </div>
+                        {% else %}
+                        <div class="invoice-status-stamp stamp-other">
+                            {{ invoice.status }}
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stylized Accent Divider -->
+            <div class="invoice-accent-bar"></div>
+        </div>
+
+        <!-- Section 2: Two-Column Metadata (Billed To & Billing Summary) -->
+        <div class="invoice-meta-section mb-4">
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="invoice-meta-box">
+                        <div class="text-muted small text-uppercase fw-bold mb-1.5 d-flex justify-content-between align-items-center">
+                            <span>BILLED TO (INSTITUTION)</span>
+                            <span class="badge bg-white text-dark border font-monospace">{{ invoice.school.code }}</span>
+                        </div>
+                        <h5 class="fw-bold text-dark mb-1 font-heading">{{ invoice.school.name }}</h5>
+                        <div class="small text-muted mb-0" style="line-height: 1.5;">
+                            {% if invoice.school.contact_email %}<strong>Contact:</strong> {{ invoice.school.contact_email }}<br>{% endif %}
+                            {% if invoice.school.contact_phone %}<strong>Phone:</strong> {{ invoice.school.contact_phone }}<br>{% endif %}
+                            <strong>Address:</strong> {{ invoice.school.address or 'Nigeria' }}
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="invoice-meta-box">
+                        <div class="text-muted small text-uppercase fw-bold mb-1.5">
+                            INVOICE &amp; SESSION METRICS
+                        </div>
+                        <div class="row g-2 small">
+                            <div class="col-6">
+                                <span class="text-muted d-block">Invoice Date:</span>
+                                <strong class="text-dark">{{ invoice.issue_date.strftime('%B %d, %Y') if invoice.issue_date else '' }}</strong>
+                            </div>
+                            <div class="col-6">
+                                <span class="text-muted d-block">Payment Due:</span>
+                                <strong class="text-danger">{{ invoice.due_date.strftime('%B %d, %Y') if invoice.due_date else '' }}</strong>
+                            </div>
+                            <div class="col-6">
+                                <span class="text-muted d-block">Academic Term:</span>
+                                <strong class="text-dark">{{ invoice.academic_term }}</strong>
+                            </div>
+                            <div class="col-6">
+                                <span class="text-muted d-block">Academic Session:</span>
+                                <strong class="text-dark">{{ invoice.academic_session }}</strong>
+                            </div>
+                            <div class="col-12 pt-1 border-top mt-1">
+                                <span class="text-muted">Settlement Method:</span>
+                                <span class="badge bg-light text-primary border font-monospace ms-1">Manual Bank Transfer</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 3: Financial Line Items Table -->
+        <div class="invoice-table-section mb-4">
+            <div class="table-responsive">
+                <table class="table invoice-table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 5%;">#</th>
+                            <th style="width: 50%;">Item &amp; Description</th>
+                            <th style="width: 15%;" class="text-center">Enrolled Students</th>
+                            <th style="width: 15%;" class="text-end">Rate / Student</th>
+                            <th style="width: 15%;" class="text-end">Amount (NGN)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="text-muted font-monospace">01</td>
+                            <td>
+                                <strong class="text-dark d-block fs-6">SafePik Academic Term License &bull; {{ invoice.academic_term }}</strong>
+                                <span class="text-muted small">
+                                    Multi-tenant student pickup authorization, QR security passes, classroom dispatch screen, and gate audit logging for academic session {{ invoice.academic_session }}.
+                                </span>
+                            </td>
+                            <td class="text-center font-monospace fw-semibold">{{ invoice.student_count }} students</td>
+                            <td class="text-end font-monospace">₦{{ "{:,.2f}".format(invoice.fee_per_student_naira) }}</td>
+                            <td class="text-end font-monospace fw-bold fs-6 text-dark">₦{{ "{:,.2f}".format(invoice.subtotal_naira) }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Financial Totals Summary Row -->
+            <div class="row justify-content-end mt-3">
+                <div class="col-md-6 col-lg-5">
+                    <div class="p-3 bg-light rounded-3 border">
+                        <div class="d-flex justify-content-between mb-1.5 small">
+                            <span class="text-muted">Subtotal Amount:</span>
+                            <span class="font-monospace fw-bold text-dark">₦{{ "{:,.2f}".format(invoice.subtotal_naira) }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1.5 small">
+                            <span class="text-muted">{{ invoice.vat_label }}:</span>
+                            <span class="font-monospace {% if invoice.effective_vat_percent > 0 %}fw-semibold text-dark{% else %}text-muted{% endif %}">₦{{ "{:,.2f}".format(invoice.vat_amount_naira) }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between pt-2 border-top align-items-center">
+                            <span class="fw-bold text-dark fs-6 text-uppercase">TOTAL AMOUNT DUE:</span>
+                            <span class="font-monospace fw-bold text-primary fs-4">₦{{ "{:,.2f}".format(invoice.amount_naira) }}</span>
+                        </div>
+                        <div class="text-end text-muted small mt-1 font-monospace" style="font-size: 0.72rem;">
+                            Currency: Nigerian Naira (NGN)
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 4: Official Bank Transfer Settlement Instructions Card -->
+        <div class="invoice-bank-section p-4 rounded-3 border bg-light mb-4">
+            <div class="d-flex align-items-center gap-2 mb-2">
+                <i class="bi bi-bank fs-5 text-primary"></i>
+                <h6 class="fw-bold text-dark mb-0 text-uppercase" style="letter-spacing: 0.05em;">Payment Instructions (Manual Bank Transfer)</h6>
+            </div>
+            {% set pay_instr = invoice_settings.invoice_payment_instructions if invoice_settings.invoice_payment_instructions is not none else 'Please transfer the exact invoice total amount above to our corporate bank account below. Ensure your School Code and Invoice Number are quoted in the bank transfer narration for automated reconciliation.' %}
+            {% if pay_instr %}
+            <p class="text-muted small mb-3">
+                {{ pay_instr }}
+            </p>
+            {% endif %}
+            <div class="row g-3 small">
+                <div class="col-md-4">
+                    <span class="text-muted d-block text-uppercase fw-semibold" style="font-size: 0.72rem;">Bank Institution</span>
+                    <strong class="text-dark fs-6">{{ invoice.bank_name or invoice_settings.bank_name }}</strong>
+                </div>
+                <div class="col-md-4">
+                    <span class="text-muted d-block text-uppercase fw-semibold" style="font-size: 0.72rem;">Account Number</span>
+                    <strong class="text-primary fs-5 font-monospace">{{ invoice.account_number or invoice_settings.account_number }}</strong>
+                </div>
+                <div class="col-md-4">
+                    <span class="text-muted d-block text-uppercase fw-semibold" style="font-size: 0.72rem;">Account Beneficiary</span>
+                    <strong class="text-dark fs-6">{{ invoice.account_name or invoice_settings.account_name }}</strong>
+                </div>
+                <div class="col-12 pt-2 border-top">
+                    <span class="text-muted">Mandatory Transfer Narration / Reference:</span>
+                    <code class="text-dark fw-bold fs-6 ms-1 font-monospace">{{ invoice.school.code }} - {{ invoice.invoice_number }}</code>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 5: Attached Proof of Transfer (if submitted) -->
+        {% if invoice.bank_reference or invoice.receipt_url %}
+        <div class="invoice-bank-section p-3 rounded-3 border bg-white mb-4">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <div>
+                    <span class="text-muted small text-uppercase fw-bold">Submitted Transfer Reference:</span>
+                    <span class="font-monospace fw-bold text-dark ms-1">{{ invoice.bank_reference or 'Pending Narration' }}</span>
+                </div>
+                {% if invoice.receipt_url %}
+                <div class="d-print-none d-flex align-items-center gap-2">
+                    <span class="badge bg-light text-muted border font-monospace">Uploaded Payment Receipt Proof</span>
+                    <a href="{{ invoice.receipt_url }}" target="_blank" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center">
+                        <i class="bi bi-file-earmark-{% if invoice.is_receipt_pdf %}pdf text-danger{% else %}image text-primary{% endif %} me-1"></i>
+                        {% if invoice.is_receipt_pdf %}View PDF{% else %}View Image{% endif %}
+                    </a>
+                </div>
+                <div class="d-none d-print-block text-muted small font-monospace">
+                    [Uploaded Payment Receipt Proof: Attached &amp; On File]
+                </div>
+                {% endif %}
+            </div>
+            {% if invoice.notes %}
+            <div class="text-muted small mt-2 pt-2 border-top">
+                <strong>Narration Notes:</strong> {{ invoice.notes }}
+            </div>
+            {% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Section 6: Terms & Institutional Licensing Agreement & Authorized Signatory -->
+        <div class="invoice-terms-section row g-4 pt-2 pb-4 border-top">
+            <div class="col-md-7">
+                {% set inv_terms = invoice_settings.invoice_terms_and_conditions if invoice_settings.invoice_terms_and_conditions is not none else 'Payment is due within 14 calendar days of invoice issuance. SafePik institutional pickup passes, guardian authorization, and gate security services are activated upon bank transfer confirmation.' %}
+                {% if inv_terms %}
+                <div class="text-muted small text-uppercase fw-bold mb-1">Terms &amp; Conditions</div>
+                <p class="text-muted small mb-0" style="font-size: 0.78rem; line-height: 1.5;">
+                    {{ inv_terms }}
+                </p>
+                {% endif %}
+            </div>
+            <div class="col-md-5 text-md-end d-flex flex-column align-items-md-end justify-content-end">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="text-md-end">
+                        <div class="invoice-signature-line"></div>
+                        <div class="fw-bold text-dark small">{{ invoice_settings.invoice_company_name if invoice_settings.invoice_company_name is not none and invoice_settings.invoice_company_name != '' else '5-Star Technologies Limited' }}</div>
+                        {% set inv_sig = invoice_settings.invoice_authorized_signatory if invoice_settings.invoice_authorized_signatory is not none else 'Director of Finance & Corporate Accounts' %}
+                        {% if inv_sig %}<div class="text-muted small font-monospace" style="font-size: 0.72rem;">{{ inv_sig }}</div>{% endif %}
+                    </div>
+                    <div class="invoice-seal-badge d-none d-md-flex">
+                        OFFICIAL<br>BILLING<br>SEAL
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 7: Official Footer Note -->
+        <div class="invoice-footer-section text-center text-muted small pt-3 border-top" style="font-size: 0.75rem;">
+            {% set inv_footer = invoice_settings.invoice_footer_note if invoice_settings.invoice_footer_note is not none else 'Thank you for choosing SafePik to ensure child pickup accountability and safety across Nigeria.' %}
+            {% if inv_footer %}<div>{{ inv_footer }}</div>{% endif %}
+            <div class="font-monospace mt-1" style="font-size: 0.68rem; opacity: 0.75;">
+                Computer-generated official billing document &bull; {{ invoice_settings.invoice_company_name if invoice_settings.invoice_company_name is not none and invoice_settings.invoice_company_name != '' else '5-Star Technologies Limited' }} &bull; Generated {{ invoice.created_at | lagos_time('%Y-%m-%d %H:%M') if invoice.created_at else '' }}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Submit Transfer Details (Hidden on Print) -->
+{% if invoice.status == 'PENDING' %}
+<div class="modal fade d-print-none" id="submitTransferModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-primary text-white py-3 px-4">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-bank fs-5"></i>
+                    <h5 class="modal-title fw-bold text-white mb-0">Submit Bank Transfer &amp; Receipt</h5>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="/admin/invoices/{{ invoice.id }}/submit-transfer" enctype="multipart/form-data">
+                <div class="modal-body p-4">
+                    <p class="text-muted small mb-3">
+                        After transferring <strong>₦{{ "{:,.2f}".format(invoice.amount_naira) }}</strong> to <strong>{{ invoice.bank_name }} ({{ invoice.account_number }})</strong>, enter your transfer reference and upload your payment receipt below:
+                    </p>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Transfer Reference / Narration / Teller # <span class="text-danger">*</span></label>
+                        <input type="text" name="bank_reference" class="form-control font-monospace" placeholder="e.g. TRF-ZENITH-{{ invoice.school.code }}-9481" required value="{{ invoice.bank_reference or '' }}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase d-flex justify-content-between align-items-center">
+                            <span>Payment Receipt Upload (Image or PDF)</span>
+                            <span class="badge bg-light text-muted border">Optional</span>
+                        </label>
+                        <input type="file" name="receipt_file" id="receipt_file" class="form-control" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf">
+                        <div class="form-text small">Upload payment confirmation teller or transaction slip (.PNG, .JPG, .PDF - max 10MB).</div>
+                        {% if invoice.receipt_url %}
+                        <div class="mt-2 small text-success d-flex align-items-center gap-1.5 p-2 bg-success-subtle rounded border border-success-subtle">
+                            <i class="bi bi-check-circle-fill"></i>
+                            <span>Current receipt attached:</span>
+                            <a href="{{ invoice.receipt_url }}" target="_blank" class="fw-bold text-success text-decoration-underline ms-1">View Current Receipt</a>
+                            <span class="text-muted ms-auto">(uploading replaces it)</span>
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Optional Notes</label>
+                        <textarea name="notes" class="form-control" rows="2" placeholder="e.g. Paid via mobile banking app on {{ invoice.issue_date }}...">{{ invoice.notes or '' }}</textarea>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-4 border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-3 fw-bold shadow-sm">
+                        <i class="bi bi-send-check me-1"></i>Submit Transfer &amp; Receipt
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

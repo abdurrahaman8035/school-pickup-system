@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Paystack Secure Checkout &bull; SchoolPass{% endblock %}
+{% block title %}Paystack Secure Checkout &bull; SafePik{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center py-4">
@@ -21,33 +21,26 @@
                     <div class="display-6 fw-bold text-dark font-monospace mb-1">
                         ₦{{ "{:,.2f}".format(amount_naira) }}
                     </div>
-                    {% if payment and payment.amount_usd %}
-                    <span class="badge bg-light text-muted border font-monospace">
-                        ${{ "{:,.2f}".format(payment.amount_usd) }} USD @ ₦{{ "{:,.2f}".format(payment.fx_rate) }}/$
-                    </span>
-                    {% if payment.billing_cycle == 'session' %}
+                    {% if payment and payment.billing_cycle == 'session' %}
                     <div class="mt-1">
                         <span class="badge bg-success text-white">Full Academic Session (3 Terms) &bull; 10% OFF</span>
                     </div>
-                    {% endif %}
                     {% endif %}
                 </div>
 
                 <div class="list-group list-group-flush border rounded-3 mb-4">
                     <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
                         <span class="small text-muted">Merchant</span>
-                        <span class="small fw-bold text-dark">SchoolPass Global</span>
+                        <span class="small fw-bold text-dark">SafePik Global</span>
                     </div>
                     <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
                         <span class="small text-muted">Institution</span>
                         <span class="small fw-semibold text-dark">{{ current_user.school.name }}</span>
                     </div>
-                    {% if payment and payment.plan %}
                     <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
-                        <span class="small text-muted">Plan Tier</span>
-                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ payment.plan.name }}</span>
+                        <span class="small text-muted">Subscription Type</span>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Paid subscription per child per term</span>
                     </div>
-                    {% endif %}
                     <div class="list-group-item d-flex justify-content-between align-items-center py-2.5 px-3">
                         <span class="small text-muted">Reference</span>
                         <span class="small font-monospace text-muted">{{ reference }}</span>
@@ -72,10 +65,10 @@
 
                     <div class="d-grid gap-2 mb-3">
                         <button type="submit" name="action" value="success" class="btn btn-success btn-lg fw-bold shadow-sm d-flex align-items-center justify-content-center gap-2">
-                            <i class="bi bi-check-circle-fill"></i> Simulate Successful Payment
+                            <i class="bi bi-check-circle-fill me-1.5"></i> Simulate Successful Payment
                         </button>
                         <button type="submit" name="action" value="cancel" class="btn btn-outline-secondary d-flex align-items-center justify-content-center gap-2">
-                            <i class="bi bi-x-circle"></i> Cancel Payment
+                            <i class="bi bi-x-circle me-1.5"></i> Cancel Payment
                         </button>
                     </div>
                 </form>

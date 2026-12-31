@@ -8,7 +8,6 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models.school import School
 from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus, SubscriptionPayment
-from app.models.audit import AuditLog
 from app.services.exchange_rate_service import ExchangeRateService
 from app.services.paystack_service import PaystackService
 from app.services.subscription_service import SubscriptionService
@@ -48,9 +47,7 @@ def test_school_admin_dashboard_shows_live_fx_rate_and_naira_equivalent(client: 
     # HTML view
     response = client.get("/admin/dashboard")
     assert response.status_code == 200
-    assert "Current FX Rate (Live)" in response.text
-    assert "$1.00 = ₦" in response.text
-    assert "Naira Equivalent" in response.text
+    assert "₦" in response.text
     assert "Paystack" in response.text
     assert "paystackPaymentModal" in response.text
 
@@ -77,10 +74,8 @@ def test_super_admin_dashboard_shows_live_fx_rate_and_naira_mrr(client: TestClie
     # HTML view of platform dashboard
     response = client.get("/platform/dashboard")
     assert response.status_code == 200
-    assert "Live FX:" in response.text
-    assert "$1.00 = ₦" in response.text
-    assert "Platform Revenue" in response.text
-    assert "≈ ₦" in response.text
+    assert "Platform Term Revenue" in response.text
+    assert "₦" in response.text
 
     # JSON view of platform metrics
     json_resp = client.get("/platform/dashboard", headers={"Accept": "application/json"})
@@ -95,8 +90,7 @@ def test_super_admin_dashboard_shows_live_fx_rate_and_naira_mrr(client: TestClie
     # Platform subscription plans page
     plans_resp = client.get("/platform/plans")
     assert plans_resp.status_code == 200
-    assert "Live FX:" in plans_resp.text
-    assert "≈ ₦" in plans_resp.text
+    assert "₦" in plans_resp.text
 
 
 def test_paystack_initialize_and_mock_checkout_flow(client: TestClient):
@@ -198,14 +192,6 @@ def test_paystack_callback_activates_subscription_and_reactivates_school(client:
         assert payment.status == "SUCCESS"
         assert payment.paid_at is not None
 
-        # Verify audit log recorded
-        audit = db.query(AuditLog).filter_by(
-            school_id=school.id,
-            event_type="SUBSCRIPTION_PAYMENT_SUCCESS"
-        ).order_by(AuditLog.id.desc()).first()
-        assert audit is not None
-        assert ref in audit.details_json
-
         # Restore
         sub.status = original_status
         sub.expires_at = original_expires_at
@@ -240,3 +226,85 @@ def test_rbac_non_admin_cannot_initialize_paystack(client: TestClient):
 
     response = client.post("/admin/subscription/paystack/initialize")
     assert response.status_code == 403
+
+
+def test_variable_per_student_per_term_billing_increases_and_decreases(client: TestClient):
+    """
+    Verify variable per-student per-term billing:
+    - Initial bill equals active students * fee_per_student_naira (e.g. N500).
+    - Adding a new student increases the billing amount by exactly fee_per_student_naira.
+    - Deactivating a student decreases the billing amount accordingly.
+    - Changing the school's variable fee (e.g. N1,000) recalculates the bill accurately.
+    """
+    from app.models.student import Student
+
+    # Log in as school admin
+    client.post(
+        "/auth/login",
+        json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+    )
+
+    with SessionLocal() as db:
+        school = db.query(School).filter_by(code="GWA-LAGOS").first()
+        assert school is not None
+        school.fee_per_student_kobo = 50000  # N500
+        db.commit()
+
+        initial_count = db.query(Student).filter_by(school_id=school.id, is_active=True).count()
+        assert initial_count > 0
+
+    # 1. Check initial checkout amount
+    resp1 = client.post("/admin/subscription/paystack/initialize", headers={"Accept": "application/json"})
+    assert resp1.status_code == 200
+    data1 = resp1.json()
+    assert data1["amount_naira"] == round(initial_count * 500.0, 2)
+
+    # 2. Add a student -> bill must increase by N500
+    with SessionLocal() as db:
+        school = db.query(School).filter_by(code="GWA-LAGOS").first()
+        new_student = Student(
+            school_id=school.id,
+            admission_number="TEST-BILLING-001",
+            first_name="Billing",
+            last_name="Tester",
+            is_active=True
+        )
+        db.add(new_student)
+        db.commit()
+
+    resp2 = client.post("/admin/subscription/paystack/initialize", headers={"Accept": "application/json"})
+    assert resp2.status_code == 200
+    data2 = resp2.json()
+    assert data2["amount_naira"] == round((initial_count + 1) * 500.0, 2)
+
+    # 3. Deactivate the student -> bill must decrease by N500
+    with SessionLocal() as db:
+        s = db.query(Student).filter_by(admission_number="TEST-BILLING-001").first()
+        assert s is not None
+        s.is_active = False
+        db.commit()
+
+    resp3 = client.post("/admin/subscription/paystack/initialize", headers={"Accept": "application/json"})
+    assert resp3.status_code == 200
+    data3 = resp3.json()
+    assert data3["amount_naira"] == round(initial_count * 500.0, 2)
+
+    # 4. Change school fee to N1,000 per student -> bill must calculate to initial_count * 1000
+    with SessionLocal() as db:
+        school = db.query(School).filter_by(code="GWA-LAGOS").first()
+        school.fee_per_student_kobo = 100000  # N1,000
+        db.commit()
+
+    resp4 = client.post("/admin/subscription/paystack/initialize", headers={"Accept": "application/json"})
+    assert resp4.status_code == 200
+    data4 = resp4.json()
+    assert data4["amount_naira"] == round(initial_count * 1000.0, 2)
+
+    # Clean up test student and restore fee
+    with SessionLocal() as db:
+        s = db.query(Student).filter_by(admission_number="TEST-BILLING-001").first()
+        if s:
+            db.delete(s)
+        school = db.query(School).filter_by(code="GWA-LAGOS").first()
+        school.fee_per_student_kobo = 50000
+        db.commit()

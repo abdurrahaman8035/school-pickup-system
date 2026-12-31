@@ -18,6 +18,7 @@ class StudentCreateRequest(BaseModel):
     last_name: str = Field(..., min_length=1, max_length=100)
     gender: Optional[str] = Field(None, max_length=20)
     class_group_id: Optional[int] = None
+    photo_url: Optional[str] = None
 
 
 class StudentUpdateRequest(BaseModel):
@@ -26,6 +27,7 @@ class StudentUpdateRequest(BaseModel):
     last_name: str = Field(..., min_length=1, max_length=100)
     gender: Optional[str] = Field(None, max_length=20)
     class_group_id: Optional[int] = None
+    photo_url: Optional[str] = None
     is_active: bool = True
 
 
@@ -40,17 +42,43 @@ class StudentResponse(BaseModel):
     gender: Optional[str] = None
     class_group_id: Optional[int] = None
     class_group_name: Optional[str] = None
+    photo_url: Optional[str] = None
     is_active: bool
 
 
 # ==========================================
-# Class Group Schemas
+# Section & Class Group Schemas
 # ==========================================
+
+class SchoolSectionCreateRequest(BaseModel):
+    """Payload for creating a school academic section (e.g. Nursery, Primary, Secondary)."""
+    name: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=255)
+    class_ids: Optional[List[int]] = None
+
+
+class SchoolSectionUpdateRequest(BaseModel):
+    """Payload for updating a school academic section."""
+    name: str = Field(..., min_length=1, max_length=100)
+    description: Optional[str] = Field(None, max_length=255)
+    class_ids: Optional[List[int]] = None
+
+
+class SchoolSectionResponse(BaseModel):
+    """Serialized school section representation."""
+    id: int
+    school_id: int
+    name: str
+    description: Optional[str] = None
+    class_count: int = 0
+    student_count: int = 0
+
 
 class ClassGroupCreateRequest(BaseModel):
     """Payload for creating a class or year group."""
     name: str = Field(..., min_length=1, max_length=100)
     grade_level: Optional[str] = Field(None, max_length=50)
+    section_id: Optional[int] = None
 
 
 class ClassGroupResponse(BaseModel):
@@ -59,6 +87,8 @@ class ClassGroupResponse(BaseModel):
     school_id: int
     name: str
     grade_level: Optional[str] = None
+    section_id: Optional[int] = None
+    section_name: Optional[str] = None
     student_count: int = 0
 
 

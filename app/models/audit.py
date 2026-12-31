@@ -38,9 +38,9 @@ class AuditLog(Base):
     )
 
     # Relationships
-    school: Mapped[Optional["School"]] = relationship("School", back_populates="audit_logs")
+    school: Mapped[Optional["School"]] = relationship("School")
     actor: Mapped[Optional["User"]] = relationship(
-        "User", back_populates="audit_logs", foreign_keys=[actor_user_id]
+        "User", foreign_keys=[actor_user_id]
     )
 
     def __repr__(self) -> str:

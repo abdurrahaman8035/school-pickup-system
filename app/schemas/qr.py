@@ -1,7 +1,7 @@
 """Pydantic schemas for QR pass generation, validation, and verification."""
 
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 
 from app.models.qr_pass import QRPassPurpose, QRPassStatus
@@ -33,6 +33,7 @@ class QRPassResponse(BaseModel):
     seconds_remaining: int
     qr_data_uri: str
     raw_token: str
+    students: Optional[List[Dict[str, Any]]] = None
 
 
 class QRPassValidationResult(BaseModel):
@@ -54,3 +55,8 @@ class QRPassValidationResult(BaseModel):
     restrictions_note: Optional[str] = None
     on_campus_status: str
     arrival_record_id: Optional[int] = None
+    parent_photo_url: Optional[str] = None
+    student_photo_url: Optional[str] = None
+    alert_dispatched: bool = False
+    alert_message: Optional[str] = None
+    students: Optional[List[Dict[str, Any]]] = None

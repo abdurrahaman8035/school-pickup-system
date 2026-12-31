@@ -1,0 +1,476 @@
+{% extends "base.html" %}
+
+{% block title %}Account Settings &bull; {{ current_user.full_name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-xl-10">
+        <!-- Breadcrumbs -->
+        <nav aria-label="breadcrumb" class="mb-3">
+            <ol class="breadcrumb small">
+                {% set urole = current_user.role.value if current_user.role.value is defined else current_user.role %}
+                <li class="breadcrumb-item">
+                    <a href="{% if urole == 'SUPER_ADMIN' %}/platform/dashboard{% elif urole == 'SCHOOL_ADMIN' %}/admin/dashboard{% elif urole == 'STAFF' %}/staff/dashboard{% else %}/parent/dashboard{% endif %}" class="text-decoration-none text-muted">
+                        <i class="bi bi-house-door me-1"></i>Dashboard
+                    </a>
+                </li>
+                <li class="breadcrumb-item active fw-semibold text-dark" aria-current="page">Account Settings</li>
+            </ol>
+        </nav>
+
+        <!-- User Summary Hero Banner -->
+        <div class="card card-custom border-0 bg-white shadow-sm p-4 mb-4">
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+                <div class="d-flex align-items-center gap-3 gap-md-4">
+                    <div class="position-relative flex-shrink-0">
+                        {% if current_user.photo_url %}
+                        <img src="{{ current_user.photo_url }}" alt="{{ current_user.full_name }}" class="rounded-circle border border-3 border-primary shadow-sm" style="width: 110px; height: 110px; object-fit: cover;">
+                        {% else %}
+                        <div class="rounded-circle bg-dark text-white fw-bold d-flex align-items-center justify-content-center shadow-sm" style="width: 110px; height: 110px; font-size: 2.8rem;">
+                            {{ current_user.first_name[0] if current_user.first_name else 'U' }}
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                            <h4 class="fw-bold text-dark mb-0">{{ current_user.full_name }}</h4>
+                            <span class="badge-role {% if urole == 'SUPER_ADMIN' %}badge-superadmin{% elif urole == 'SCHOOL_ADMIN' %}badge-schooladmin{% elif urole == 'STAFF' %}badge-staff{% else %}badge-parent{% endif %}">
+                                {{ urole|replace('_', ' ')|title }}
+                            </span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 text-muted small flex-wrap">
+                            <span><i class="bi bi-envelope me-1"></i>{{ current_user.email }}</span>
+                            {% if current_user.username %}
+                            <span>&bull;</span>
+                            <span class="font-monospace"><i class="bi bi-person-badge me-1"></i>@{{ current_user.username }}</span>
+                            {% endif %}
+                            {% if current_user.phone_number %}
+                            <span>&bull;</span>
+                            <span><i class="bi bi-telephone me-1"></i>{{ current_user.phone_number }}</span>
+                            {% endif %}
+                            {% if current_user.display_school %}
+                            <span>&bull;</span>
+                            <span class="badge bg-light text-dark border font-monospace"><i class="bi bi-building me-1 text-primary"></i>{{ current_user.display_school.name }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <a href="/auth/logout{% if current_user.display_school and current_user.display_school.code %}?school_code={{ current_user.display_school.code }}{% elif current_user.school and current_user.school.code %}?school_code={{ current_user.school.code }}{% endif %}" class="btn btn-outline-danger btn-sm px-3 shadow-xs">
+                        <i class="bi bi-box-arrow-right me-1.5"></i>Sign Out
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Success and Error Alerts -->
+        {% if success %}
+        <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm" role="alert">
+            <i class="bi bi-check-circle-fill me-2 fs-5 flex-shrink-0"></i>
+            <div>{{ success }}</div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+        {% endif %}
+
+        {% if error %}
+        <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2 fs-5 flex-shrink-0"></i>
+            <div>{{ error }}</div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+        {% endif %}
+
+        <div class="row g-4">
+            <!-- SECTION 1: Personal Profile Details -->
+            <div class="col-12 col-lg-7">
+                <div class="card card-custom p-4 bg-white border shadow-sm mb-4">
+                    <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                        <h5 class="fw-bold mb-0 text-dark d-flex align-items-center">
+                            <i class="bi bi-person-lines-fill text-primary me-2"></i>Profile Information
+                        </h5>
+                        <span class="badge bg-light text-muted border">Editable Details</span>
+                    </div>
+
+                    <form method="POST" action="/account/profile" enctype="multipart/form-data">
+                        <!-- Photograph Upload for Staff and Parents/Guardians -->
+                        {% if parent_profile or staff_profile %}
+                        <div class="mb-4 p-3 bg-light rounded-3 border">
+                            <label class="form-label small fw-semibold text-muted text-uppercase d-block mb-2">Profile Photograph</label>
+                            <div class="d-flex align-items-center gap-3 gap-md-4">
+                                <div class="position-relative flex-shrink-0" id="accountPhotoPreviewContainer">
+                                    {% if current_user.photo_url %}
+                                    <img id="accountPhotoPreview" src="{{ current_user.photo_url }}" alt="{{ current_user.full_name }}" class="rounded-circle border border-2 border-primary shadow-sm" style="width: 110px; height: 110px; object-fit: cover;">
+                                    <div id="accountPhotoPlaceholder" class="rounded-circle bg-white border text-muted d-none align-items-center justify-content-center shadow-sm" style="width: 110px; height: 110px; font-size: 2.6rem;">
+                                        <i class="bi bi-person"></i>
+                                    </div>
+                                    {% else %}
+                                    <div id="accountPhotoPlaceholder" class="rounded-circle bg-white border text-muted d-flex align-items-center justify-content-center shadow-sm" style="width: 110px; height: 110px; font-size: 2.6rem;">
+                                        <i class="bi bi-person"></i>
+                                    </div>
+                                    <img id="accountPhotoPreview" src="#" alt="Photo Preview" class="rounded-circle border border-2 border-primary shadow-sm d-none" style="width: 110px; height: 110px; object-fit: cover;">
+                                    {% endif %}
+                                </div>
+                                <div class="flex-grow-1">
+                                    <input type="file" class="form-control" id="photo" name="photo" accept="image/png, image/jpeg, image/jpg, image/webp" onchange="previewAccountPhoto(event)">
+                                    <div class="form-text small text-muted mt-1">
+                                        PNG, JPG, or WebP (Max 5MB). Used for campus profile and gate identity verification.
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-sm-6">
+                                <label for="first_name" class="form-label small fw-semibold text-muted text-uppercase">First Name *</label>
+                                <input type="text" class="form-control" id="first_name" name="first_name" value="{{ current_user.first_name }}" required>
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label for="last_name" class="form-label small fw-semibold text-muted text-uppercase">Last Name *</label>
+                                <input type="text" class="form-control" id="last_name" name="last_name" value="{{ current_user.last_name }}" required>
+                            </div>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-sm-6">
+                                <label for="username" class="form-label small fw-semibold text-muted text-uppercase">Username / Login ID</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light text-muted"><i class="bi bi-at"></i></span>
+                                    <input type="text" class="form-control font-monospace" id="username" name="username" value="{{ current_user.username or '' }}" placeholder="username">
+                                </div>
+                                <div class="form-text small text-muted">You can use this or your email to sign in.</div>
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label for="email" class="form-label small fw-semibold text-muted text-uppercase">Email Address *</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-light text-muted"><i class="bi bi-envelope"></i></span>
+                                    <input type="email" class="form-control" id="email" name="email" value="{{ current_user.email }}" required>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="phone_number" class="form-label small fw-semibold text-muted text-uppercase">Primary Phone Number</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light text-muted"><i class="bi bi-telephone"></i></span>
+                                <input type="tel" class="form-control" id="phone_number" name="phone_number" value="{{ current_user.phone_number or '' }}" placeholder="+234 800 000 0000">
+                            </div>
+                        </div>
+
+                        <!-- Parent / Guardian Specific Fields -->
+                        {% if parent_profile %}
+                        <div class="mb-3">
+                            <label for="emergency_contact_phone" class="form-label small fw-semibold text-muted text-uppercase">Emergency Contact Phone</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light text-muted"><i class="bi bi-telephone-plus"></i></span>
+                                <input type="tel" class="form-control" id="emergency_contact_phone" name="emergency_contact_phone" value="{{ parent_profile.emergency_contact_phone or '' }}" placeholder="+234 800 000 0000">
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label for="identification_number" class="form-label small fw-semibold text-muted text-uppercase">National Identification / Gov ID</label>
+                            <input type="text" class="form-control" id="identification_number" name="identification_number" value="{{ parent_profile.identification_number or '' }}" placeholder="NIN, Passport Number, Driver's License">
+                        </div>
+
+                        <div class="mb-4">
+                            <label for="address" class="form-label small fw-semibold text-muted text-uppercase">Residential Address</label>
+                            <textarea class="form-control" id="address" name="address" rows="2" placeholder="Street, City, State">{{ parent_profile.address or '' }}</textarea>
+                        </div>
+                        {% endif %}
+
+                        <!-- Staff Specific Fields -->
+                        {% if staff_profile %}
+                        <div class="row g-3 mb-3">
+                            <div class="col-12 col-sm-6">
+                                <label for="department" class="form-label small fw-semibold text-muted text-uppercase">Department / Unit</label>
+                                <input type="text" class="form-control" id="department" name="department" value="{{ staff_profile.department or '' }}" placeholder="e.g. Primary School, Security, Admin">
+                            </div>
+                            <div class="col-12 col-sm-6">
+                                <label for="employee_id" class="form-label small fw-semibold text-muted text-uppercase">Staff ID / Employee #</label>
+                                <input type="text" class="form-control font-monospace" id="employee_id" name="employee_id" value="{{ staff_profile.employee_id or '' }}" placeholder="e.g. EMP/2026/012">
+                            </div>
+                        </div>
+
+                        {% if staff_profile.assigned_classes_list %}
+                        <div class="mb-4 p-2.5 rounded-3 bg-light border">
+                            <div class="text-uppercase small fw-semibold text-muted" style="font-size: 0.72rem;">Assigned Class Group(s)</div>
+                            <div class="d-flex flex-wrap gap-1.5 mt-1">
+                                {% for c in staff_profile.assigned_classes_list %}
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2.5 py-1">
+                                    <i class="bi bi-mortarboard me-1"></i>{{ c.name }}{% if c.grade_level %} ({{ c.grade_level }}){% endif %}
+                                </span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% elif staff_profile.assigned_class %}
+                        <div class="mb-4 p-2.5 rounded-3 bg-light border">
+                            <div class="text-uppercase small fw-semibold text-muted" style="font-size: 0.72rem;">Assigned Class Group</div>
+                            <div class="fw-bold text-dark mt-0.5"><i class="bi bi-mortarboard me-1 text-primary"></i>{{ staff_profile.assigned_class.name }} ({{ staff_profile.assigned_class.grade_level }})</div>
+                        </div>
+                        {% endif %}
+                        {% endif %}
+
+                        <div class="d-flex justify-content-end">
+                            <button type="submit" class="btn btn-primary px-4 shadow-sm d-inline-flex align-items-center">
+                                <i class="bi bi-check2-circle me-1.5 fs-6"></i>Save Profile Information
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Help & Support Section (Customer Care) -->
+                {% if urole == 'SCHOOL_ADMIN' or (current_user.school and urole != 'PARENT') %}
+                <div class="card card-custom p-4 bg-white shadow-sm border-start border-4 border-success">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="fw-bold mb-0 d-flex align-items-center text-dark">
+                            <i class="bi bi-headset text-success me-2"></i>Help &amp; Support
+                        </h5>
+                        <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 d-inline-flex align-items-center">
+                            <span class="pulse-dot pulse-dot-success me-1"></span>Customer Care
+                        </span>
+                    </div>
+
+                    <p class="text-muted small mb-3">
+                        Need help with your <strong>SafePik</strong> account, scanner setup, teacher assignments, or student pickup operations? Contact our dedicated support team directly.
+                    </p>
+
+                    <div class="p-3 rounded-3 bg-light border mb-3">
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <div class="rounded-circle bg-success bg-opacity-15 text-success d-flex align-items-center justify-content-center p-2 flex-shrink-0" style="width: 36px; height: 36px;">
+                                <i class="bi bi-whatsapp fs-5"></i>
+                            </div>
+                            <div class="overflow-hidden">
+                                <div class="small fw-bold text-dark">WhatsApp Customer Care</div>
+                                {% set school_name = current_user.display_school.name if current_user.display_school else (current_user.school.name if current_user.school else 'SafePik School') %}
+                                {% set school_code = current_user.display_school.code if current_user.display_school else (current_user.school.code if current_user.school else 'CODE') %}
+                                <a href="https://wa.me/2348140237801?text=Hello%20SafePik%20Support%2C%20I%20am%20an%20administrator%20at%20{{ school_name|urlencode }}%20(School%20Code%3A%20{{ school_code|urlencode }}).%20I%20need%20assistance%20with%3A%20" 
+                                   target="_blank" 
+                                   rel="noopener noreferrer" 
+                                   class="small text-success fw-semibold font-monospace text-decoration-none">
+                                    +234 814 023 7801
+                                </a>
+                            </div>
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <div class="rounded-circle bg-primary bg-opacity-15 text-primary d-flex align-items-center justify-content-center p-2 flex-shrink-0" style="width: 36px; height: 36px;">
+                                <i class="bi bi-telephone-fill"></i>
+                            </div>
+                            <div class="overflow-hidden">
+                                <div class="small fw-bold text-dark">Direct Phone Line</div>
+                                <a href="tel:+2348140237801" class="small text-dark font-monospace text-decoration-none">
+                                    +234 814 023 7801
+                                </a>
+                            </div>
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2 pt-2 border-top">
+                            <i class="bi bi-clock-history text-muted flex-shrink-0"></i>
+                            <div class="small text-muted" style="font-size: 0.75rem;">
+                                <strong>Support Hours:</strong> Mon &ndash; Sat, 7:00 AM &ndash; 7:00 PM
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-grid gap-2">
+                        <a href="https://wa.me/2348140237801?text=Hello%20SafePik%20Support%2C%20I%20am%20an%20administrator%20at%20{{ school_name|urlencode }}%20(School%20Code%3A%20{{ school_code|urlencode }}).%20I%20need%20assistance%20with%3A%20" 
+                           target="_blank" 
+                           rel="noopener noreferrer" 
+                           class="btn btn-success fw-bold d-flex align-items-center justify-content-center gap-2 py-2 shadow-sm">
+                            <i class="bi bi-whatsapp fs-5 me-1.5"></i> Chat on WhatsApp (+2348140237801)
+                        </a>
+                        <a href="tel:+2348140237801" class="btn btn-outline-secondary d-flex align-items-center justify-content-center gap-2 py-2 small">
+                            <i class="bi bi-telephone text-success me-1.5"></i> Call Customer Care
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- SECTION 2: Security & Password Management -->
+            <div class="col-12 col-lg-5">
+                <div class="card card-custom p-4 bg-white border h-100 shadow-sm">
+                    <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                        <h5 class="fw-bold mb-0 text-dark d-flex align-items-center">
+                            <i class="bi bi-shield-lock text-warning me-2"></i>Change Password
+                        </h5>
+                        <span class="badge bg-light text-muted border">Security</span>
+                    </div>
+
+                    <p class="text-muted small mb-4">
+                        Update your password regularly to protect your account. The password must contain at least <strong>8 characters</strong>.
+                    </p>
+
+                    <form method="POST" action="/account/password">
+                        <div class="mb-3">
+                            <label for="current_password" class="form-label small fw-semibold text-muted text-uppercase">Current Password *</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light text-muted"><i class="bi bi-key"></i></span>
+                                <input type="password" class="form-control font-monospace" id="current_password" name="current_password" placeholder="Enter existing password" required>
+                                <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility('current_password', this)" title="Show/Hide">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <label for="new_password" class="form-label small fw-semibold text-muted text-uppercase mb-1">New Password *</label>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small text-primary" onclick="generateRandomPassword('new_password', 'confirm_password')">
+                                    <i class="bi bi-arrow-repeat me-1"></i>Generate Strong
+                                </button>
+                            </div>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light text-muted"><i class="bi bi-lock"></i></span>
+                                <input type="password" class="form-control font-monospace" id="new_password" name="new_password" minlength="8" placeholder="Minimum 8 characters" required>
+                                <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility('new_password', this)" title="Show/Hide">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label for="confirm_password" class="form-label small fw-semibold text-muted text-uppercase">Confirm New Password *</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light text-muted"><i class="bi bi-lock-fill"></i></span>
+                                <input type="password" class="form-control font-monospace" id="confirm_password" name="confirm_password" minlength="8" placeholder="Re-type new password" required>
+                                <button class="btn btn-outline-secondary" type="button" onclick="togglePasswordVisibility('confirm_password', this)" title="Show/Hide">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="alert alert-light border small text-muted mb-4 py-2">
+                            <i class="bi bi-info-circle me-1 text-primary"></i> Changing your password will update your login credentials immediately. Keep your password confidential.
+                        </div>
+
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-dark shadow-sm py-2 d-inline-flex align-items-center justify-content-center">
+                                <i class="bi bi-shield-check me-1.5"></i>Update Account Password
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- Fingerprint & Biometric Authentication Section -->
+                    <hr class="my-4">
+                    <div id="biometricSettingsSection">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <h6 class="fw-bold mb-0 text-dark d-flex align-items-center">
+                                <i class="bi bi-fingerprint text-primary fs-5 me-2"></i>Fingerprint Login
+                            </h6>
+                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle" id="accountBiometricSupportBadge">
+                                <i class="bi bi-fingerprint me-1"></i>Biometric Ready
+                            </span>
+                        </div>
+                        <p class="text-muted small mb-3">
+                            Register this phone, tablet, or computer's fingerprint sensor (Touch ID, Android Fingerprint, or Windows Hello) to sign in without typing your password.
+                        </p>
+
+                        <div id="accountBiometricFeedback" class="d-none" role="alert"></div>
+
+                        <div class="mb-3">
+                            <label for="biometricDeviceNameInput" class="form-label small fw-semibold text-muted text-uppercase mb-1">Device Label</label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-light text-muted"><i class="bi bi-phone"></i></span>
+                                <input type="text" class="form-control" id="biometricDeviceNameInput" placeholder="e.g. My Android Fingerprint">
+                                <button type="button" class="btn btn-primary fw-bold px-3 d-inline-flex align-items-center" id="btnRegisterFingerprint">
+                                    <i class="bi bi-fingerprint me-1.5"></i>Register Fingerprint
+                                </button>
+                            </div>
+                        </div>
+
+                        {% if biometric_credentials %}
+                        <div class="small fw-semibold text-muted text-uppercase mb-2" style="font-size: 0.72rem;">
+                            Registered Fingerprint Devices ({{ biometric_credentials|length }})
+                        </div>
+                        <div class="d-grid gap-2">
+                            {% for cred in biometric_credentials %}
+                            <div class="p-2.5 rounded-3 bg-light border d-flex align-items-center justify-content-between gap-2">
+                                <div class="d-flex align-items-center gap-2 min-w-0">
+                                    <i class="bi bi-fingerprint text-success fs-5 flex-shrink-0"></i>
+                                    <div class="text-truncate">
+                                        <div class="small fw-bold text-dark text-truncate">{{ cred.device_name }}</div>
+                                        <div class="text-muted" style="font-size: 0.7rem;">
+                                            Added {{ cred.created_at | lagos_time('%d %b %Y') if cred.created_at else 'Recently' }}
+                                            {% if cred.last_used_at %}&bull; Last used {{ cred.last_used_at | lagos_time('%d %b %H:%M') }}{% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                                <form method="POST" action="/auth/biometric/credentials/{{ cred.id }}/delete" class="biometric-delete-form flex-shrink-0" data-credential-id="{{ cred.credential_id }}">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm py-0.5 px-2" title="Remove Fingerprint Device">
+                                        <i class="bi bi-trash3"></i>
+                                    </button>
+                                </form>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="p-2.5 rounded-3 bg-light border text-muted small d-flex align-items-center gap-2">
+                            <i class="bi bi-info-circle text-primary"></i>
+                            <span>No fingerprint registered for your account yet.</span>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    // Show / Hide Password Helper
+    function togglePasswordVisibility(inputId, btn) {
+        const input = document.getElementById(inputId);
+        if (!input) return;
+        if (input.type === 'password') {
+            input.type = 'text';
+            if (btn) btn.innerHTML = '<i class="bi bi-eye-slash"></i>';
+        } else {
+            input.type = 'password';
+            if (btn) btn.innerHTML = '<i class="bi bi-eye"></i>';
+        }
+    }
+
+    // Generate Strong Random Password
+    function generateRandomPassword(targetId1, targetId2) {
+        const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*';
+        let pwd = '';
+        for (let i = 0; i < 12; i++) {
+            pwd += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        const el1 = document.getElementById(targetId1);
+        if (el1) {
+            el1.value = pwd;
+            el1.type = 'text';
+        }
+        if (targetId2) {
+            const el2 = document.getElementById(targetId2);
+            if (el2) {
+                el2.value = pwd;
+                el2.type = 'text';
+            }
+        }
+    }
+
+    // Client-side photo preview
+    function previewAccountPhoto(event) {
+        const file = event.target.files && event.target.files[0];
+        const preview = document.getElementById('accountPhotoPreview');
+        const placeholder = document.getElementById('accountPhotoPlaceholder');
+        if (!file || !preview) return;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            preview.src = e.target.result;
+            preview.classList.remove('d-none');
+            if (placeholder) {
+                placeholder.classList.add('d-none');
+                placeholder.classList.remove('d-flex');
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+</script>
+{% endblock extra_scripts %}

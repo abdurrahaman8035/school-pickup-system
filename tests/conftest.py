@@ -6,8 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 # 1. Direct all automated test runs to an isolated test database (test_school_pickup.db)
-# This completely protects the live database (school_pickup.db) so user changes and deletions are permanent!
+# and isolated settings file (test_platform_settings.json)
+# This completely protects the live database (school_pickup.db) and platform settings so user changes are permanent!
 TEST_DB_FILE = Path("./test_school_pickup.db").resolve()
+TEST_SETTINGS_FILE = Path("./test_platform_settings.json").resolve()
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB_FILE.as_posix()}"
 os.environ["ENVIRONMENT"] = "testing"
 
@@ -26,10 +28,15 @@ def initialize_test_database():
     # Ensure fresh schema and seed data in test_school_pickup.db
     seed_database(reset=True)
     yield
-    # Clean up test database file after all tests finish
+    # Clean up test database file and test settings after all tests finish
     if TEST_DB_FILE.exists():
         try:
             TEST_DB_FILE.unlink()
+        except OSError:
+            pass
+    if TEST_SETTINGS_FILE.exists():
+        try:
+            TEST_SETTINGS_FILE.unlink()
         except OSError:
             pass
 

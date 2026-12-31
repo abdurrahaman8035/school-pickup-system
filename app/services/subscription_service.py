@@ -1,4 +1,4 @@
-"""SchoolPass Subscription Service.
+"""SafePik Subscription Service.
 
 Handles subscription lifecycle operations, including checking whether a school tenant
 has reached the end of its subscription period or used up its subscription plan
@@ -12,12 +12,13 @@ import json
 import logging
 from typing import List, Optional, Tuple
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models.audit import AuditLog
 from app.models.school import School
 from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus, SubscriptionPayment
 from app.services.exchange_rate_service import ExchangeRateService
+from app.timezone import today_lagos
 
 logger = logging.getLogger("school_pickup.subscription_service")
 
@@ -90,37 +91,96 @@ class SubscriptionService:
             if new_exp > now_utc or sub.is_expired:
                 sub.expires_at = new_exp
 
-        # Audit log entry
-        audit = AuditLog(
-            school_id=school.id,
-            actor_user_id=actor_user_id,
-            event_type="SCHOOL_TERM_DATES_UPDATED",
-            target_type="School",
-            target_id=str(school.id),
-            ip_address=ip_address,
-            details_json=json.dumps({
-                "action": "update_term_dates",
-                "current_term": term_clean,
-                "academic_session": session_clean,
-                "term_start_date": start_date.isoformat(),
-                "term_end_date": end_date.isoformat(),
-                "duration_days": (end_date - start_date).days,
-            }),
-        )
-        db.add(audit)
+        # Commit term date changes
         db.commit()
 
         return True, f"Academic term dates updated successfully for {term_clean} ({session_clean})."
 
     @staticmethod
+    def calculate_school_billing(
+        school: Optional[School] = None,
+        billing_cycle: str = "term",
+        student_count: Optional[int] = None,
+        fee_per_student_kobo: Optional[int] = None,
+    ) -> dict:
+        """
+        Calculate variable subscription pricing based on the school's live registered student count
+        and school's specified per-student fee per term (e.g. ₦500 or ₦1,000).
+        Supports single term or full academic session (3 terms with 10% discount).
+        """
+        if student_count is None:
+            student_count = school.active_students_count if school else 0
+
+        rate_kobo = fee_per_student_kobo if fee_per_student_kobo is not None else (school.fee_per_student_kobo if school else 50000)
+        rate_naira = rate_kobo / 100.0
+
+        cycle = (billing_cycle or "term").lower()
+        is_session = cycle == "session"
+        terms_count = 3 if is_session else 1
+        discount_percent = 10.0 if is_session else 0.0
+
+        single_term_kobo = student_count * rate_kobo
+        single_term_naira = round(single_term_kobo / 100.0, 2)
+
+        if is_session:
+            undiscounted_kobo = single_term_kobo * 3
+            discount_kobo = int(round(undiscounted_kobo * 0.10))
+            amount_kobo = undiscounted_kobo - discount_kobo
+            undiscounted_naira = round(undiscounted_kobo / 100.0, 2)
+            amount_naira = round(amount_kobo / 100.0, 2)
+            naira_savings = round(undiscounted_naira - amount_naira, 2)
+        else:
+            undiscounted_kobo = single_term_kobo
+            discount_kobo = 0
+            amount_kobo = single_term_kobo
+            undiscounted_naira = single_term_naira
+            amount_naira = single_term_naira
+            naira_savings = 0.0
+
+        fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
+        amount_usd = round(amount_naira / fx_rate, 2) if fx_rate > 0 else 0.0
+        undiscounted_usd = round(undiscounted_naira / fx_rate, 2) if fx_rate > 0 else 0.0
+        discount_usd = round(naira_savings / fx_rate, 2) if fx_rate > 0 else 0.0
+
+        return {
+            "billing_cycle": "session" if is_session else "term",
+            "billing_cycle_display": "Full Academic Session (3 Terms - 10% OFF)" if is_session else "Single Academic Term",
+            "terms_count": terms_count,
+            "student_count": student_count,
+            "fee_per_student_kobo": rate_kobo,
+            "fee_per_student_naira": rate_naira,
+            "single_term_naira": single_term_naira,
+            "discount_percent": discount_percent,
+            "undiscounted_naira": undiscounted_naira,
+            "amount_naira": amount_naira,
+            "amount_kobo": amount_kobo,
+            "naira_savings": naira_savings,
+            "undiscounted_usd": undiscounted_usd,
+            "discount_usd": discount_usd,
+            "final_usd": amount_usd,
+            "final_cents": int(round(amount_usd * 100)),
+            "fx_rate": fx_rate,
+        }
+
+    @staticmethod
     def calculate_pricing(
-        plan: SubscriptionPlan,
+        plan: Optional[SubscriptionPlan] = None,
         billing_cycle: str = "term",
         fx_rate: Optional[float] = None,
+        school: Optional[School] = None,
+        student_count: Optional[int] = None,
     ) -> dict:
         """
         Calculate subscription pricing for a single term or whole session (3 terms with 10% discount).
+        If school is provided, uses school's registered student count and variable fee.
         """
+        if school is not None:
+            return SubscriptionService.calculate_school_billing(
+                school=school,
+                billing_cycle=billing_cycle,
+                student_count=student_count
+            )
+
         if fx_rate is None:
             fx_rate = ExchangeRateService.get_usd_to_ngn_rate()
 
@@ -128,6 +188,13 @@ class SubscriptionService:
         is_session = cycle == "session"
         terms_count = 3 if is_session else 1
         discount_percent = 10.0 if is_session else 0.0
+
+        if plan is None:
+            return SubscriptionService.calculate_school_billing(
+                school=None,
+                billing_cycle=billing_cycle,
+                student_count=student_count or 0
+            )
 
         base_cents = plan.price_kobo
         base_usd = plan.price_dollars
@@ -189,13 +256,16 @@ class SubscriptionService:
             return True, "No subscription plan configured for this institution."
 
         if not sub.expires_at:
+            if school.term_end_date and today_lagos() >= school.term_end_date:
+                exp_str = school.term_end_date.strftime("%d %B %Y")
+                return True, f"End of subscription period reached (period ended on {exp_str})."
             # Ongoing / unlimited plan has no end date
             return False, ""
 
         now_utc = datetime.now(timezone.utc)
         exp = sub.expires_at if sub.expires_at.tzinfo else sub.expires_at.replace(tzinfo=timezone.utc)
 
-        if now_utc >= exp or sub.is_expired:
+        if now_utc >= exp or sub.is_expired or sub.is_period_ended:
             exp_str = sub.expires_at_formatted if hasattr(sub, "expires_at_formatted") else str(sub.expires_at)
             return True, f"End of subscription period reached (period ended on {exp_str})."
 
@@ -207,11 +277,9 @@ class SubscriptionService:
     @staticmethod
     def is_plan_capacity_used_up(db: Session, school: School) -> Tuple[bool, str]:
         """
-        Check if the school has used up its subscription plan capacity (all student quota exhausted).
-        
-        Returns:
-            (True, reason) if student capacity has reached or exceeded plan limit.
-            (False, "") if capacity is not yet used up or unlimited.
+        Check if the school has used up its subscription plan capacity.
+        Under the per-student dynamic billing model, student capacity is variable and unlimited.
+        If a plan with an explicit quota is present, enforce it.
         """
         if not school or not school.subscription or not school.subscription.plan:
             return False, ""
@@ -226,17 +294,30 @@ class SubscriptionService:
             if student_count >= plan.max_students:
                 return True, f"School has used up its subscription plan capacity ({student_count}/{plan.max_students} students enrolled)."
 
+        if plan.max_staff and plan.max_staff > 0:
+            from app.models.user import User
+            staff_count = db.query(func.count(User.id)).filter(
+                User.school_id == school.id,
+                User.is_active == True
+            ).scalar() or 0
+            if staff_count >= plan.max_staff:
+                return True, f"School has used up its subscription plan capacity ({staff_count}/{plan.max_staff} staff registered)."
+
         return False, ""
 
     @staticmethod
-    def is_school_subscription_used_up(school: School, db: Optional[Session] = None) -> Tuple[bool, str]:
+    def is_school_subscription_used_up(
+        school: School,
+        db: Optional[Session] = None,
+        check_capacity: bool = True,
+    ) -> Tuple[bool, str]:
         """
         Evaluate if a school has used up its subscription plan or reached the end of its period.
         
         Evaluates:
         1. End of subscription period reached (expiration timestamp in the past or now).
         2. Terminal subscription status (PAST_DUE or CANCELLED).
-        3. Plan capacity completely used up (when DB session is available).
+        3. Plan capacity completely used up (when DB session is available and check_capacity is True).
         
         Returns:
             (True, reason_string) if the subscription plan is used up / period ended.
@@ -260,8 +341,8 @@ class SubscriptionService:
         if sub.status == SubscriptionStatus.CANCELLED:
             return True, "Subscription plan was cancelled."
 
-        # 3. Plan quota / capacity used up (if DB session provided)
-        if db is not None:
+        # 3. Plan quota / capacity used up (if DB session provided and check enabled)
+        if check_capacity and db is not None:
             cap_used_up, cap_reason = SubscriptionService.is_plan_capacity_used_up(db, school)
             if cap_used_up:
                 return True, cap_reason
@@ -274,6 +355,7 @@ class SubscriptionService:
         school: School,
         actor_user_id: Optional[int] = None,
         ip_address: str = "127.0.0.1",
+        check_capacity: bool = True,
     ) -> Tuple[bool, Optional[str]]:
         """
         Check if a school has reached the end of its subscription period or used up its plan,
@@ -292,15 +374,17 @@ class SubscriptionService:
         if not school:
             return False, None
 
-        is_used_up, reason = SubscriptionService.is_school_subscription_used_up(school, db=db)
-        if not is_used_up:
-            return False, None
-
         sub = school.subscription
 
-        # Check if already fully suspended in DB to prevent redundant writes / duplicate audit entries
+        # Fast-path: check already-suspended state BEFORE issuing any capacity COUNT queries
         already_suspended = (not school.is_active) and (sub is not None and sub.status == SubscriptionStatus.SUSPENDED)
         if already_suspended:
+            return False, None
+
+        is_used_up, reason = SubscriptionService.is_school_subscription_used_up(
+            school, db=db, check_capacity=check_capacity
+        )
+        if not is_used_up:
             return False, None
 
         # Transition state to SUSPENDED
@@ -308,28 +392,20 @@ class SubscriptionService:
         if sub:
             sub.status = SubscriptionStatus.SUSPENDED
 
-        # Record audit trail
-        audit = AuditLog(
-            school_id=school.id,
-            actor_user_id=actor_user_id,
-            event_type="SUBSCRIPTION_AUTO_SUSPENDED",
-            target_type="School",
-            target_id=str(school.id),
-            ip_address=ip_address,
-            details_json=json.dumps({
-                "action": "auto_suspend",
-                "reason": reason,
-                "school_name": school.name,
-                "school_code": school.code,
-                "plan_name": sub.plan.name if sub and sub.plan else "Unknown",
-                "plan_code": sub.plan.code if sub and sub.plan else None,
-                "end_of_period_reached": SubscriptionService.is_end_of_period_reached(school)[0],
-                "expired_at": sub.expires_at.isoformat() if sub and sub.expires_at else None,
-            }),
-        )
-        db.add(audit)
-
         try:
+            db.add(AuditLog(
+                school_id=school.id,
+                actor_user_id=actor_user_id,
+                event_type="SUBSCRIPTION_AUTO_SUSPENDED",
+                target_type="School",
+                target_id=str(school.id),
+                ip_address=ip_address or "127.0.0.1",
+                details_json=json.dumps({
+                    "reason": reason,
+                    "school_code": school.code,
+                    "end_of_period_reached": bool(sub.is_period_ended if sub else True),
+                }),
+            ))
             db.commit()
             logger.warning(
                 "School '%s' (%s) AUTO-SUSPENDED: %s",
@@ -353,7 +429,7 @@ class SubscriptionService:
         if not period_ended:
             return False, None
         return SubscriptionService.auto_suspend_school_if_used_up(
-            db, school, actor_user_id=actor_user_id, ip_address=ip_address
+            db, school, actor_user_id=actor_user_id, ip_address=ip_address, check_capacity=False
         )
 
     @staticmethod
@@ -363,24 +439,105 @@ class SubscriptionService:
         ip_address: str = "127.0.0.1",
     ) -> List[School]:
         """
-        Sweep all registered schools and auto-suspend any school whose subscription period
-        has reached its end or whose subscription plan is used up.
+        Sweep non-suspended schools and auto-suspend any school whose subscription period
+        has reached its end or whose subscription plan is used up (batched counts).
         
         Returns:
             List of School objects that were newly auto-suspended during this sweep.
         """
-        schools = db.query(School).all()
-        suspended_schools: List[School] = []
+        from app.models.student import Student
+        from app.models.user import User
 
-        for school in schools:
-            newly_suspended, _ = SubscriptionService.auto_suspend_school_if_used_up(
-                db=db,
-                school=school,
-                actor_user_id=actor_user_id,
-                ip_address=ip_address,
+        schools = (
+            db.query(School)
+            .outerjoin(SchoolSubscription, School.id == SchoolSubscription.school_id)
+            .options(joinedload(School.subscription).joinedload(SchoolSubscription.plan))
+            .filter(
+                (School.is_active == True) |
+                (SchoolSubscription.id == None) |
+                (SchoolSubscription.status != SubscriptionStatus.SUSPENDED)
             )
-            if newly_suspended:
-                suspended_schools.append(school)
+            .all()
+        )
+        if not schools:
+            return []
+
+        # Batch active student and staff counts once for schools needing capacity checks
+        quota_school_ids = [
+            s.id for s in schools
+            if s.subscription and s.subscription.plan and (
+                (s.subscription.plan.max_students and s.subscription.plan.max_students > 0) or
+                (s.subscription.plan.max_staff and s.subscription.plan.max_staff > 0)
+            )
+        ]
+        student_counts_map = {}
+        staff_counts_map = {}
+        if quota_school_ids:
+            student_counts_map = dict(
+                db.query(Student.school_id, func.count(Student.id))
+                .filter(Student.school_id.in_(quota_school_ids), Student.is_active == True)
+                .group_by(Student.school_id)
+                .all()
+            )
+            staff_counts_map = dict(
+                db.query(User.school_id, func.count(User.id))
+                .filter(User.school_id.in_(quota_school_ids), User.is_active == True)
+                .group_by(User.school_id)
+                .all()
+            )
+
+        suspended_schools: List[School] = []
+        for school in schools:
+            sub = school.subscription
+            if (not school.is_active) and (sub is not None and sub.status == SubscriptionStatus.SUSPENDED):
+                continue
+
+            is_used_up, reason = SubscriptionService.is_school_subscription_used_up(
+                school, db=None, check_capacity=False
+            )
+            if not is_used_up and sub and sub.plan:
+                plan = sub.plan
+                if plan.max_students and plan.max_students > 0:
+                    s_cnt = student_counts_map.get(school.id, 0)
+                    if s_cnt >= plan.max_students:
+                        is_used_up = True
+                        reason = f"School has used up its subscription plan capacity ({s_cnt}/{plan.max_students} students enrolled)."
+                if not is_used_up and plan.max_staff and plan.max_staff > 0:
+                    u_cnt = staff_counts_map.get(school.id, 0)
+                    if u_cnt >= plan.max_staff:
+                        is_used_up = True
+                        reason = f"School has used up its subscription plan capacity ({u_cnt}/{plan.max_staff} staff registered)."
+
+            if not is_used_up:
+                continue
+
+            school.is_active = False
+            if sub:
+                sub.status = SubscriptionStatus.SUSPENDED
+            db.add(AuditLog(
+                school_id=school.id,
+                actor_user_id=actor_user_id,
+                event_type="SUBSCRIPTION_AUTO_SUSPENDED",
+                target_type="School",
+                target_id=str(school.id),
+                ip_address=ip_address or "127.0.0.1",
+                details_json=json.dumps({
+                    "reason": reason,
+                    "school_code": school.code,
+                    "end_of_period_reached": bool(sub.is_period_ended if sub else True),
+                }),
+            ))
+            suspended_schools.append(school)
+
+        if suspended_schools:
+            try:
+                db.commit()
+                for sch in suspended_schools:
+                    logger.warning("School '%s' (%s) AUTO-SUSPENDED during batch sweep.", sch.name, sch.code)
+            except Exception as e:
+                db.rollback()
+                logger.error("Failed to persist batch auto-suspend sweep: %s", e)
+                raise
 
         return suspended_schools
 
@@ -391,20 +548,53 @@ class SubscriptionService:
         ip_address: str = "127.0.0.1",
     ) -> List[School]:
         """
-        Sweep all registered schools and auto-suspend those that reached the end of their period.
+        Sweep non-suspended schools and auto-suspend those that reached the end of their period.
         """
-        schools = db.query(School).all()
+        schools = (
+            db.query(School)
+            .outerjoin(SchoolSubscription, School.id == SchoolSubscription.school_id)
+            .options(joinedload(School.subscription).joinedload(SchoolSubscription.plan))
+            .filter(
+                (School.is_active == True) |
+                (SchoolSubscription.id == None) |
+                (SchoolSubscription.status != SubscriptionStatus.SUSPENDED)
+            )
+            .all()
+        )
         suspended_schools: List[School] = []
 
         for school in schools:
-            newly_suspended, _ = SubscriptionService.auto_suspend_school_if_period_ended(
-                db=db,
-                school=school,
+            sub = school.subscription
+            if (not school.is_active) and (sub is not None and sub.status == SubscriptionStatus.SUSPENDED):
+                continue
+            period_ended, reason = SubscriptionService.is_end_of_period_reached(school)
+            if not period_ended:
+                continue
+            school.is_active = False
+            if sub:
+                sub.status = SubscriptionStatus.SUSPENDED
+            db.add(AuditLog(
+                school_id=school.id,
                 actor_user_id=actor_user_id,
-                ip_address=ip_address,
-            )
-            if newly_suspended:
-                suspended_schools.append(school)
+                event_type="SUBSCRIPTION_AUTO_SUSPENDED",
+                target_type="School",
+                target_id=str(school.id),
+                ip_address=ip_address or "127.0.0.1",
+                details_json=json.dumps({
+                    "reason": reason,
+                    "school_code": school.code,
+                    "end_of_period_reached": True,
+                }),
+            ))
+            suspended_schools.append(school)
+
+        if suspended_schools:
+            try:
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.error("Failed to persist period-end auto-suspend sweep: %s", e)
+                raise
 
         return suspended_schools
 
@@ -422,7 +612,6 @@ class SubscriptionService:
         1. Mark SubscriptionPayment as SUCCESS.
         2. Activate or renew the school's SchoolSubscription.
         3. Ensure school.is_active = True and operational.
-        4. Record SUBSCRIPTION_PAYMENT_SUCCESS in AuditLog.
         """
         payment = db.query(SubscriptionPayment).filter_by(reference=payment_reference).first()
         if not payment:
@@ -432,9 +621,8 @@ class SubscriptionService:
         if not school:
             return False, f"School with ID {school_id} not found.", None
 
-        plan = db.query(SubscriptionPlan).filter_by(id=payment.plan_id).first()
-        if not plan:
-            return False, f"Plan with ID {payment.plan_id} not found.", None
+        plan = db.query(SubscriptionPlan).filter_by(id=payment.plan_id).first() if payment.plan_id else None
+        plan_id_val = plan.id if plan else None
 
         now_utc = datetime.now(timezone.utc)
         current_date = now_utc.date()
@@ -515,12 +703,12 @@ class SubscriptionService:
                     sub.expires_at = new_expires_at
 
             sub.status = SubscriptionStatus.ACTIVE
-            sub.plan_id = plan.id
+            sub.plan_id = plan_id_val
             sub.billing_cycle = payment_cycle
         else:
             sub = SchoolSubscription(
                 school_id=school.id,
-                plan_id=plan.id,
+                plan_id=plan_id_val,
                 status=SubscriptionStatus.ACTIVE,
                 starts_at=new_starts_at,
                 expires_at=new_expires_at,
@@ -538,34 +726,6 @@ class SubscriptionService:
 
         # Re-activate school tenant
         school.is_active = True
-
-        # Audit log entry
-        audit = AuditLog(
-            school_id=school.id,
-            actor_user_id=actor_user_id,
-            event_type="SUBSCRIPTION_PAYMENT_SUCCESS",
-            target_type="SchoolSubscription",
-            target_id=str(sub.id),
-            ip_address=ip_address,
-            details_json=json.dumps({
-                "action": "paystack_payment_success",
-                "reference": payment_reference,
-                "amount_naira": payment.amount_naira,
-                "amount_usd": payment.amount_usd,
-                "fx_rate": payment.fx_rate,
-                "billing_cycle": payment_cycle,
-                "discount_percent": payment.discount_percent,
-                "plan_name": plan.name,
-                "plan_code": plan.code,
-                "term_start_date": school.term_start_date.isoformat() if school.term_start_date else None,
-                "term_end_date": school.term_end_date.isoformat() if school.term_end_date else None,
-                "current_term": school.current_term,
-                "academic_session": school.academic_session,
-                "duration_days": duration_days,
-                "new_expires_at": sub.expires_at.isoformat() if sub.expires_at else None,
-            }),
-        )
-        db.add(audit)
 
         db.commit()
         logger.info("Successfully activated subscription for school '%s' (%s) via Paystack reference %s", school.name, school.code, payment_reference)

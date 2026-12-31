@@ -1,0 +1,240 @@
+// Multi-Lingual (EN / FR / AR) Automatic UI Translation
+(function () {
+    const SAFEPIK_I18N = {
+        fr: {
+            "Menu": "Menu",
+            "PORTAL MENU": "MENU DU PORTAIL",
+            "CURRENT INSTITUTION": "ÉTABLISSEMENT ACTUEL",
+            "Language": "Langue",
+            "Dashboard": "Tableau de bord",
+            "Schools": "Écoles",
+            "Invoices": "Factures",
+            "Payments": "Paiements",
+            "Settings": "Paramètres",
+            "Students": "Élèves",
+            "Classes & Sections": "Classes et Sections",
+            "Guardians": "Tuteurs",
+            "Staff": "Personnel",
+            "Invoices & Billing": "Factures et Facturation",
+            "Attendance": "Présence",
+            "Pickup Audits": "Audits de Sortie",
+            "Gate Operations": "Opérations au Portail",
+            "Drop-Off Scanner": "Scanner de Dépôt",
+            "Pickup Scanner": "Scanner de Sortie",
+            "Arrivals": "Arrivées",
+            "Pickups": "Sorties",
+            "My Children": "Mes Enfants",
+            "History": "Historique",
+            "Account Settings": "Paramètres du Compte",
+            "Sign Out": "Déconnexion",
+            "Sign In": "Connexion",
+            "School Admin Portal": "Portail Administrateur d'École",
+            "Staff Portal": "Portail du Personnel",
+            "Parent & Guardian Portal": "Portail Parents et Tuteurs",
+            "Platform Administration": "Administration de la Plateforme",
+            "Welcome to SafePik": "Bienvenue sur SafePik",
+            "Every Child. Safely Accounted For.": "Chaque enfant pris en charge en toute sécurité.",
+            "Authorized institutional portal for staff, parents & drop-off operations": "Portail institutionnel autorisé pour le personnel, les parents et les opérations d'accueil",
+            "Switch School / Platform Sign In": "Changer d'école / Connexion plateforme",
+            "Access your school's branded link?": "Accéder au lien dédié de votre école ?",
+            "ENTER SCHOOL CODE": "ENTRER LE CODE DE L'ÉCOLE",
+            "Go": "Aller",
+            "Email Address": "Adresse E-mail",
+            "Password": "Mot de passe",
+            "Quick Demo Evaluation": "Évaluation Démo Rapide",
+            "1-Click Autofill": "Remplissage 1-Clic",
+            "School Admin Dashboard": "Tableau de bord Administrateur",
+            "Add Student": "Ajouter un Élève",
+            "Add Class": "Ajouter une Classe",
+            "Add Section": "Ajouter une Section",
+            "Import CSV": "Importer CSV",
+            "Export CSV": "Exporter CSV",
+            "Enrolled Students": "Élèves Inscrits",
+            "Active Classes": "Classes Actives",
+            "Arrivals Today": "Arrivées Aujourd'hui",
+            "Pickups Today": "Sorties Aujourd'hui",
+            "Classes & Sections Directory": "Répertoire des Classes et Sections",
+            "Academic Sections": "Sections Académiques",
+            "Filter Section:": "Filtrer par Section :",
+            "All Classes": "Toutes les Classes",
+            "Unassigned Section": "Sans Section",
+            "Class Name": "Nom de la Classe",
+            "Academic Section": "Section Académique",
+            "Grade Level": "Niveau Scolaire",
+            "Enrolled Children": "Enfants Inscrits",
+            "Class Teacher": "Enseignant Principal",
+            "Actions": "Actions",
+            "Details": "Détails",
+            "Edit": "Modifier",
+            "Delete": "Supprimer",
+            "Cancel": "Annuler",
+            "Save Changes": "Enregistrer",
+            "Assign": "Affecter",
+            "Assign Classes": "Affecter des Classes",
+            "Unassigned": "Non affecté",
+            "None": "Aucun",
+            "Live Queue": "File en Direct",
+            "Class Roster View": "Voir la Liste de Classe",
+            "Class Teacher Details": "Détails de l'Enseignant",
+            "Enrolled Class Members": "Membres de la Classe Inscrits",
+            "Live Teacher Queue": "File Enseignant en Direct",
+            "Edit Class": "Modifier la Classe",
+            "Add Pupil to Class": "Ajouter un Élève à la Classe",
+            "View Staff Profile": "Voir le Profil du Personnel",
+            "View Profile & Guardians": "Voir Profil et Tuteurs",
+            "Back to Classes & Sections": "Retour aux Classes et Sections",
+            "Email:": "E-mail :",
+            "Phone:": "Téléphone :",
+            "Account Status:": "Statut du Compte :",
+            "Active": "Actif",
+            "Inactive": "Inactif",
+            "Gate Attendance Reports": "Rapports de Présence au Portail",
+            "On Campus": "Sur le Campus",
+            "Picked Up": "Récupéré",
+            "Search": "Rechercher",
+            "Filter": "Filtrer",
+            "Reset": "Réinitialiser",
+            "Drop-Off Pass": "Laissez-passer de Dépôt",
+            "Pickup Pass": "Laissez-passer de Sortie",
+            "Generate Drop-Off Pass": "Générer un Pass de Dépôt",
+            "Generate Pickup Pass": "Générer un Pass de Sortie",
+            "Manual Entry": "Saisie Manuelle"
+        },
+        ar: {
+            "Menu": "القائمة",
+            "PORTAL MENU": "قائمة البوابة",
+            "CURRENT INSTITUTION": "المؤسسة التعليمية الحالية",
+            "Language": "اللغة",
+            "Dashboard": "لوحة التحكم",
+            "Schools": "المدارس",
+            "Invoices": "الفواتير",
+            "Payments": "المدفوعات",
+            "Settings": "الإعدادات",
+            "Students": "الطلاب",
+            "Classes & Sections": "الفصول والأقسام",
+            "Guardians": "أولياء الأمور",
+            "Staff": "الموظفون",
+            "Invoices & Billing": "الفواتير والاشتراكات",
+            "Attendance": "الحضور والانصراف",
+            "Pickup Audits": "سجلات الاستلام",
+            "Gate Operations": "عمليات البوابة",
+            "Drop-Off Scanner": "ماسح التوصيل الصباحي",
+            "Pickup Scanner": "ماسح الاستلام",
+            "Arrivals": "الوصول الصباحي",
+            "Pickups": "عمليات الاستلام",
+            "My Children": "أطفالي",
+            "History": "السجل",
+            "Account Settings": "إعدادات الحساب",
+            "Sign Out": "تسجيل الخروج",
+            "Sign In": "تسجيل الدخول",
+            "School Admin Portal": "بوابة إدارة المدرسة",
+            "Staff Portal": "بوابة الموظفين",
+            "Parent & Guardian Portal": "بوابة أولياء الأمور",
+            "Platform Administration": "إدارة المنصة",
+            "Welcome to SafePik": "مرحباً بكم في SafePik",
+            "Every Child. Safely Accounted For.": "كل طفل في أمان ورعاية تامة.",
+            "Authorized institutional portal for staff, parents & drop-off operations": "البوابة المؤسسية المعتمدة للموظفين وأولياء الأمور وعمليات التوصيل والاستلام",
+            "Switch School / Platform Sign In": "تغيير المدرسة / دخول المنصة العامة",
+            "Access your school's branded link?": "الدخول عبر رابط مدرستك الخاص؟",
+            "ENTER SCHOOL CODE": "أدخل رمز المدرسة",
+            "Go": "انتقال",
+            "Email Address": "البريد الإلكتروني",
+            "Password": "كلمة المرور",
+            "Quick Demo Evaluation": "تجربة سريعة للنظام",
+            "1-Click Autofill": "تعبئة بضغطة واحدة",
+            "School Admin Dashboard": "لوحة تحكم إدارة المدرسة",
+            "Add Student": "إضافة طالب",
+            "Add Class": "إضافة فصل",
+            "Add Section": "إضافة قسم",
+            "Import CSV": "استيراد CSV",
+            "Export CSV": "تصدير CSV",
+            "Enrolled Students": "الطلاب المسجلون",
+            "Active Classes": "الفصول النشطة",
+            "Arrivals Today": "حضور اليوم",
+            "Pickups Today": "الاستلام اليوم",
+            "Classes & Sections Directory": "دليل الفصول والأقسام",
+            "Academic Sections": "الأقسام الأكاديمية",
+            "Filter Section:": "تصفية حسب القسم:",
+            "All Classes": "جميع الفصول",
+            "Unassigned Section": "بدون قسم",
+            "Class Name": "اسم الفصل",
+            "Academic Section": "القسم الأكاديمي",
+            "Grade Level": "المرحلة الدراسية",
+            "Enrolled Children": "الطلاب المسجلون",
+            "Class Teacher": "معلم الفصل",
+            "Actions": "الإجراءات",
+            "Details": "التفاصيل",
+            "Edit": "تعديل",
+            "Delete": "حذف",
+            "Cancel": "إلغاء",
+            "Save Changes": "حفظ التغييرات",
+            "Assign": "تعيين",
+            "Assign Classes": "تعيين الفصول",
+            "Unassigned": "غير معيّن",
+            "None": "لا يوجد",
+            "Live Queue": "قائمة الانتظار المباشرة",
+            "Class Roster View": "عرض قائمة الفصل",
+            "Class Teacher Details": "بيانات معلم الفصل",
+            "Enrolled Class Members": "أعضاء الفصل المسجلون",
+            "Live Teacher Queue": "طابور المعلم المباشر",
+            "Edit Class": "تعديل الفصل",
+            "Add Pupil to Class": "إضافة طالب للفصل",
+            "View Staff Profile": "عرض ملف الموظف",
+            "View Profile & Guardians": "عرض الملف وأولياء الأمور",
+            "Back to Classes & Sections": "العودة إلى الفصول والأقسام",
+            "Email:": "البريد الإلكتروني:",
+            "Phone:": "الهاتف:",
+            "Account Status:": "حالة الحساب:",
+            "Active": "نشط",
+            "Inactive": "غير نشط",
+            "Gate Attendance Reports": "تقارير الحضور عند البوابة",
+            "On Campus": "داخل المدرسة",
+            "Picked Up": "تم الاستلام",
+            "Search": "بحث",
+            "Filter": "تصفية",
+            "Reset": "إعادة تعيين",
+            "Drop-Off Pass": "تصريح توصيل صباحي",
+            "Pickup Pass": "تصريح استلام",
+            "Generate Drop-Off Pass": "إنشاء تصريح توصيل",
+            "Generate Pickup Pass": "إنشاء تصريح استلام",
+            "Manual Entry": "إدخال يدوي"
+        }
+    };
+
+    window.SAFEPIK_I18N = SAFEPIK_I18N;
+
+    function applySafePikTranslations(lang) {
+        if (!lang || lang === 'en' || !SAFEPIK_I18N[lang]) return;
+        const dict = SAFEPIK_I18N[lang];
+        document.documentElement.setAttribute('lang', lang);
+        document.documentElement.setAttribute('dir', lang === 'ar' ? 'rtl' : 'ltr');
+
+        document.querySelectorAll('[data-i18n]').forEach(el => {
+            const key = el.getAttribute('data-i18n');
+            if (key && dict[key]) {
+                el.textContent = dict[key];
+            }
+        });
+
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null, false);
+        let node;
+        while ((node = walker.nextNode())) {
+            const parent = node.parentElement;
+            if (!parent) continue;
+            const tag = parent.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CODE' || tag === 'TEXTAREA') continue;
+            const raw = node.nodeValue;
+            const trimmed = raw ? raw.trim() : '';
+            if (trimmed && dict[trimmed]) {
+                node.nodeValue = raw.replace(trimmed, dict[trimmed]);
+            }
+        }
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const activeLang = document.documentElement.getAttribute('lang') || 'en';
+        if (activeLang === 'fr' || activeLang === 'ar') {
+            applySafePikTranslations(activeLang);
+        }
+    });
+})();

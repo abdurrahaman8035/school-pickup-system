@@ -1,4 +1,4 @@
-"""Automated tests for Milestone 11: Reports, CSV exports, staff management, and audit log explorer."""
+"""Automated tests for Milestone 11: Reports, CSV exports, staff management, and verified pickup audit."""
 
 from datetime import date
 import pytest
@@ -34,6 +34,93 @@ def test_admin_attendance_report_and_csv(client: TestClient):
     assert csv_resp.status_code == 200
     assert csv_resp.headers["content-type"].startswith("text/csv")
     assert "Arrival Date,Student Name,Admission Number" in csv_resp.text
+
+    # 4. Form submission with empty class_id="" (All Classes) must NOT raise 422 int_parsing error
+    empty_class_resp = client.get("/admin/reports/attendance?start_date=2026-11-03&end_date=2026-11-03&class_id=")
+    assert empty_class_resp.status_code == 200
+    assert "Gate Attendance Reports" in empty_class_resp.text
+
+    empty_csv_resp = client.get("/admin/reports/attendance/export/csv?class_id=")
+    assert empty_csv_resp.status_code == 200
+
+    empty_students_resp = client.get("/admin/students?search=&class_id=")
+    assert empty_students_resp.status_code == 200
+
+    empty_dash_resp = client.get("/admin/dashboard?payment_success=&term_success=")
+    assert empty_dash_resp.status_code == 200
+
+
+    # 5. Campus Presence Filter: On Campus vs. Otherwise (Departed)
+    # Ensure at least one student in school 1 is ON_CAMPUS today regardless of prior pickup test runs
+    from datetime import datetime, timezone
+    from app.models.attendance import ArrivalRecord, ArrivalStatus
+    db = SessionLocal()
+    on_campus_rec = db.query(ArrivalRecord).filter(
+        ArrivalRecord.school_id == 1,
+        ArrivalRecord.arrival_date == date.today(),
+        ArrivalRecord.status == ArrivalStatus.ON_CAMPUS
+    ).first()
+    if not on_campus_rec:
+        any_rec = db.query(ArrivalRecord).filter(
+            ArrivalRecord.school_id == 1,
+            ArrivalRecord.arrival_date == date.today()
+        ).first()
+        if any_rec:
+            any_rec.status = ArrivalStatus.ON_CAMPUS
+            db.commit()
+    db.close()
+
+    # Check JSON API with status filter
+    resp_on_campus = client.get("/admin/reports/attendance?status=ON_CAMPUS", headers={"Accept": "application/json"})
+    assert resp_on_campus.status_code == 200
+    data_on_campus = resp_on_campus.json()
+    assert data_on_campus["selected_status"] == "ON_CAMPUS"
+    assert len(data_on_campus["records"]) == data_on_campus["on_campus_count"]
+    for rec in data_on_campus["records"]:
+        assert rec["status"] == "ON_CAMPUS"
+
+    resp_otherwise = client.get("/admin/reports/attendance?status=OTHERWISE", headers={"Accept": "application/json"})
+    assert resp_otherwise.status_code == 200
+    data_otherwise = resp_otherwise.json()
+    assert data_otherwise["selected_status"] == "OTHERWISE"
+    assert len(data_otherwise["records"]) == data_otherwise["picked_up_count"]
+    for rec in data_otherwise["records"]:
+        assert rec["status"] != "ON_CAMPUS"
+
+    # HTML view with status filter, normal 12-hour time & Guardian(s) profile links
+    html_on_campus = client.get("/admin/reports/attendance?status=ON_CAMPUS")
+    assert html_on_campus.status_code == 200
+    assert 'Campus Status:' in html_on_campus.text
+    assert 'value="ON_CAMPUS" selected' in html_on_campus.text
+    assert "<th>Guardian(s)</th>" in html_on_campus.text
+    assert "<th>Notes</th>" not in html_on_campus.text
+    assert "#guardians" in html_on_campus.text
+    assert 'View profile & contact guardians' in html_on_campus.text
+
+    # Check 12-hour normal time format and guardian payload on JSON endpoint
+    if data_on_campus["records"]:
+        rec0 = data_on_campus["records"][0]
+        assert rec0["arrival_time"].endswith(("AM", "PM")), f"Expected 12-hour time, got {rec0['arrival_time']}"
+        assert rec0["arrival_time"] in html_on_campus.text
+        assert "guardians" in rec0
+        if rec0["guardians"]:
+            g0 = rec0["guardians"][0]
+            assert g0["full_name"] in html_on_campus.text
+            assert f"/admin/students/{rec0['student_id']}#guardians" in html_on_campus.text
+
+    # CSV export with campus status filter
+    csv_on_campus = client.get("/admin/reports/attendance/export/csv?status=ON_CAMPUS")
+    assert csv_on_campus.status_code == 200
+    assert "text/csv" in csv_on_campus.headers["content-type"]
+    assert "on_campus.csv" in csv_on_campus.headers.get("content-disposition", "")
+    lines = csv_on_campus.text.strip().split("\r\n") if "\r\n" in csv_on_campus.text else csv_on_campus.text.strip().split("\n")
+    assert "Guardian(s) Contact" in lines[0]
+    if len(lines) > 1:
+        # Header: Arrival Date,Student Name,Admission Number,Class,Arrival Time,Recorded By,Status,Notes
+        for row in lines[1:]:
+            cols = row.split(",")
+            if len(cols) >= 7:
+                assert cols[6] == "ON_CAMPUS"
 
 
 def test_admin_pickups_report_and_csv(client: TestClient):
@@ -119,35 +206,33 @@ def test_admin_staff_management_lifecycle(client: TestClient):
     assert "cannot deactivate their own account" in self_deact_resp.json()["detail"]
 
 
-def test_admin_audit_logs_explorer_and_csv(client: TestClient):
-    """Verify School Admin can browse audit logs, filter by event type, and export CSV."""
+def test_verified_pickup_audit_explorer_and_csv(client: TestClient):
+    """Verify School Admin can browse Verified Pickup & Release Audit and export CSV, while general audit logs are removed."""
     client.post(
         "/auth/login",
         json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
     )
 
-    # 1. HTML view
-    html_resp = client.get("/admin/audit-logs")
+    # 1. HTML view for Verified Pickup Audit
+    html_resp = client.get("/admin/reports/pickups")
     assert html_resp.status_code == 200
-    assert "Immutable Security Audit Trail" in html_resp.text
+    assert "Verified Pickup & Release Audit" in html_resp.text
 
     # 2. JSON API
-    json_resp = client.get("/admin/audit-logs", headers={"Accept": "application/json"})
+    json_resp = client.get("/admin/reports/pickups", headers={"Accept": "application/json"})
     assert json_resp.status_code == 200
-    logs = json_resp.json()
-    assert len(logs) > 0
-    assert "event_type" in logs[0]
+    report_data = json_resp.json()
+    assert "total_pickups" in report_data
+    assert "start_date" in report_data
 
-    # 3. Filtered query
-    filtered_resp = client.get("/admin/audit-logs?event_type=AUTH_LOGIN_SUCCESS", headers={"Accept": "application/json"})
-    assert filtered_resp.status_code == 200
-    for l in filtered_resp.json():
-        assert l["event_type"] == "AUTH_LOGIN_SUCCESS"
-
-    # 4. CSV export
-    csv_resp = client.get("/admin/audit-logs/export/csv")
+    # 3. CSV export
+    csv_resp = client.get("/admin/reports/pickups/export/csv")
     assert csv_resp.status_code == 200
-    assert "Timestamp (UTC),Event Type,Actor Name,Target Type" in csv_resp.text
+    assert "Date,Student Name,Admission Number,Class,Pickup Time (Africa/Lagos)" in csv_resp.text
+
+    # 4. Old general audit trail endpoint is removed (404)
+    old_audit_resp = client.get("/admin/audit-logs")
+    assert old_audit_resp.status_code == 404
 
 
 def test_cross_school_reporting_isolation(client: TestClient):
@@ -178,12 +263,11 @@ def test_school_admin_dashboard_metrics_and_html(client: TestClient):
     assert "School Administrator Portal" in html_resp.text
     assert "Guardians" in html_resp.text
     assert "Enrolled Students" in html_resp.text
-    assert "Subscription Plan" in html_resp.text
-    assert "Professional" in html_resp.text
+    assert "Subscription" in html_resp.text
+    assert "Paid subscription per child per term" in html_resp.text
     assert "days remaining" in html_resp.text
     assert "Expires:" in html_resp.text
-    assert "$29.99" in html_resp.text
-    assert "Plan Charge" in html_resp.text
+    assert "₦" in html_resp.text
 
     # 2. JSON API
     json_resp = client.get("/admin/dashboard", headers={"Accept": "application/json"})
@@ -197,13 +281,13 @@ def test_school_admin_dashboard_metrics_and_html(client: TestClient):
     assert data["total_guardians"] >= 1
     assert "subscription" in data
     assert data["subscription"] is not None
-    assert data["subscription"]["plan_type"] == "Professional"
+    assert data["subscription"]["plan_type"] == "Paid subscription per child per term"
     assert data["subscription"]["days_remaining"] is not None
     assert data["subscription"]["days_remaining"] >= 0
     assert "days remaining" in data["subscription"]["days_remaining_display"]
     assert data["subscription"]["expires_at"] is not None
-    assert data["subscription"]["price_formatted"] == "$29.99"
-    assert data["subscription"]["price_display"] == "$29.99 / term"
+    assert "₦" in data["subscription"]["price_formatted"]
+    assert "₦" in data["subscription"]["price_display"]
     assert data["subscription"]["is_operational"] is True
 
 
@@ -233,7 +317,9 @@ def test_school_subscription_helper_properties():
         expires_at=now + timedelta(days=45, hours=2)
     )
     sub_future.plan = plan
-    assert sub_future.plan_type_display == "Enterprise Gold"
+    assert sub_future.plan_type_display == "Paid subscription per child per term"
+    assert sub_future.subscription_type == "PAID"
+    assert sub_future.subscription_type_display == "Paid subscription per child per term"
     assert sub_future.days_remaining == 45
     assert sub_future.days_remaining_display == "45 days remaining"
     assert sub_future.is_expired is False
@@ -296,9 +382,10 @@ def test_school_subscription_helper_properties():
     # Price formatting
     assert plan.price_dollars == 50000.0
     assert plan.price_formatted == "50000"
-    assert plan.price_display == "$50,000 / term"
-    assert sub_future.plan_price_formatted == "$50,000"
-    assert sub_future.plan_price_display == "$50,000 / term"
+    assert plan.price_display == "₦50,000 / term"
+    assert "₦" in sub_future.plan_price_formatted
+    assert "child" in sub_future.plan_price_formatted
+    assert "₦" in sub_future.plan_price_display
 
 
 def test_inactive_or_suspended_school_access_restrictions(client: TestClient):

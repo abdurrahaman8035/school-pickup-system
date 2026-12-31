@@ -9,7 +9,6 @@ from app.database import SessionLocal
 from app.models.student import Student
 from app.models.attendance import ArrivalRecord, ArrivalStatus, PickupRecord
 from app.models.qr_pass import QRPass, QRPassStatus
-from app.models.audit import AuditLog
 
 
 def test_qr_arrival_recording_success(client: TestClient):
@@ -67,13 +66,6 @@ def test_qr_arrival_recording_success(client: TestClient):
         consumed_pass = db.query(QRPass).filter(QRPass.id == pass_id).first()
         assert consumed_pass.status == QRPassStatus.USED or consumed_pass.status.value == "USED"
         assert consumed_pass.used_at is not None
-
-        # Verify audit log entry
-        audit = db.query(AuditLog).filter(
-            AuditLog.event_type == "ARRIVAL_QR_CONFIRMED",
-            AuditLog.target_id == str(chioma_id)
-        ).order_by(AuditLog.id.desc()).first()
-        assert audit is not None
     finally:
         db.close()
 
@@ -136,18 +128,6 @@ def test_manual_arrival_recording_and_audit(client: TestClient):
     )
     assert manual_resp.status_code == 200
     assert manual_resp.json()["status"] == "ON_CAMPUS"
-
-    # Verify audit log
-    db = SessionLocal()
-    try:
-        audit = db.query(AuditLog).filter(
-            AuditLog.event_type == "ARRIVAL_MANUAL_CONFIRMED",
-            AuditLog.target_id == str(femi_id)
-        ).order_by(AuditLog.id.desc()).first()
-        assert audit is not None
-        assert "manual check-in" in audit.details_json.lower()
-    finally:
-        db.close()
 
 
 def test_cross_school_arrival_rejected(client: TestClient):

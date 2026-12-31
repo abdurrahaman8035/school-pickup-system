@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Register New School Tenant &bull; SchoolPass{% endblock %}
+{% block title %}Register New School Tenant &bull; SafePik{% endblock %}
 
 {% block content %}
 <div class="container py-2" style="max-width: 880px;">
@@ -78,6 +78,17 @@
                         <input type="text" name="address" class="form-control" placeholder="Campus Street, City, State" value="{{ form.address if form else '' }}">
                     </div>
 
+                    <div class="col-12">
+                        <label for="schoolGreetingInput" class="form-label small fw-semibold text-muted text-uppercase">Dashboard Greeting <span class="text-muted fw-normal">(Shown to Parents, Staff &amp; Admins)</span></label>
+                        <input type="text" name="greeting" id="schoolGreetingInput" class="form-control" maxlength="120" placeholder="e.g. Hello, Hi, Assalamu Alaikum Wa rahmatullah" value="{{ form.greeting if form and form.greeting else 'Hello' }}">
+                        <div class="d-flex flex-wrap gap-1.5 mt-2">
+                            <span class="small text-muted me-1 align-self-center">Quick select:</span>
+                            {% for preset in ['Hello', 'Hi', 'Assalamu Alaikum Wa rahmatullah', 'Welcome'] %}
+                            <button type="button" class="btn btn-outline-secondary btn-xs py-0.5 px-2 rounded-pill small" onclick="document.getElementById('schoolGreetingInput').value = this.dataset.val;" data-val="{{ preset }}">{{ preset }}</button>
+                            {% endfor %}
+                        </div>
+                    </div>
+
                     <!-- School Logo Upload Field -->
                     <div class="col-12 pt-3 border-top mt-3">
                         <div class="d-flex justify-content-between align-items-center mb-2">
@@ -87,9 +98,9 @@
                             <span class="badge bg-light text-muted border small">PNG, JPG, SVG, WebP &bull; Max 5MB</span>
                         </div>
                         <div class="d-flex align-items-center gap-3">
-                            <div id="logoPreviewWrapper" class="rounded-3 border p-1 bg-white shadow-sm d-flex align-items-center justify-content-center text-secondary flex-shrink-0" style="width: 68px; height: 68px; min-width: 68px;">
+                            <div id="logoPreviewWrapper" class="school-logo-frame rounded-3 border bg-white shadow-sm d-flex align-items-center justify-content-center text-secondary flex-shrink-0" style="width: 68px; height: 68px; min-width: 68px;">
                                 <i class="bi bi-image fs-2 opacity-50" id="logoPlaceholderIcon"></i>
-                                <img id="logoPreviewImg" src="" alt="Logo Preview" class="d-none img-fluid rounded" style="max-height: 60px; max-width: 60px; object-fit: contain;">
+                                <img id="logoPreviewImg" src="" alt="Logo Preview" class="d-none school-logo-img">
                             </div>
                             <div class="flex-grow-1">
                                 <input type="file" name="logo" id="schoolLogoInput" class="form-control" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif">
@@ -103,38 +114,41 @@
             </div>
         </div>
 
-        <!-- Section 2: Subscription Tier -->
-        <div class="card card-custom mb-4 shadow-sm">
+        <!-- Section 2: Variable Per-Student Term Fee -->
+        <div class="card card-custom mb-4 border-start border-4 border-primary shadow-sm">
             <div class="card-header bg-white py-3.5 border-bottom">
                 <h5 class="card-title mb-0 fw-bold text-dark d-flex align-items-center">
                     <span class="badge bg-primary bg-opacity-10 text-primary me-2 px-2.5 py-1.5 rounded-3">2</span>
-                    Platform Subscription Tier
+                    Per-Student Term Billing Rate &amp; Capacity
                 </h5>
             </div>
             <div class="card-body p-4">
-                <label class="form-label small fw-semibold text-muted text-uppercase mb-2.5">Select Subscription Plan (Quota & Capacity) <span class="text-danger">*</span></label>
-                <div class="row g-3">
-                    {% for p in plans %}
+                <div class="row g-3 mb-2">
                     <div class="col-md-6">
-                        <div class="form-check border p-3 rounded-3 h-100 position-relative card-hover" style="cursor: pointer;">
-                            <input class="form-check-input ms-0 me-2" type="radio" name="plan_id" id="plan_{{ p.id }}" value="{{ p.id }}" {% if loop.first %}checked{% endif %}>
-                            <label class="form-check-label w-100 ps-4" for="plan_{{ p.id }}">
-                                <div class="fw-bold text-dark fs-6">{{ p.name }}</div>
-                                <div class="text-primary fw-semibold small">
-                                    {% if p.price_dollars > 0 %}
-                                    ${{ "{:,.2f}".format(p.price_dollars) if p.price_dollars % 1 != 0 else "{:,}".format(p.price_dollars|int) }} / term (USD)
-                                    {% else %}
-                                    Custom Package
-                                    {% endif %}
-                                </div>
-                                <div class="small text-muted mt-1">
-                                    Capacity: <strong>{{ p.capacity_display }}</strong> &bull; <strong>{{ p.max_staff }}</strong> staff
-                                </div>
-                            </label>
+                        <label class="form-label small fw-semibold text-muted text-uppercase mb-2">Fee Per Student Per Term (₦) <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-light text-dark fw-bold">₦</span>
+                            <input type="number" class="form-control fw-bold text-dark font-monospace" name="fee_per_student_naira" id="fee_per_student_naira" value="{{ default_term_rate_naira|int if (default_term_rate_naira and default_term_rate_naira % 1 == 0) else (default_term_rate_naira or 500) }}" min="50" step="50" required placeholder="e.g. 500 or 1000">
+                            <span class="input-group-text bg-light text-muted small">/ student</span>
+                        </div>
+                        <div class="form-text small text-muted">
+                            Dynamic billing: <code>Total Bill = Active Students &times; Fee Per Student</code>.
                         </div>
                     </div>
-                    {% endfor %}
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold text-muted text-uppercase mb-2">Student Capacity Indication <span class="text-muted fw-normal">(Optional)</span></label>
+                        <div class="input-group">
+                            <input type="number" class="form-control" name="student_capacity" id="student_capacity" min="1" step="1" placeholder="e.g. 250, 500, 1000 (blank = flexible)">
+                            <span class="input-group-text bg-light text-muted small">students</span>
+                        </div>
+                        <div class="form-text small text-muted">
+                            Capacity quota/target indication for platform admin oversight.
+                        </div>
+                    </div>
                 </div>
+                {% if plans and plans|length > 0 %}
+                <input type="hidden" name="plan_id" value="{{ plans[0].id }}">
+                {% endif %}
             </div>
         </div>
 
@@ -162,9 +176,9 @@
                                             <i class="bi bi-gift me-1"></i>Free Trial
                                         </span>
                                     </div>
-                                    <div class="fw-bold text-dark fs-6">1-Term Free Trial</div>
+                                    <div class="fw-bold text-dark fs-6">Free trial</div>
                                     <p class="text-muted small mb-0 mt-1">
-                                        Full complimentary platform access for 1 academic term. No upfront payment required.
+                                        Full complimentary platform access for 1 evaluation term with start and end periods. No upfront payment required.
                                     </p>
                                 </div>
                             </div>
@@ -182,9 +196,9 @@
                                             <i class="bi bi-check-circle-fill me-1"></i>Paid Subscription
                                         </span>
                                     </div>
-                                    <div class="fw-bold text-dark fs-6">Immediate Paid Subscription</div>
+                                    <div class="fw-bold text-dark fs-6">Paid subscription per child per term</div>
                                     <p class="text-muted small mb-0 mt-1">
-                                        Active commercial subscription status. Activates immediately with verified term payment.
+                                        Active term license calculated on live registered students with defined start and end periods.
                                     </p>
                                 </div>
                             </div>
@@ -197,14 +211,14 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase" id="startDateLabel">
-                                Start Date <span class="text-danger">*</span>
+                                Start Period (Date) <span class="text-danger">*</span>
                             </label>
                             <input type="date" name="trial_start_date" id="trialStartDate" class="form-control" value="{{ today_str }}" required>
                             <div class="form-text small text-muted">Platform activation start date.</div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase" id="endDateLabel">
-                                Expiration Date <span class="text-danger">*</span>
+                                End Period (Date) <span class="text-danger">*</span>
                             </label>
                             <input type="date" name="trial_end_date" id="trialEndDate" class="form-control" value="{{ default_trial_end_str }}" required>
                             <div class="form-text small text-muted" id="endDateHelpText">End of trial period (customizable to school calendar).</div>

@@ -6,6 +6,7 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 from app.config import get_settings
 from app.models.user import User
+from app.security.hashing import get_password_fingerprint
 
 settings = get_settings()
 
@@ -17,12 +18,13 @@ _serializer = URLSafeTimedSerializer(
 
 
 def create_session_token(user: User) -> str:
-    """Generate a tamper-proof cryptographically signed session token."""
+    """Generate a tamper-proof cryptographically signed session token bound to user's password state."""
     payload = {
         "user_id": user.id,
         "email": user.email,
         "role": user.role.value if hasattr(user.role, "value") else str(user.role),
         "school_id": user.school_id,
+        "pwd_sig": get_password_fingerprint(user.hashed_password or ""),
         "created_at": datetime.now(timezone.utc).isoformat()
     }
     return _serializer.dumps(payload)

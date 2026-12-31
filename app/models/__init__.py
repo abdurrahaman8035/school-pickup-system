@@ -12,9 +12,11 @@ from app.models.user import (
     User,
     UserRole,
     StaffProfile,
+    StaffClassAssignment,
     ParentProfile,
 )
 from app.models.student import (
+    SchoolSection,
     ClassGroup,
     Student,
     StudentGuardian,
@@ -31,6 +33,10 @@ from app.models.attendance import (
     PickupRecord,
     PickupVerificationOutcome,
 )
+from app.models.guardian_request import GuardianRequest
+from app.models.gate_alert import GateAlert
+from app.models.invoice import Invoice, InvoiceStatus
+from app.models.biometric import BiometricCredential
 from app.models.audit import AuditLog
 
 __all__ = [
@@ -42,10 +48,15 @@ __all__ = [
     "SchoolSubscription",
     "SubscriptionStatus",
     "SubscriptionPayment",
+    "Invoice",
+    "InvoiceStatus",
+    "BiometricCredential",
     "User",
     "UserRole",
     "StaffProfile",
+    "StaffClassAssignment",
     "ParentProfile",
+    "SchoolSection",
     "ClassGroup",
     "Student",
     "StudentGuardian",
@@ -57,5 +68,7 @@ __all__ = [
     "ArrivalStatus",
     "PickupRecord",
     "PickupVerificationOutcome",
+    "GuardianRequest",
+    "GateAlert",
     "AuditLog",
 ]

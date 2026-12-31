@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api/scanner", tags=["Scanner API"])
 
 
 @router.post("/validate", response_model=QRPassValidationResult)
-async def validate_scanned_qr(
+def validate_scanned_qr(
     req: QRPassValidateRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(UserRole.STAFF, UserRole.SCHOOL_ADMIN))

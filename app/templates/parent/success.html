@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+
+{% block title %}{{ action_title }} &bull; SafePik{% endblock %}
+
+{% block extra_head %}
+<style>
+    /* Celebratory Animations */
+    @keyframes pulseRing {
+        0% {
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+            transform: scale(0.96);
+        }
+        70% {
+            box-shadow: 0 0 0 20px rgba(16, 185, 129, 0);
+            transform: scale(1.04);
+        }
+        100% {
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+            transform: scale(1);
+        }
+    }
+
+    @keyframes popIn {
+        0% {
+            transform: scale(0.5);
+            opacity: 0;
+        }
+        70% {
+            transform: scale(1.15);
+        }
+        100% {
+            transform: scale(1);
+            opacity: 1;
+        }
+    }
+
+    @keyframes checkBounce {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-4px); }
+    }
+
+    .celebration-circle {
+        width: 88px;
+        height: 88px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto;
+        animation: pulseRing 2.2s infinite ease-in-out, popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+
+    .celebration-circle i {
+        font-size: 3rem;
+        line-height: 1;
+        animation: checkBounce 2s infinite ease-in-out;
+    }
+
+    .success-card {
+        border-radius: 20px;
+        overflow: hidden;
+        border: 1px solid rgba(16, 185, 129, 0.2);
+        box-shadow: 0 10px 30px rgba(16, 185, 129, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+        background: #ffffff;
+    }
+
+    .success-hero-header {
+        background: {% if is_dropoff %}linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(5, 150, 105, 0.04) 100%){% else %}linear-gradient(135deg, rgba(79, 70, 229, 0.12) 0%, rgba(16, 185, 129, 0.08) 100%){% endif %};
+        border-bottom: 1px solid rgba(226, 232, 240, 0.8);
+        padding: 2rem 1.25rem 1.5rem 1.25rem;
+    }
+
+    .student-item-pill {
+        border-radius: 12px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .student-item-pill:hover {
+        border-color: #cbd5e1;
+    }
+
+    .verification-receipt-box {
+        background: #f8fafc;
+        border: 1px dashed #cbd5e1;
+        border-radius: 12px;
+        padding: 0.85rem 1rem;
+    }
+
+    .btn-touch {
+        min-height: 48px;
+        touch-action: manipulation;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-2 py-sm-3">
+    <div class="col-12 col-sm-10 col-md-8 col-lg-5 col-xl-4">
+        <!-- Main Celebratory Success Card -->
+        <div class="card success-card text-center">
+            <!-- Hero Gradient Top -->
+            <div class="success-hero-header">
+                <!-- Glowing Pulsing Celebration Ring -->
+                <div class="celebration-circle mb-3 shadow">
+                    <i class="bi bi-check2"></i>
+                </div>
+
+                <!-- Purpose Pill -->
+                <div class="mb-2">
+                    {% if is_dropoff %}
+                    <span class="badge bg-success bg-opacity-15 text-success border border-success-subtle rounded-pill px-3 py-1 fw-bold text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.5px;">
+                        <i class="bi bi-box-arrow-in-right me-1"></i> Drop-Off Verified
+                    </span>
+                    {% else %}
+                    <span class="badge bg-primary bg-opacity-15 text-primary border border-primary-subtle rounded-pill px-3 py-1 fw-bold text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.5px;">
+                        <i class="bi bi-shield-check me-1"></i> Pick-Up Verified
+                    </span>
+                    {% endif %}
+                </div>
+
+                <!-- Action Title & Subtitle -->
+                <h3 class="h4 fw-bold text-dark mb-1">{{ action_title }}</h3>
+                <p class="text-muted small mb-0">{{ action_subtitle }}</p>
+            </div>
+
+            <!-- Card Body: Verified Children & Details -->
+            <div class="card-body p-3 p-sm-4 text-start">
+                <!-- Verified Child / Children List -->
+                <div class="mb-3">
+                    <label class="small text-muted fw-bold text-uppercase mb-2 d-block" style="font-size: 0.72rem; letter-spacing: 0.5px;">
+                        <i class="bi bi-person-check-fill text-success me-1"></i>
+                        {% if students|length > 1 %}Verified Children ({{ students|length }}){% else %}Verified Student{% endif %}
+                    </label>
+
+                    <div class="d-flex flex-column gap-2">
+                        {% for st in students %}
+                        <div class="student-item-pill p-2.5 d-flex align-items-center gap-2.5">
+                            <!-- Student Portrait or Initial Monogram -->
+                            {% if st.photo_url %}
+                            <div class="rounded-circle overflow-hidden border border-2 border-success flex-shrink-0" style="width: 44px; height: 44px;">
+                                <img src="{{ st.photo_url }}" alt="{{ st.full_name }}" class="w-100 h-100" style="object-fit: cover;">
+                            </div>
+                            {% else %}
+                            <div class="rounded-circle bg-success bg-opacity-10 text-success border border-success-subtle fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 44px; height: 44px; font-size: 1.15rem;">
+                                {{ st.full_name[0] if st.full_name else 'S' }}
+                            </div>
+                            {% endif %}
+
+                            <!-- Details -->
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="fw-bold text-dark text-truncate" style="font-size: 0.95rem;">
+                                    {{ st.full_name }}
+                                </div>
+                                <div class="small text-muted d-flex align-items-center gap-1.5 flex-wrap" style="font-size: 0.78rem;">
+                                    <span class="badge bg-light text-secondary border font-monospace px-1.5 py-0.5">
+                                        {{ st.admission_number if st.admission_number else "" }}
+                                    </span>
+                                    <span>&bull;</span>
+                                    <span class="text-secondary fw-medium">
+                                        {{ st.class_group.name if st.class_group else "General" }}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <!-- Verified Badge -->
+                            <div class="flex-shrink-0">
+                                <span class="badge bg-success text-white rounded-pill px-2 py-1 shadow-2xs d-inline-flex align-items-center" style="font-size: 0.7rem;">
+                                    <i class="bi bi-check-lg me-1"></i> Recorded
+                                </span>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Gate Security Verification Receipt -->
+                <div class="verification-receipt-box mb-3 small text-muted">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="d-inline-flex align-items-center">
+                            <i class="bi bi-shield-lock-fill text-primary me-1.5"></i>
+                            <strong>Verified At Gate:</strong>
+                        </span>
+                        <span class="text-dark fw-bold">{{ used_time_formatted }}</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="d-inline-flex align-items-center">
+                            <i class="bi bi-patch-check-fill text-success me-1.5"></i>
+                            <strong>Verification Mode:</strong>
+                        </span>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle">
+                            Digital QR Pass #{{ qr_pass.id }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Auto-Redirect Countdown Bar -->
+                <div class="mb-3" id="redirectSection">
+                    <div class="d-flex justify-content-between align-items-center mb-1.5 small">
+                        <span class="text-muted d-inline-flex align-items-center">
+                            <span class="spinner-grow spinner-grow-sm text-success me-1.5" role="status" style="width: 10px; height: 10px;"></span>
+                            Redirecting to dashboard...
+                        </span>
+                        <span class="fw-bold text-success font-monospace" id="countdownLabel">{{ redirect_seconds }}s</span>
+                    </div>
+                    <div class="progress" style="height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden;">
+                        <div id="redirectBar" class="progress-bar bg-success progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%; transition: width 0.1s linear;"></div>
+                    </div>
+                </div>
+
+                <!-- Instant Action Button -->
+                <div class="d-grid">
+                    <a href="{{ redirect_url }}" class="btn btn-primary btn-touch rounded-pill fw-bold shadow-sm d-inline-flex align-items-center justify-content-center" id="btnImmediateRedirect">
+                        <span>Return to Dashboard Now</span>
+                        <i class="bi bi-arrow-right ms-2"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    (function() {
+        var totalMs = {{ redirect_seconds }} * 1000;
+        var remainingMs = totalMs;
+        var intervalMs = 100;
+        var redirectUrl = {{ redirect_url|tojson }};
+
+        var countdownLabel = document.getElementById('countdownLabel');
+        var redirectBar = document.getElementById('redirectBar');
+
+        // Optional haptic celebration vibration on mobile
+        if (navigator.vibrate) {
+            try {
+                navigator.vibrate([100, 50, 100]);
+            } catch(e) {}
+        }
+
+        var redirectTimer = setInterval(function() {
+            remainingMs -= intervalMs;
+            if (remainingMs <= 0) {
+                clearInterval(redirectTimer);
+                if (redirectBar) redirectBar.style.width = '0%';
+                if (countdownLabel) countdownLabel.textContent = '0s';
+                window.location.href = redirectUrl;
+                return;
+            }
+
+            var secondsLeft = Math.ceil(remainingMs / 1000);
+            if (countdownLabel) {
+                countdownLabel.textContent = secondsLeft + 's';
+            }
+            if (redirectBar) {
+                var pct = (remainingMs / totalMs) * 100;
+                redirectBar.style.width = pct + '%';
+            }
+        }, intervalMs);
+    })();
+</script>
+{% endblock %}

@@ -1,0 +1,405 @@
+{% extends "base.html" %}
+
+{% block title %}Account Statement &bull; {{ school.name }} &bull; SafePik{% endblock %}
+
+{% block extra_head %}
+<style>
+.statement-sheet {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+}
+
+.statement-accent-bar {
+    height: 4px;
+    background: linear-gradient(90deg, #0f172a 0%, #4f46e5 60%, #06b6d4 100%);
+    border-radius: 2px;
+    margin: 1.25rem 0;
+}
+
+.statement-meta-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    height: 100%;
+}
+
+.statement-table thead th {
+    background-color: #0f172a !important;
+    color: #ffffff !important;
+    font-size: 0.74rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 700;
+    border: none;
+    padding: 0.65rem 0.85rem;
+}
+
+.statement-table tbody td {
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.statement-signature-line {
+    border-bottom: 1px solid #94a3b8;
+    width: 220px;
+    margin-top: 2rem;
+    margin-bottom: 0.5rem;
+}
+
+@media print {
+    @page {
+        size: A4 portrait;
+        margin: 10mm 12mm 10mm 12mm;
+    }
+
+    html, body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        font-size: 9pt !important;
+    }
+
+    .d-print-none,
+    .no-print,
+    nav,
+    .navbar,
+    .navbar-modern,
+    .sidebar-menu-wrapper,
+    #sidebarResponsiveMenu,
+    .breadcrumb,
+    .alert,
+    .modal,
+    .modal-backdrop,
+    .offcanvas,
+    .offcanvas-backdrop,
+    footer,
+    #floatingWhatsappBtn,
+    .floating-whatsapp-btn,
+    .btn,
+    button {
+        display: none !important;
+        visibility: hidden !important;
+        height: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+    }
+
+    .container, .container-fluid, .content-wrapper, main {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+
+    #statementDocument {
+        display: block !important;
+        visibility: visible !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        background: #ffffff !important;
+    }
+
+    #statementDocument * {
+        visibility: visible !important;
+    }
+
+    .statement-table thead th {
+        background-color: #f1f5f9 !important;
+        color: #000000 !important;
+        border-bottom: 2px solid #000000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .statement-meta-box {
+        background-color: #f8fafc !important;
+        border: 1px solid #cbd5e1 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .statement-accent-bar {
+        background: #0f172a !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .statement-section-block,
+    tr {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+    }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container py-3" style="max-width: 980px;">
+    <!-- Top Controls (Hidden on Print) -->
+    <div class="d-print-none mb-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <a href="/platform/schools/{{ school.id }}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i>Back to {{ school.name }}
+            </a>
+            <div class="d-flex gap-2">
+                <a href="/platform/schools/{{ school.id }}/statement?start_date={{ statement.start_date }}&end_date={{ statement.end_date }}&record_type={{ statement.record_type }}&format=csv"
+                   class="btn btn-sm btn-outline-success fw-semibold">
+                    <i class="bi bi-file-earmark-spreadsheet me-1"></i>Download CSV
+                </a>
+                <button type="button" class="btn btn-sm btn-primary fw-semibold shadow-sm" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i>Print / Save PDF Statement
+                </button>
+            </div>
+        </div>
+
+        <!-- Inline Period Adjuster -->
+        <div class="card card-custom border shadow-xs mb-3">
+            <div class="card-body py-2.5 px-3">
+                <form method="GET" action="/platform/schools/{{ school.id }}/statement" class="row g-2 align-items-end">
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Start Date</label>
+                        <input type="date" name="start_date" class="form-control form-control-sm" value="{{ statement.start_date }}">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">End Date</label>
+                        <input type="date" name="end_date" class="form-control form-control-sm" value="{{ statement.end_date }}">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Include Records</label>
+                        <select name="record_type" class="form-select form-select-sm">
+                            <option value="ALL" {% if statement.record_type == 'ALL' %}selected{% endif %}>Invoices &amp; Payments</option>
+                            <option value="INVOICES" {% if statement.record_type == 'INVOICES' %}selected{% endif %}>Term Invoices Only</option>
+                            <option value="PAYMENTS" {% if statement.record_type == 'PAYMENTS' %}selected{% endif %}>Payment Transactions Only</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-3 d-flex gap-2">
+                        <button type="submit" class="btn btn-dark btn-sm w-100 fw-semibold">
+                            <i class="bi bi-arrow-repeat me-1"></i>Update Statement
+                        </button>
+                        {% if statement.start_date or statement.end_date or statement.record_type != 'ALL' %}
+                        <a href="/platform/schools/{{ school.id }}/statement" class="btn btn-outline-secondary btn-sm" title="Show All History">All</a>
+                        {% endif %}
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Statement Document -->
+    <div id="statementDocument" class="statement-sheet rounded-4 p-4 p-md-5">
+        <!-- Header -->
+        <div class="statement-section-block d-flex flex-column flex-sm-row justify-content-between align-items-start gap-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="badge bg-dark text-white px-2.5 py-1 font-monospace" style="font-size: 0.72rem;">SAFEPiK PLATFORM</span>
+                    <span class="text-muted small font-monospace">{{ statement.statement_reference }}</span>
+                </div>
+                <h2 class="fw-bold text-dark mb-1">Statement of Account</h2>
+                <div class="text-muted small">
+                    <strong>{{ bank_settings.get('company_name', '5-Star Technologies Limited') }}</strong><br>
+                    {{ bank_settings.get('company_address', 'Plot 124, Victoria Island, Lagos, Nigeria') }}<br>
+                    {{ bank_settings.get('company_email', 'billing@safepik.ng') }} &bull; {{ bank_settings.get('company_phone', '+234 800 723 3745') }}
+                </div>
+            </div>
+            <div class="text-sm-end">
+                <div class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 mb-2 fs-6">
+                    <i class="bi bi-calendar-range me-1"></i>{{ statement.period_label }}
+                </div>
+                <div class="small text-muted">Generated: <strong class="text-dark">{{ statement.generated_at }}</strong></div>
+                <div class="small text-muted">Timezone: <span class="font-monospace">Africa/Lagos (WAT)</span></div>
+            </div>
+        </div>
+
+        <div class="statement-accent-bar"></div>
+
+        <!-- Institution Info & Summary -->
+        <div class="statement-section-block row g-3 mb-4">
+            <div class="col-md-6">
+                <div class="statement-meta-box">
+                    <div class="small text-uppercase fw-bold text-muted mb-2">Institution Account</div>
+                    <h5 class="fw-bold text-dark mb-1">{{ school.name }}</h5>
+                    <div class="small text-muted mb-1">
+                        Code: <strong class="font-monospace text-dark">{{ school.code }}</strong> &bull;
+                        Status: <strong class="{% if school.is_active %}text-success{% else %}text-danger{% endif %}">{{ 'ACTIVE' if school.is_active else 'SUSPENDED' }}</strong>
+                    </div>
+                    <div class="small text-muted">
+                        Email: {{ school.contact_email or 'N/A' }}<br>
+                        Phone: {{ school.contact_phone or 'N/A' }}<br>
+                        Active Students: <strong>{{ statement.student_count }}</strong> @ ₦{{ "{:,.0f}".format(school.fee_per_student_naira) }}/term
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="statement-meta-box">
+                    <div class="small text-uppercase fw-bold text-muted mb-2">Period Financial Summary</div>
+                    <div class="row g-2 small">
+                        <div class="col-6">
+                            <div class="text-muted">Total Invoiced</div>
+                            <div class="fw-bold font-monospace text-dark fs-6">₦{{ "{:,.2f}".format(statement.summary.total_invoiced_naira) }}</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">{{ statement.summary.invoice_count }} invoice(s)</div>
+                        </div>
+                        <div class="col-6">
+                            <div class="text-muted">Verified Payments</div>
+                            <div class="fw-bold font-monospace text-success fs-6">₦{{ "{:,.2f}".format(statement.summary.total_verified_payments_naira) }}</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">{{ statement.summary.verified_payment_count }} settled txn(s)</div>
+                        </div>
+                        <div class="col-6 pt-2 border-top">
+                            <div class="text-muted">Pending Invoices</div>
+                            <div class="fw-bold font-monospace text-warning-emphasis fs-6">₦{{ "{:,.2f}".format(statement.summary.pending_invoices_naira) }}</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">{{ statement.summary.pending_invoice_count }} awaiting settlement</div>
+                        </div>
+                        <div class="col-6 pt-2 border-top">
+                            <div class="text-muted">Reversed Payments</div>
+                            <div class="fw-bold font-monospace text-danger fs-6">₦{{ "{:,.2f}".format(statement.summary.reversed_payments_naira) }}</div>
+                            <div class="text-muted" style="font-size: 0.72rem;">{{ statement.summary.reversed_payment_count }} reversed txn(s)</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Invoices Section -->
+        {% if statement.record_type in ['ALL', 'INVOICES'] %}
+        <div class="statement-section-block mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold text-dark text-uppercase mb-0">
+                    <i class="bi bi-receipt me-1.5 text-primary"></i>Academic Term Invoices ({{ statement.invoices|length }})
+                </h6>
+                <span class="small text-muted font-monospace">Paid: ₦{{ "{:,.2f}".format(statement.summary.paid_invoices_naira) }}</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table statement-table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Issue Date</th>
+                            <th>Invoice #</th>
+                            <th>Term / Session</th>
+                            <th class="text-center">Students</th>
+                            <th class="text-end">Amount (NGN)</th>
+                            <th>Bank Ref / Settled</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for inv in statement.invoices %}
+                        <tr>
+                            <td class="small font-monospace text-muted">{{ inv.issue_date.strftime('%d %b %Y') if inv.issue_date else '—' }}</td>
+                            <td class="fw-bold font-monospace small text-dark">{{ inv.invoice_number }}</td>
+                            <td class="small">{{ inv.academic_term }} <span class="text-muted">({{ inv.academic_session }})</span></td>
+                            <td class="text-center font-monospace small">{{ inv.student_count }}</td>
+                            <td class="text-end font-monospace fw-semibold">
+                                <div>₦{{ "{:,.2f}".format(inv.amount_naira) }}</div>
+                                <div class="text-muted fw-normal" style="font-size: 0.68rem;">
+                                    Sub: ₦{{ "{:,.2f}".format(inv.subtotal_naira) }} &bull; {{ inv.vat_label }}: ₦{{ "{:,.2f}".format(inv.vat_amount_naira) }}
+                                </div>
+                            </td>
+                            <td class="small font-monospace text-muted">
+                                {{ inv.bank_reference or '—' }}
+                                {% if inv.paid_at %}<div style="font-size: 0.68rem;">{{ inv.paid_at | lagos_time('%d %b %Y') }}</div>{% endif %}
+                            </td>
+                            <td>
+                                {% if inv.status == 'PAID' %}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">PAID</span>
+                                {% elif inv.status == 'PENDING' %}
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">PENDING</span>
+                                {% else %}
+                                <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">{{ inv.status }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="7" class="text-center py-3 text-muted small">No term invoices recorded within the selected period.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Payments Section -->
+        {% if statement.record_type in ['ALL', 'PAYMENTS'] %}
+        <div class="statement-section-block mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold text-dark text-uppercase mb-0">
+                    <i class="bi bi-credit-card-2-front me-1.5 text-primary"></i>Payment Transactions ({{ statement.payments|length }})
+                </h6>
+                <span class="small text-muted font-monospace">Settled: ₦{{ "{:,.2f}".format(statement.summary.total_verified_payments_naira) }}</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table statement-table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Date (WAT)</th>
+                            <th>Reference</th>
+                            <th>Cycle / Students</th>
+                            <th>Gateway</th>
+                            <th class="text-end">Amount (NGN)</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pay in statement.payments %}
+                        <tr>
+                            <td class="small font-monospace text-muted">
+                                {{ (pay.paid_at or pay.created_at) | lagos_time('%d %b %Y, %H:%M') }}
+                            </td>
+                            <td class="fw-bold font-monospace small text-dark">{{ pay.reference }}</td>
+                            <td class="small">
+                                {{ (pay.billing_cycle or 'term')|upper }}
+                                {% if pay.student_count is not none %}&bull; {{ pay.student_count }} students{% endif %}
+                            </td>
+                            <td class="small text-muted">
+                                {{ pay.gateway }}{% if pay.paystack_channel %} ({{ pay.paystack_channel }}){% endif %}
+                            </td>
+                            <td class="text-end font-monospace fw-semibold">₦{{ "{:,.2f}".format(pay.amount_naira) }}</td>
+                            <td>
+                                {% if pay.status == 'SUCCESS' %}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle">SUCCESS</span>
+                                {% elif pay.status == 'PENDING' %}
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">PENDING</span>
+                                {% else %}
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle">{{ pay.status }}</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr>
+                            <td colspan="6" class="text-center py-3 text-muted small">No payment transactions recorded within the selected period.</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- Footer / Signatory -->
+        <div class="statement-section-block pt-3 border-top d-flex flex-column flex-sm-row justify-content-between align-items-sm-end gap-3 mt-4">
+            <div class="small text-muted">
+                <strong>Remittance Account:</strong> {{ bank_settings.get('bank_name', 'Zenith Bank Plc') }} &bull;
+                Acct: <span class="font-monospace text-dark fw-semibold">{{ bank_settings.get('account_number', '1012345678') }}</span>
+                ({{ bank_settings.get('account_name', '5-Star Technologies Limited') }})<br>
+                <span>{{ bank_settings.get('invoice_footer_text', 'SafePik Official Platform Billing Statement') }}</span>
+            </div>
+            <div class="text-sm-end">
+                <div class="statement-signature-line ms-sm-auto"></div>
+                <div class="small fw-bold text-dark">{{ bank_settings.get('authorized_signatory', 'Platform Billing Operations') }}</div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

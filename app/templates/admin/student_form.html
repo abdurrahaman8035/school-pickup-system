@@ -23,7 +23,38 @@
             </div>
             {% endif %}
 
-            <form method="POST" action="{% if student %}/admin/students/{{ student.id }}/edit{% else %}/admin/students/create{% endif %}">
+            <form method="POST" action="{% if student %}/admin/students/{{ student.id }}/edit{% else %}/admin/students/create{% endif %}" enctype="multipart/form-data">
+                <!-- Student Photograph Upload & Preview -->
+                <div class="mb-4 p-3 bg-light rounded-3 border">
+                    <label class="form-label small fw-semibold text-muted text-uppercase d-block mb-2">Student Photograph (Optional)</label>
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="position-relative flex-shrink-0" id="photoPreviewContainer">
+                            {% if student and student.photo_url %}
+                            <img id="studentPhotoPreview" src="{{ student.photo_url }}" alt="{{ student.full_name }}" class="rounded-4 border border-2 border-primary shadow-sm" style="width: 104px; height: 104px; object-fit: cover;">
+                            <div id="studentPhotoPlaceholder" class="rounded-4 bg-white border text-muted d-none align-items-center justify-content-center shadow-sm" style="width: 104px; height: 104px; font-size: 2.6rem;">
+                                <i class="bi bi-person"></i>
+                            </div>
+                            {% else %}
+                            <div id="studentPhotoPlaceholder" class="rounded-4 bg-white border text-muted d-flex align-items-center justify-content-center shadow-sm" style="width: 104px; height: 104px; font-size: 2.6rem;">
+                                <i class="bi bi-person"></i>
+                            </div>
+                            <img id="studentPhotoPreview" src="#" alt="Student Photo Preview" class="rounded-4 border border-2 border-primary shadow-sm d-none" style="width: 104px; height: 104px; object-fit: cover;">
+                            {% endif %}
+                        </div>
+                        <div class="flex-grow-1">
+                            <input type="file" class="form-control" id="photo" name="photo" accept="image/png, image/jpeg, image/jpg, image/webp" onchange="previewStudentPhoto(event)">
+                            <div class="form-text small text-muted mt-1">
+                                Supported formats: JPG, PNG, WebP (Max: 5MB). Photo will be displayed beside student's name on attendance rolls, dashboards, and gate logs.
+                            </div>
+                            {% if student and student.photo_url %}
+                            <div class="small text-success mt-1 d-flex align-items-center">
+                                <i class="bi bi-check-circle-fill me-1"></i> Current picture uploaded. Select a new file above to replace it.
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
                 <div class="mb-3">
                     <label for="admission_number" class="form-label small fw-semibold text-muted text-uppercase">Admission / Student ID Number</label>
                     <input type="text" class="form-control font-monospace" id="admission_number" name="admission_number" value="{{ student.admission_number if student else '' }}" placeholder="e.g. GWA/2026/045" required {% if student %}readonly{% endif %}>
@@ -78,4 +109,29 @@
         </div>
     </div>
 </div>
+
+<script>
+function previewStudentPhoto(event) {
+    const input = event.target;
+    if (input.files && input.files[0]) {
+        const file = input.files[0];
+        if (file.size > 5 * 1024 * 1024) {
+            alert("Student photo file size must not exceed 5MB.");
+            input.value = "";
+            return;
+        }
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const preview = document.getElementById('studentPhotoPreview');
+            const placeholder = document.getElementById('studentPhotoPlaceholder');
+            preview.src = e.target.result;
+            preview.classList.remove('d-none');
+            if (placeholder) {
+                placeholder.classList.add('d-none');
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+}
+</script>
 {% endblock %}

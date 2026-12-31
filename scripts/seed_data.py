@@ -41,7 +41,6 @@ from app.models import (
     ArrivalStatus,
     PickupRecord,
     PickupVerificationOutcome,
-    AuditLog,
 )
 from app.security.hashing import hash_password
 
@@ -52,23 +51,23 @@ DEFAULT_PASSWORD = "Password123!"
 
 
 def seed_database(reset: bool = False):
-    from app.database import engine
+    from app.database import engine, ensure_performance_indexes
     from app.models.base import Base
 
     if reset:
         logger.info("Reset requested. Dropping all tables and recreating schema...")
         Base.metadata.drop_all(bind=engine)
         Base.metadata.create_all(bind=engine)
+        ensure_performance_indexes()
 
     db = SessionLocal()
     try:
         # Check if already seeded or initialized
         if not reset:
-            # Check if database has already been initialized (either by existing schools, super admin, or audit log)
+            # Check if database has already been initialized (either by existing schools or super admin)
             already_initialized = (
                 db.query(School).first() is not None or
-                db.query(User).filter(User.role == UserRole.SUPER_ADMIN).first() is not None or
-                db.query(AuditLog).filter(AuditLog.event_type == "SYSTEM_SEED").first() is not None
+                db.query(User).filter(User.role == UserRole.SUPER_ADMIN).first() is not None
             )
             if already_initialized:
                 logger.info("Database has already been initialized previously. Skipping seed to preserve user data and prevent restoring deleted items.")
@@ -80,61 +79,37 @@ def seed_database(reset: bool = False):
         today = date.today()
 
         # ==========================================
-        # 1. SUBSCRIPTION PLANS
+        # 1. SUBSCRIPTION PLANS (2 Types Only)
+        # 1. Paid subscription per child per term
+        # 2. Free trial
         # ==========================================
-        plan_starter = SubscriptionPlan(
-            name="Starter",
-            code="STARTER",
+        plan_paid = SubscriptionPlan(
+            name="Paid subscription per child per term",
+            code="PER_STUDENT_TERM",
             min_students=0,
-            max_students=150,
-            max_staff=15,
-            price_kobo=1499,  # $14.99 per term (stored in cents)
-            currency="USD",
-            billing_interval="term",
-            description="Up to 150 students",
-            features_json='{"qr_generation": true, "sms_alerts": false, "reports": true}',
-            is_active=True
-        )
-        plan_pro = SubscriptionPlan(
-            name="Professional",
-            code="PRO",
-            min_students=151,
-            max_students=500,
-            max_staff=50,
-            price_kobo=2999,  # $29.99 per term (stored in cents)
-            currency="USD",
-            billing_interval="term",
-            description="151–500 students",
-            features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true}',
-            is_active=True
-        )
-        plan_enterprise = SubscriptionPlan(
-            name="Enterprise",
-            code="ENTERPRISE",
-            min_students=501,
-            max_students=1000,
-            max_staff=100,
-            price_kobo=5999,  # $59.99 per term (stored in cents)
-            currency="USD",
-            billing_interval="term",
-            description="501–1,000 students",
-            features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true}',
-            is_active=True
-        )
-        plan_custom = SubscriptionPlan(
-            name="Custom Package",
-            code="CUSTOM",
-            min_students=1001,
             max_students=10000,
             max_staff=500,
-            price_kobo=0,  # Custom quote per term
-            currency="USD",
+            price_kobo=50000,  # ₦500 base per student per term
+            currency="NGN",
             billing_interval="term",
-            description="For schools with over 1,000 students",
-            features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true, "dedicated_manager": true}',
+            description="Paid subscription based on registered students per term (e.g. ₦500 or ₦1,000 per student per term)",
+            features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true, "teacher_screen": true}',
             is_active=True
         )
-        db.add_all([plan_starter, plan_pro, plan_enterprise, plan_custom])
+        plan_trial = SubscriptionPlan(
+            name="Free trial",
+            code="FREE_TRIAL",
+            min_students=0,
+            max_students=10000,
+            max_staff=500,
+            price_kobo=0,  # ₦0.00
+            currency="NGN",
+            billing_interval="term",
+            description="Complimentary trial period for newly onboarded schools with start and end periods",
+            features_json='{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true, "teacher_screen": true}',
+            is_active=True
+        )
+        db.add_all([plan_paid, plan_trial])
         db.flush()
 
         # ==========================================
@@ -160,6 +135,7 @@ def seed_database(reset: bool = False):
         school_greenwood = School(
             name="Greenwood Academy, Lagos",
             code="GWA-LAGOS",
+            logo_url="/static/uploads/logos/logo_greenwood_academy.svg",
             address="14 Admiralty Way, Lekki Phase 1, Lagos State, Nigeria",
             contact_email="info@greenwood.edu.ng",
             contact_phone="+2348021110001",
@@ -169,10 +145,10 @@ def seed_database(reset: bool = False):
         db.add(school_greenwood)
         db.flush()
 
-        # School 1 Subscription
+        # School 1 Subscription (Paid subscription per child per term)
         sub_greenwood = SchoolSubscription(
             school_id=school_greenwood.id,
-            plan_id=plan_pro.id,
+            plan_id=plan_paid.id,
             status=SubscriptionStatus.ACTIVE,
             starts_at=now_utc - timedelta(days=30),
             expires_at=now_utc + timedelta(days=335),
@@ -438,6 +414,7 @@ def seed_database(reset: bool = False):
         school_starlight = School(
             name="Starlight Preparatory School, Abuja",
             code="SPS-ABUJA",
+            logo_url="/static/uploads/logos/logo_starlight_prep.svg",
             address="Plot 45, Diplomatic Zone, Maitama, Abuja, Nigeria",
             contact_email="admin@starlight.edu.ng",
             contact_phone="+2348092220001",
@@ -449,10 +426,10 @@ def seed_database(reset: bool = False):
 
         sub_starlight = SchoolSubscription(
             school_id=school_starlight.id,
-            plan_id=plan_starter.id,
+            plan_id=plan_trial.id,
             status=SubscriptionStatus.ACTIVE,
             starts_at=now_utc - timedelta(days=10),
-            expires_at=now_utc + timedelta(days=355),
+            expires_at=now_utc + timedelta(days=80),
         )
         db.add(sub_starlight)
 
@@ -540,29 +517,6 @@ def seed_database(reset: bool = False):
             is_active=True
         )
         db.add(link_aisha_amina)
-
-        # ==========================================
-        # 6. INITIAL AUDIT LOGS
-        # ==========================================
-        audit_seed1 = AuditLog(
-            school_id=None,
-            actor_user_id=super_admin.id,
-            event_type="SYSTEM_SEED",
-            target_type="Platform",
-            target_id="0",
-            ip_address="127.0.0.1",
-            details_json='{"action": "Initial database seed completed with synthetic schools and test accounts"}'
-        )
-        audit_seed2 = AuditLog(
-            school_id=school_greenwood.id,
-            actor_user_id=staff1_user.id,
-            event_type="ARRIVAL_CONFIRMED",
-            target_type="Student",
-            target_id=str(student_chioma.id),
-            ip_address="127.0.0.1",
-            details_json=f'{{"student": "{student_chioma.full_name}", "admission": "{student_chioma.admission_number}"}}'
-        )
-        db.add_all([audit_seed1, audit_seed2])
 
         # Commit all entities
         db.commit()

@@ -13,12 +13,12 @@
                         <i class="bi bi-calendar3 me-1"></i>{{ today_date.strftime('%A, %d %B %Y') }} &bull; Total Recorded Today: <strong>{{ arrivals|length }}</strong>
                     </p>
                 </div>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
                     <a href="/staff/scanner/dropoff" class="btn btn-success btn-sm d-inline-flex align-items-center shadow-sm">
                         <i class="bi bi-qr-code-scan me-1.5"></i> Open Drop-Off Scanner
                     </a>
                     <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
-                        &larr; Hub
+                        <i class="bi bi-chevron-left me-1"></i> Hub
                     </a>
                 </div>
             </div>
@@ -76,11 +76,20 @@
                                 data-status="{{ 'on_campus' if (a.status.value == 'ON_CAMPUS' or a.status == 'ON_CAMPUS') else 'picked_up' }}">
                                 <td class="text-muted small">{{ loop.index }}</td>
                                 <td>
-                                    <strong class="text-dark">{{ a.student.full_name }}</strong>
+                                    <div class="d-flex align-items-center gap-2">
+                                        {% if a.student.photo_url %}
+                                        <img src="{{ a.student.photo_url }}" alt="{{ a.student.full_name }}" class="rounded-circle border shadow-sm flex-shrink-0" style="width: 32px; height: 32px; object-fit: cover;">
+                                        {% else %}
+                                        <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.8rem;">
+                                            {{ a.student.first_name[0] if a.student.first_name else 'S' }}
+                                        </div>
+                                        {% endif %}
+                                        <strong class="text-dark">{{ a.student.full_name }}</strong>
+                                    </div>
                                 </td>
                                 <td><span class="badge bg-light text-dark border font-monospace">{{ a.student.admission_number }}</span></td>
                                 <td><span class="badge bg-secondary-subtle text-secondary border">{{ a.student.class_group.name if a.student.class_group else "General" }}</span></td>
-                                <td class="small fw-semibold text-dark">{{ a.arrival_time.strftime('%H:%M:%S') }}</td>
+                                <td class="small fw-semibold text-dark">{{ a.arrival_time | lagos_time('%H:%M:%S') }}</td>
                                 <td class="small text-dark">{{ a.staff.full_name if a.staff else "Staff" }}</td>
                                 <td>
                                     {% if a.status.value == 'ON_CAMPUS' or a.status == 'ON_CAMPUS' %}

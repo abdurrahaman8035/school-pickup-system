@@ -1,23 +1,28 @@
 """Application configuration loaded from environment variables using Pydantic Settings."""
 
 from functools import lru_cache
-from typing import List, Union
+from typing import List, Union, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     """Core settings and environment variables for the application."""
 
-    APP_NAME: str = "SchoolPass"
+    APP_NAME: str = "SafePik"
+    APP_TAGLINE: str = "Every Child. Safely Accounted For."
     APP_VERSION: str = "0.1.0"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
 
+    # Customer Care & WhatsApp Support
+    SUPPORT_WHATSAPP: str = "+2348140237801"
+    SUPPORT_WHATSAPP_LINK: str = "https://wa.me/2348140237801"
+
     # Cryptographic secret key for signing cookies and tokens
     SECRET_KEY: str = "dev-insecure-secret-key-change-in-production-min-32-chars-long"
 
-    # Database connection string (SQLite for dev, PostgreSQL for production)
-    DATABASE_URL: str = "sqlite:///./school_pickup.db"
+    # Database connection string (PostgreSQL default)
+    DATABASE_URL: str = "postgresql://school_admin:p%40NEJb6ZJj%21F@localhost:5432/school_pickup_db"
 
     # Network and CORS controls
     ALLOWED_HOSTS: Union[List[str], str] = "127.0.0.1,localhost"
@@ -40,6 +45,16 @@ class Settings(BaseSettings):
     PAYSTACK_MOCK_MODE: bool = False
     DEFAULT_USD_NGN_RATE: float = 1350.00
     EXCHANGE_RATE_API_URL: str = "https://open.er-api.com/v6/latest/USD"
+
+    # Outgoing Email / SMTP Server Configuration
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+    EMAIL_SENDER_NAME: str = "SafePik Notifications"
+    EMAIL_SENDER_ADDRESS: str = "notifications@safepik.ng"
 
     @property
     def cors_origins_list(self) -> List[str]:
@@ -72,3 +87,6 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return cached application settings singleton."""
     return Settings()
+
+
+settings = get_settings()

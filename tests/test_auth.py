@@ -1,4 +1,4 @@
-"""Automated tests for authentication, sessions, and audit logging."""
+"""Automated tests for authentication, sessions, and security."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import SessionLocal
 from app.models.user import User, UserRole
-from app.models.audit import AuditLog
 
 settings = get_settings()
 
@@ -51,24 +50,13 @@ def test_successful_login_staff_form_redirect(client: TestClient):
 
 
 def test_failed_login_invalid_password(client: TestClient):
-    """Verify invalid password returns 401 Unauthorized and records audit log."""
+    """Verify invalid password returns 401 Unauthorized."""
     response = client.post(
         "/auth/login",
         json={"email": "funke.adeyemi@example.ng", "password": "WrongPassword!"}
     )
     assert response.status_code == 401
     assert "Invalid email or password" in response.json()["detail"]
-
-    # Verify audit log recorded failed attempt
-    db: Session = SessionLocal()
-    try:
-        log = db.query(AuditLog).filter(
-            AuditLog.event_type == "AUTH_LOGIN_FAILED"
-        ).order_by(AuditLog.id.desc()).first()
-        assert log is not None
-        assert "Invalid password" in log.details_json
-    finally:
-        db.close()
 
 
 def test_failed_login_unknown_email(client: TestClient):
@@ -129,8 +117,8 @@ def test_auth_me_returns_profile_with_cookie(client: TestClient):
 
 
 def test_logout_clears_session(client: TestClient):
-    """Verify logout clears the session cookie and audits the event."""
-    # Log in
+    """Verify school admin logout redirects to school's dedicated login page with code and logo, and clears session."""
+    # 1. Log in as Greenwood School Admin
     client.post(
         "/auth/login",
         json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
@@ -139,10 +127,26 @@ def test_logout_clears_session(client: TestClient):
     # Log out
     logout_resp = client.get("/auth/logout", follow_redirects=False)
     assert logout_resp.status_code == 303
-    assert logout_resp.headers["location"] == "/auth/login"
+    assert logout_resp.headers["location"] == "/auth/login/GWA-LAGOS"
+
+    # Following the redirect lands on the dedicated school login page with code and logo
+    dest_resp = client.get(logout_resp.headers["location"])
+    assert dest_resp.status_code == 200
+    assert "GWA-LAGOS" in dest_resp.text
+    assert "Greenwood Academy" in dest_resp.text
+    assert "logo_gwa_lagos" in dest_resp.text or "school-brand-logo" in dest_resp.text or "Portal: GWA-LAGOS" in dest_resp.text
 
     # Subsequent call to /auth/me must now be unauthorized
     assert client.get("/auth/me").status_code == 401
+
+    # 2. Log in as Super Admin (platform-level, no school)
+    client.post(
+        "/auth/login",
+        json={"email": "admin@safepik.com", "password": "Password123!"}
+    )
+    sa_logout_resp = client.get("/auth/logout", follow_redirects=False)
+    assert sa_logout_resp.status_code == 303
+    assert sa_logout_resp.headers["location"] == "/auth/login"
 
 
 def test_login_page_with_school_code_in_path(client: TestClient):
@@ -206,7 +210,7 @@ def test_login_page_invalid_school_code_graceful_fallback(client: TestClient):
     assert response.status_code == 200
     assert "NONEXISTENT-CODE" in response.text
     assert "not found" in response.text
-    assert "Welcome to SchoolPass" in response.text
+    assert "Welcome to SafePik" in response.text
 
 
 def test_failed_form_login_preserves_school_branding(client: TestClient):

@@ -20,10 +20,25 @@
                         Manage personnel authorized to operate QR gate scanners and verify student releases.
                     </p>
                 </div>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
+                    {% if is_operational %}
                     <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#createStaffModal">
                         <i class="bi bi-person-plus-fill me-1.5"></i> Add Staff Account
                     </button>
+                    <button type="button" class="btn btn-success btn-sm d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#bulkImportStaffModal">
+                        <i class="bi bi-file-earmark-arrow-up me-1.5"></i> Import CSV
+                    </button>
+                    {% else %}
+                    <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm disabled opacity-75" disabled title="Registration disabled: school inactive or suspended">
+                        <i class="bi bi-lock-fill me-1.5"></i> Add Staff Account
+                    </button>
+                    <button type="button" class="btn btn-success btn-sm d-inline-flex align-items-center shadow-sm disabled opacity-75" disabled title="Import disabled: school inactive or suspended">
+                        <i class="bi bi-lock-fill me-1.5"></i> Import CSV
+                    </button>
+                    {% endif %}
+                    <a href="/admin/staff/export/csv" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center shadow-sm">
+                        <i class="bi bi-file-earmark-spreadsheet me-1.5"></i> Export CSV
+                    </a>
                     <a href="/admin/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
                         &larr; Admin Dashboard
                     </a>
@@ -31,6 +46,26 @@
             </div>
         </div>
     </div>
+
+    {% if message %}
+    <div class="col-12">
+        <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 shadow-sm border-success-subtle mb-0" role="alert">
+            <i class="bi bi-check-circle-fill me-2 fs-5 text-success flex-shrink-0"></i>
+            <div>{{ message }}</div>
+            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if error %}
+    <div class="col-12">
+        <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 shadow-sm border-danger-subtle mb-0" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2 fs-5 text-danger flex-shrink-0"></i>
+            <div>{{ error }}</div>
+            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    </div>
+    {% endif %}
 
     <!-- Staff Table -->
     <div class="col-12">
@@ -80,9 +115,9 @@
                     <thead>
                         <tr>
                             <th>Staff Member</th>
-                            <th>Email</th>
                             <th>Phone</th>
                             <th>Assigned Role</th>
+                            <th>Assigned Class</th>
                             <th>Status</th>
                             <th class="text-end">Actions</th>
                         </tr>
@@ -91,30 +126,55 @@
                         {% for u in staff_members %}
                         <tr class="staff-item-row"
                             data-name="{{ (u.full_name or '')|lower }}"
-                            data-email="{{ (u.email or '')|lower }}"
                             data-phone="{{ (u.phone_number or '')|lower }}"
                             data-role="{{ 'SCHOOL_ADMIN' if (u.role.value == 'SCHOOL_ADMIN' or u.role == 'SCHOOL_ADMIN') else 'STAFF' }}"
+                            data-class="{{ (u.staff_profile.assigned_class.name if (u.staff_profile and u.staff_profile.assigned_class) else 'general gate')|lower }}"
                             data-status="{{ 'active' if u.is_active else 'inactive' }}">
                             <td>
                                 <div class="d-flex align-items-center gap-3">
-                                    <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center" style="width: 36px; height: 36px; font-size: 0.9rem;">
+                                    {% if u.staff_profile and u.staff_profile.photo_url %}
+                                    <img src="{{ u.staff_profile.photo_url }}" alt="{{ u.full_name }}" class="rounded-circle border border-2 border-primary-subtle shadow-xs flex-shrink-0" style="width: 38px; height: 38px; object-fit: cover;">
+                                    {% else %}
+                                    <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 38px; height: 38px; font-size: 0.9rem;">
                                         {{ u.first_name[0] if u.first_name else 'S' }}
                                     </div>
+                                    {% endif %}
                                     <div>
-                                        <div class="fw-bold text-dark">{{ u.full_name }}</div>
+                                        <a href="/admin/staff/{{ u.id }}" class="fw-bold text-dark text-decoration-none hover-primary d-inline-flex align-items-center gap-1" title="View full profile details, assigned classes, and gate logs">
+                                            <span>{{ u.full_name }}</span>
+                                            <i class="bi bi-box-arrow-up-right text-muted" style="font-size: 0.72rem;"></i>
+                                        </a>
                                         {% if u.id == current_user.id %}
-                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.7rem;">Your Session</span>
+                                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle d-block mt-0.5" style="font-size: 0.7rem; width: fit-content;">Your Session</span>
                                         {% endif %}
                                     </div>
                                 </div>
                             </td>
-                            <td><span class="text-dark small">{{ u.email }}</span></td>
                             <td class="small text-muted">{{ u.phone_number or "—" }}</td>
                             <td>
                                 {% if u.role.value == 'SCHOOL_ADMIN' or u.role == 'SCHOOL_ADMIN' %}
                                     <span class="badge-role badge-schooladmin">School Administrator</span>
                                 {% else %}
                                     <span class="badge-role badge-staff">Gate Operator</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if u.staff_profile and u.staff_profile.assigned_classes_list %}
+                                    <div class="d-flex flex-wrap gap-1 mb-1">
+                                        {% for c in u.staff_profile.assigned_classes_list %}
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-0.5" style="font-size: 0.72rem;">
+                                            <i class="bi bi-mortarboard me-1"></i>{{ c.name }}
+                                        </span>
+                                        {% endfor %}
+                                    </div>
+                                    <div class="small text-muted" style="font-size: 0.72rem;">Release alerts target</div>
+                                {% elif u.staff_profile and u.staff_profile.assigned_class %}
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
+                                        <i class="bi bi-mortarboard me-1"></i>{{ u.staff_profile.assigned_class.name }}
+                                    </span>
+                                    <div class="small text-muted" style="font-size: 0.72rem;">Release alerts target</div>
+                                {% else %}
+                                    <span class="text-muted small">All / General Gate</span>
                                 {% endif %}
                             </td>
                             <td>
@@ -129,26 +189,36 @@
                                 {% endif %}
                             </td>
                             <td class="text-end">
-                                {% if u.id != current_user.id %}
-                                    <form method="POST" action="/admin/staff/{{ u.id }}/toggle-active" class="d-inline">
-                                        {% if u.is_active %}
-                                            <button type="submit" class="btn btn-outline-danger btn-sm" onclick="return confirm('Deactivate this staff member? They will no longer be able to log in.')">
-                                                Deactivate
-                                            </button>
-                                        {% else %}
-                                            <button type="submit" class="btn btn-outline-success btn-sm">
-                                                Reactivate
-                                            </button>
-                                        {% endif %}
-                                    </form>
-                                {% else %}
-                                    <span class="text-muted small">Current User</span>
-                                {% endif %}
+                                <div class="d-inline-flex align-items-center gap-1">
+                                    <a href="/admin/staff/{{ u.id }}" class="btn btn-outline-secondary btn-sm" title="View full profile, assigned classes, and gate logs">
+                                        <i class="bi bi-person-lines-fill me-1"></i>Profile
+                                    </a>
+                                    {% if u.staff_profile %}
+                                    <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#assignClassModal-{{ u.id }}" title="Assign or reassign classroom for release alerts">
+                                        <i class="bi bi-mortarboard me-1"></i>Class
+                                    </button>
+                                    {% endif %}
+                                    {% if u.id != current_user.id %}
+                                        <form method="POST" action="/admin/staff/{{ u.id }}/toggle-active" class="d-inline">
+                                            {% if u.is_active %}
+                                                <button type="submit" class="btn btn-outline-danger btn-sm" onclick="return confirm('Deactivate this staff member? They will no longer be able to log in.')">
+                                                    Deactivate
+                                                </button>
+                                            {% else %}
+                                                <button type="submit" class="btn btn-outline-success btn-sm">
+                                                    Reactivate
+                                                </button>
+                                            {% endif %}
+                                        </form>
+                                    {% else %}
+                                        <span class="text-muted small ms-1">Current User</span>
+                                    {% endif %}
+                                </div>
                             </td>
                         </tr>
                         {% endfor %}
                         <tr id="noLiveStaffMatchRow" class="d-none">
-                            <td colspan="6" class="text-center py-5 text-muted">
+                            <td colspan="7" class="text-center py-5 text-muted">
                                 <i class="bi bi-search fs-2 d-block mb-2 text-secondary opacity-50"></i>
                                 <div class="fw-semibold text-dark">No staff members match your filter criteria</div>
                                 <div class="small text-muted mt-1">Try adjusting your keyword or clearing role / status filters.</div>
@@ -168,7 +238,7 @@
 <div class="modal fade" id="createStaffModal" tabindex="-1" aria-labelledby="createStaffModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <form method="POST" action="/admin/staff/create">
+            <form method="POST" action="/admin/staff/create" enctype="multipart/form-data">
                 <div class="modal-header">
                     <h5 class="modal-title fw-bold" id="createStaffModalLabel">
                         <i class="bi bi-person-plus-fill me-2 text-primary"></i>New Staff Account
@@ -176,6 +246,11 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Profile Picture (Optional)</label>
+                        <input type="file" name="photo" class="form-control" accept="image/png, image/jpeg, image/jpg, image/webp">
+                        <div class="form-text small text-muted">PNG, JPG, or WebP up to 5MB.</div>
+                    </div>
                     <div class="row g-2 mb-3">
                         <div class="col-6">
                             <label class="form-label small fw-semibold text-muted text-uppercase">First Name *</label>
@@ -202,18 +277,259 @@
                         </select>
                     </div>
                     <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase mb-1">Assigned Class for Release Alerts (Optional)</label>
+                        <div class="p-3 bg-light rounded-3 border mb-2" style="max-height: 180px; overflow-y: auto;">
+                            <div class="small text-muted mb-2">Check one or more classes to assign this teacher:</div>
+                            {% for c in classes %}
+                            <div class="form-check mb-1.5">
+                                <input class="form-check-input" type="checkbox" name="assigned_class_ids" value="{{ c.id }}" id="create_staff_class_{{ c.id }}">
+                                <label class="form-check-label small fw-semibold text-dark" for="create_staff_class_{{ c.id }}">
+                                    {{ c.name }} {% if c.grade_level %}<span class="text-muted fw-normal">({{ c.grade_level }})</span>{% endif %}
+                                </label>
+                            </div>
+                            {% endfor %}
+                            {% if not classes %}
+                            <div class="text-muted small italic">No classes configured in this school yet.</div>
+                            {% endif %}
+                        </div>
+                        <div class="form-text small text-muted">
+                            Optional: Route arrival alerts to this staff member when parents scan at the gate for children in any assigned classes.
+                        </div>
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label small fw-semibold text-muted text-uppercase">Initial Password * (minimum 8 characters)</label>
                         <input type="password" name="password" class="form-control" minlength="8" required value="Password123!">
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    {% if is_operational %}
                     <button type="submit" class="btn btn-primary">Create Staff Account</button>
+                    {% else %}
+                    <button type="button" class="btn btn-primary disabled opacity-75" disabled title="Creation disabled: school inactive or suspended">
+                        <i class="bi bi-lock-fill me-1.5"></i> Creation Disabled
+                    </button>
+                    {% endif %}
                 </div>
             </form>
         </div>
     </div>
 </div>
+<!-- Assign Class Modals -->
+{% for u in staff_members %}
+{% if u.staff_profile %}
+<div class="modal fade" id="assignClassModal-{{ u.id }}" tabindex="-1" aria-labelledby="assignClassModalLabel-{{ u.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="/admin/staff/{{ u.id }}/assign-class">
+                <input type="hidden" name="has_class_selection" value="1">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="assignClassModalLabel-{{ u.id }}">
+                        <i class="bi bi-mortarboard me-2 text-primary"></i>Assign Class for Release Alerts
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Staff Member</label>
+                        <div class="fw-bold text-dark">{{ u.full_name }}</div>
+                        <div class="small text-muted">{{ u.email }}</div>
+                    </div>
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-semibold text-muted text-uppercase mb-0">Assigned Class for Release Alerts (Optional)</label>
+                            <div>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small me-2" onclick="toggleStaffListCheckboxes('assignClassModal-{{ u.id }}', true)">Select All</button>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none small text-danger" onclick="toggleStaffListCheckboxes('assignClassModal-{{ u.id }}', false)">Clear All</button>
+                            </div>
+                        </div>
+                        <div class="p-3 bg-light rounded-3 border mb-2" style="max-height: 220px; overflow-y: auto;">
+                            {% for c in classes %}
+                            <div class="form-check mb-2">
+                                <input class="form-check-input staff-class-cb" type="checkbox" name="assigned_class_ids" value="{{ c.id }}" id="assign_class_{{ u.id }}_{{ c.id }}" {% if c.id in u.staff_profile.assigned_class_ids %}checked{% endif %}>
+                                <label class="form-check-label small fw-semibold text-dark" for="assign_class_{{ u.id }}_{{ c.id }}">
+                                    {{ c.name }} {% if c.grade_level %}<span class="text-muted fw-normal">({{ c.grade_level }})</span>{% endif %}
+                                </label>
+                            </div>
+                            {% endfor %}
+                            {% if not classes %}
+                            <div class="text-muted small italic">No classes configured in this school yet.</div>
+                            {% endif %}
+                        </div>
+                        <div class="form-text small text-muted">
+                            When assigned, this staff member will automatically receive classroom release alerts when parents or guardians arrive at the gate for students in any of the checked classes.
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Assignment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endfor %}
+
+<!-- Bulk Staff Import Modal -->
+<div class="modal fade" id="bulkImportStaffModal" tabindex="-1" aria-labelledby="bulkImportStaffModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-light border-bottom">
+                <div class="d-flex align-items-center gap-2">
+                    <div class="rounded-3 bg-success-subtle text-success p-2 d-flex align-items-center justify-content-center" style="width: 38px; height: 38px;">
+                        <i class="bi bi-file-earmark-arrow-up fs-5"></i>
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold text-dark mb-0" id="bulkImportStaffModalLabel">Bulk Staff Import via CSV</h5>
+                        <p class="text-muted small mb-0">Upload a spreadsheet to register multiple staff members or load demo staff in one click</p>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            
+            <div class="modal-body p-4">
+                
+                <!-- Demo Options Banners -->
+                <div class="row g-2 mb-4">
+                    <!-- Option A: Download Demo CSV Template -->
+                    <div class="col-12 col-md-6">
+                        <div class="card h-100 bg-primary-subtle border-primary-subtle p-3">
+                            <div class="d-flex flex-column h-100 justify-content-between">
+                                <div class="mb-2">
+                                    <div class="fw-bold text-dark small d-flex align-items-center gap-1.5">
+                                        <i class="bi bi-file-earmark-arrow-down-fill text-primary"></i> Download Demo CSV
+                                    </div>
+                                    <div class="text-muted small mt-1">Pre-formatted template with sample headers, roles, and classroom release assignments.</div>
+                                </div>
+                                <a href="/admin/staff/import/template" class="btn btn-sm btn-primary w-100 d-inline-flex align-items-center justify-content-center mt-2">
+                                    <i class="bi bi-download me-1.5"></i> Download Demo CSV
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Option B: Load Demo Staff Directly -->
+                    <div class="col-12 col-md-6">
+                        <div class="card h-100 bg-warning-subtle border-warning-subtle p-3">
+                            <div class="d-flex flex-column h-100 justify-content-between">
+                                <div class="mb-2">
+                                    <div class="fw-bold text-dark small d-flex align-items-center gap-1.5">
+                                        <i class="bi bi-lightning-charge-fill text-warning"></i> Load Demo Staff Data
+                                    </div>
+                                    <div class="text-muted small mt-1">Instantly populate sample staff accounts (gate operator, teachers, admin) with demo data.</div>
+                                </div>
+                                {% if is_operational %}
+                                <form method="POST" action="/admin/staff/import/demo">
+                                    <button type="submit" class="btn btn-sm btn-warning fw-semibold text-dark w-100 d-inline-flex align-items-center justify-content-center mt-2">
+                                        <i class="bi bi-magic me-1.5"></i> Load Demo Staff Now
+                                    </button>
+                                </form>
+                                {% else %}
+                                <button type="button" class="btn btn-sm btn-warning fw-semibold text-dark w-100 d-inline-flex align-items-center justify-content-center mt-2 disabled opacity-75" disabled title="Import disabled: school inactive or suspended">
+                                    <i class="bi bi-lock-fill me-1.5"></i> Demo Import Disabled
+                                </button>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Column Specifications -->
+                <div class="mb-4">
+                    <label class="form-label fw-bold small text-uppercase text-muted" style="letter-spacing: 0.05em;">Expected CSV Columns</label>
+                    <div class="table-responsive border rounded-3">
+                        <table class="table table-sm table-modern mb-0" style="font-size: 0.82rem;">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Column Header</th>
+                                    <th>Required</th>
+                                    <th>Description</th>
+                                    <th>Example</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><code>first_name</code></td>
+                                    <td><span class="badge bg-danger-subtle text-danger border">Required</span></td>
+                                    <td>Staff member's given first name</td>
+                                    <td class="text-muted">Ibrahim</td>
+                                </tr>
+                                <tr>
+                                    <td><code>last_name</code></td>
+                                    <td><span class="badge bg-danger-subtle text-danger border">Required</span></td>
+                                    <td>Staff member's surname / last name</td>
+                                    <td class="text-muted">Musa</td>
+                                </tr>
+                                <tr>
+                                    <td><code>email</code></td>
+                                    <td><span class="badge bg-danger-subtle text-danger border">Required</span></td>
+                                    <td>Unique email used for logging into the portal</td>
+                                    <td class="text-muted font-monospace">musa@school.edu.ng</td>
+                                </tr>
+                                <tr>
+                                    <td><code>phone_number</code></td>
+                                    <td><span class="badge bg-secondary-subtle text-secondary border">Optional</span></td>
+                                    <td>Contact phone number</td>
+                                    <td class="text-muted font-monospace">+2348011223344</td>
+                                </tr>
+                                <tr>
+                                    <td><code>role</code></td>
+                                    <td><span class="badge bg-secondary-subtle text-secondary border">Optional</span></td>
+                                    <td>Access tier: <code>STAFF</code> (default) or <code>SCHOOL_ADMIN</code></td>
+                                    <td class="text-muted">STAFF</td>
+                                </tr>
+                                <tr>
+                                    <td><code>assigned_class</code></td>
+                                    <td><span class="badge bg-secondary-subtle text-secondary border">Optional</span></td>
+                                    <td>Classroom for receiving child release alerts (blank for general gate staff)</td>
+                                    <td class="text-muted">Primary 1 Gold</td>
+                                </tr>
+                                <tr>
+                                    <td><code>initial_password</code></td>
+                                    <td><span class="badge bg-secondary-subtle text-secondary border">Optional</span></td>
+                                    <td>Initial login password (defaults to <code>Password123!</code>, min 8 chars)</td>
+                                    <td class="text-muted">Password123!</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- CSV File Upload Form -->
+                <form method="POST" action="/admin/staff/import/csv" enctype="multipart/form-data" id="staffImportForm">
+                    <div class="mb-3">
+                        <label for="staffCsvFileInput" class="form-label fw-bold small text-dark">Select CSV File to Upload</label>
+                        <input type="file" class="form-control" id="staffCsvFileInput" name="file" accept=".csv,text/csv" required>
+                        <div class="form-text small">Accepted file types: <code>.csv</code> (UTF-8 encoded). Maximum file size: 5 MB.</div>
+                    </div>
+
+                    <div class="form-check mb-4">
+                        <input class="form-check-input" type="checkbox" name="auto_create_classes" id="autoCreateClasses" value="true" checked>
+                        <label class="form-check-label small" for="autoCreateClasses">
+                            Automatically create classrooms named in CSV if they don't already exist
+                        </label>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        {% if is_operational %}
+                        <button type="submit" class="btn btn-primary d-inline-flex align-items-center">
+                            <i class="bi bi-upload me-1.5"></i> Upload and Import Staff
+                        </button>
+                        {% else %}
+                        <button type="button" class="btn btn-primary d-inline-flex align-items-center disabled opacity-75" disabled title="Import disabled: school inactive or suspended">
+                            <i class="bi bi-lock-fill me-1.5"></i> Import Disabled
+                        </button>
+                        {% endif %}
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
 {% endblock %}
 
 {% block extra_scripts %}
@@ -244,9 +560,10 @@
                 const email = row.getAttribute('data-email') || '';
                 const phone = row.getAttribute('data-phone') || '';
                 const role = row.getAttribute('data-role') || '';
+                const userClass = row.getAttribute('data-class') || '';
                 const status = row.getAttribute('data-status') || '';
 
-                const matchesQuery = !query || name.includes(query) || email.includes(query) || phone.includes(query) || role.toLowerCase().includes(query);
+                const matchesQuery = !query || name.includes(query) || email.includes(query) || phone.includes(query) || role.toLowerCase().includes(query) || userClass.includes(query);
                 const matchesRole = !selectedRole || role === selectedRole;
                 const matchesStatus = !selectedStatus || status === selectedStatus;
 
@@ -286,6 +603,13 @@
                 searchInput.focus();
             });
         }
+
+        window.toggleStaffListCheckboxes = function(modalId, selectAll) {
+            const modal = document.getElementById(modalId);
+            if (!modal) return;
+            const checkboxes = modal.querySelectorAll('.staff-class-cb');
+            checkboxes.forEach(cb => cb.checked = selectAll);
+        };
 
         window.resetStaffFilters = function() {
             if (searchInput) searchInput.value = '';

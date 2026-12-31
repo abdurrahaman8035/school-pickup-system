@@ -1,17 +1,24 @@
 """Guardian linking and explicit pickup authorization domain service."""
 
+import os
+import re
+import uuid
 from datetime import datetime, timezone
 import json
 from typing import List, Optional, Tuple, Dict, Any
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models.student import Student, StudentGuardian, GuardianRelationshipType
+from app.models.school import School
 from app.models.user import User, UserRole, ParentProfile
 from app.models.qr_pass import QRPass, QRPassPurpose, QRPassStatus
-from app.models.audit import AuditLog
+from app.models.guardian_request import GuardianRequest
+from app.models.gate_alert import GateAlert
 from app.schemas.student import GuardianLinkRequest, GuardianLinkUpdateRequest
 from app.security.hashing import hash_password
+from app.timezone import lagos_day_start_utc
 
 
 class GuardianService:
@@ -30,10 +37,21 @@ class GuardianService:
         linked_parent_ids = [r[0] for r in linked_parents_query.all()]
 
         # Query all ParentProfiles that are either linked to a student in this school
-        # or whose User account belongs to this school
-        query = db.query(ParentProfile).join(User).filter(
-            (ParentProfile.id.in_(linked_parent_ids)) | (User.school_id == school_id)
-        ).distinct()
+        # or whose User account belongs to this school (eager-loaded to eliminate N+1 lazy loads)
+        query = (
+            db.query(ParentProfile)
+            .options(
+                joinedload(ParentProfile.user),
+                selectinload(ParentProfile.student_links)
+                .joinedload(StudentGuardian.student)
+                .joinedload(Student.class_group),
+            )
+            .join(User)
+            .filter(
+                (ParentProfile.id.in_(linked_parent_ids)) | (User.school_id == school_id)
+            )
+            .distinct()
+        )
 
         parent_profiles = query.all()
         results = []
@@ -78,6 +96,7 @@ class GuardianService:
                 "address": pp.address or "",
                 "emergency_contact_phone": pp.emergency_contact_phone or "",
                 "identification_number": pp.identification_number or "",
+                "photo_url": pp.photo_url,
                 "is_active": user.is_active,
                 "primary_relationship": primary_rel,
                 "linked_children": linked_children,
@@ -132,6 +151,7 @@ class GuardianService:
             "address": pp.address or "",
             "emergency_contact_phone": pp.emergency_contact_phone or "",
             "identification_number": pp.identification_number or "",
+            "photo_url": pp.photo_url,
             "is_active": pp.user.is_active,
             "linked_children": linked_children,
             "children_count": len(linked_children),
@@ -153,13 +173,38 @@ class GuardianService:
         identification_number: Optional[str] = None,
         student_id: Optional[int] = None,
         relationship_type: GuardianRelationshipType = GuardianRelationshipType.MOTHER,
+        photo_url: Optional[str] = None,
         can_pickup: bool = True,
         can_dropoff: bool = True,
-        client_ip: Optional[str] = "127.0.0.1"
+        client_ip: Optional[str] = "127.0.0.1",
+        student_ids: Optional[List[int]] = None
     ) -> Tuple[Optional[ParentProfile], Optional[str]]:
-        """Create a new parent user and profile, optionally linking to a student."""
+        """Create a new parent user and profile, optionally linking one or multiple students."""
+        from app.models.school import School
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            return None, "Registering new guardians is disabled because the school account is inactive or suspended."
+
         norm_email = email.strip().lower()
         clean_username = (username.strip().lower() if username and username.strip() else None) or norm_email
+
+        # Collect target student IDs from student_ids list and/or single student_id
+        target_sids: List[int] = []
+        if student_ids:
+            for s in student_ids:
+                try:
+                    s_int = int(s)
+                    if s_int > 0 and s_int not in target_sids:
+                        target_sids.append(s_int)
+                except (ValueError, TypeError):
+                    pass
+        if student_id:
+            try:
+                s_int = int(student_id)
+                if s_int > 0 and s_int not in target_sids:
+                    target_sids.append(s_int)
+            except (ValueError, TypeError):
+                pass
 
         existing_user = db.query(User).filter(
             (User.email == norm_email) | (User.username == clean_username)
@@ -169,21 +214,29 @@ class GuardianService:
             if existing_user.role == UserRole.PARENT:
                 pp = existing_user.parent_profile
                 if not pp:
-                    pp = ParentProfile(user_id=existing_user.id, display_password=password)
+                    pp = ParentProfile(user_id=existing_user.id, display_password=password, photo_url=photo_url)
                     db.add(pp)
                     db.flush()
                 if not pp.display_password:
                     pp.display_password = password
-                # If student_id provided, link them
-                if student_id:
+                if photo_url and not pp.photo_url:
+                    pp.photo_url = photo_url
+                # If target students provided, link them
+                for sid in target_sids:
                     existing_link = db.query(StudentGuardian).filter(
-                        StudentGuardian.student_id == student_id,
+                        StudentGuardian.student_id == sid,
                         StudentGuardian.parent_id == pp.id
                     ).first()
-                    if not existing_link:
+                    if existing_link:
+                        if not existing_link.is_active:
+                            existing_link.is_active = True
+                            existing_link.relationship_type = relationship_type
+                            existing_link.can_pickup = can_pickup
+                            existing_link.can_dropoff = can_dropoff
+                    else:
                         link = StudentGuardian(
                             school_id=school_id,
-                            student_id=student_id,
+                            student_id=sid,
                             parent_id=pp.id,
                             relationship_type=relationship_type,
                             can_pickup=can_pickup,
@@ -219,14 +272,15 @@ class GuardianService:
             address=address.strip() if address else None,
             emergency_contact_phone=emergency_contact_phone.strip() if emergency_contact_phone else None,
             identification_number=identification_number.strip() if identification_number else None,
-            display_password=password
+            display_password=password,
+            photo_url=photo_url
         )
         db.add(parent_prof)
         db.flush()
 
-        if student_id:
+        for sid in target_sids:
             student = db.query(Student).filter(
-                Student.id == student_id,
+                Student.id == sid,
                 Student.school_id == school_id
             ).first()
             if student:
@@ -241,20 +295,6 @@ class GuardianService:
                 )
                 db.add(link)
 
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="GUARDIAN_CREATED",
-            target_type="ParentProfile",
-            target_id=str(parent_prof.id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "name": new_user.full_name,
-                "email": new_user.email,
-                "student_id": student_id
-            })
-        )
-        db.add(audit)
         db.commit()
         db.refresh(parent_prof)
         return parent_prof, None
@@ -274,6 +314,7 @@ class GuardianService:
         address: Optional[str] = None,
         emergency_contact_phone: Optional[str] = None,
         identification_number: Optional[str] = None,
+        photo_url: Optional[str] = None,
         is_active: bool = True,
         client_ip: Optional[str] = "127.0.0.1"
     ) -> Tuple[Optional[ParentProfile], Optional[str]]:
@@ -281,6 +322,10 @@ class GuardianService:
         pp = db.query(ParentProfile).filter(ParentProfile.id == parent_id).first()
         if not pp or not pp.user:
             return None, "Guardian profile not found."
+
+        has_school_link = any(link.school_id == school_id for link in pp.student_links)
+        if not has_school_link and pp.user.school_id != school_id:
+            return None, "Guardian profile not found in your school."
 
         norm_email = email.strip().lower()
         if norm_email != pp.user.email.lower():
@@ -312,6 +357,8 @@ class GuardianService:
         pp.address = address.strip() if address else None
         pp.emergency_contact_phone = emergency_contact_phone.strip() if emergency_contact_phone else None
         pp.identification_number = identification_number.strip() if identification_number else None
+        if photo_url:
+            pp.photo_url = photo_url.strip() if isinstance(photo_url, str) else photo_url
 
         # If deactivated, revoke any active QR passes immediately
         if was_active and not is_active:
@@ -325,20 +372,6 @@ class GuardianService:
                 p.revoked_at = datetime.now(timezone.utc)
                 p.revocation_reason = "Guardian account was deactivated by school administration."
 
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="GUARDIAN_UPDATED",
-            target_type="ParentProfile",
-            target_id=str(pp.id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "name": pp.user.full_name,
-                "email": pp.user.email,
-                "is_active": is_active
-            })
-        )
-        db.add(audit)
         db.commit()
         db.refresh(pp)
         return pp, None
@@ -358,6 +391,10 @@ class GuardianService:
         pp = db.query(ParentProfile).filter(ParentProfile.id == parent_id).first()
         if not pp or not pp.user:
             return False, "Guardian profile not found."
+
+        has_school_link = any(link.school_id == school_id for link in pp.student_links)
+        if not has_school_link and pp.user.school_id != school_id:
+            return False, "Guardian profile not found in your school."
 
         user = pp.user
         guardian_name = user.full_name
@@ -389,21 +426,116 @@ class GuardianService:
             db.delete(pp)
             db.delete(user)
 
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="GUARDIAN_DELETED",
-            target_type="ParentProfile",
-            target_id=str(parent_id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "deleted_guardian": guardian_name,
-                "email": user.email,
-            })
-        )
-        db.add(audit)
         db.commit()
         return True, f"Guardian '{guardian_name}' has been successfully deleted."
+
+    @staticmethod
+    def link_children_to_guardian(
+        db: Session,
+        school_id: int,
+        parent_id: int,
+        student_ids: List[int],
+        relationship_type: GuardianRelationshipType,
+        can_pickup: bool = True,
+        can_dropoff: bool = True,
+        restrictions_note: Optional[str] = None,
+        actor_user_id: int = 1,
+        client_ip: Optional[str] = "127.0.0.1"
+    ) -> Tuple[bool, str, List[int]]:
+        """Link multiple enrolled students to a guardian simultaneously with explicit authorization."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            return False, "Your school account or subscription is currently inactive or suspended. Linking students to guardians is disabled.", []
+
+        pp = db.query(ParentProfile).filter(ParentProfile.id == parent_id).first()
+        if not pp or not pp.user:
+            return False, "Guardian profile not found.", []
+
+        has_school_link = any(link.school_id == school_id for link in pp.student_links)
+        if not has_school_link and pp.user.school_id != school_id:
+            return False, "Guardian profile not found in your school.", []
+
+        # Deduplicate and validate student IDs
+        clean_sids: List[int] = []
+        for sid in student_ids:
+            try:
+                sid_int = int(sid)
+                if sid_int > 0 and sid_int not in clean_sids:
+                    clean_sids.append(sid_int)
+            except (ValueError, TypeError):
+                continue
+
+        if not clean_sids:
+            return False, "Please select at least one student to link.", []
+
+        students = db.query(Student).filter(
+            Student.id.in_(clean_sids),
+            Student.school_id == school_id
+        ).all()
+        if not students:
+            return False, "None of the selected students were found in your school.", []
+
+        students_map = {s.id: s for s in students}
+        linked_names: List[str] = []
+        already_linked_names: List[str] = []
+        newly_linked_ids: List[int] = []
+
+        for sid in clean_sids:
+            st = students_map.get(sid)
+            if not st:
+                continue
+
+            existing = db.query(StudentGuardian).filter(
+                StudentGuardian.student_id == sid,
+                StudentGuardian.parent_id == parent_id
+            ).first()
+
+            if existing:
+                if existing.is_active:
+                    already_linked_names.append(st.full_name)
+                    continue
+                else:
+                    existing.is_active = True
+                    existing.relationship_type = relationship_type
+                    existing.can_pickup = can_pickup
+                    existing.can_dropoff = can_dropoff
+                    existing.restrictions_note = restrictions_note.strip() if restrictions_note else None
+                    linked_names.append(st.full_name)
+                    newly_linked_ids.append(sid)
+            else:
+                new_link = StudentGuardian(
+                    school_id=school_id,
+                    student_id=sid,
+                    parent_id=parent_id,
+                    relationship_type=relationship_type,
+                    can_pickup=can_pickup,
+                    can_dropoff=can_dropoff,
+                    restrictions_note=restrictions_note.strip() if restrictions_note else None,
+                    is_active=True
+                )
+                db.add(new_link)
+                linked_names.append(st.full_name)
+                newly_linked_ids.append(sid)
+
+        guardian_name = pp.user.full_name if pp.user else "guardian"
+
+        if not newly_linked_ids and already_linked_names:
+            names_str = ", ".join(already_linked_names)
+            verb = "is" if len(already_linked_names) == 1 else "are"
+            return False, f"{names_str} {verb} already linked to {guardian_name}.", []
+
+        db.commit()
+
+        if len(newly_linked_ids) == 1:
+            msg = f"{linked_names[0]} successfully linked to {guardian_name}."
+        else:
+            msg = f"{len(newly_linked_ids)} students ({', '.join(linked_names)}) successfully linked to {guardian_name}."
+
+        if already_linked_names:
+            verb_already = "was" if len(already_linked_names) == 1 else "were"
+            msg += f" ({', '.join(already_linked_names)} {verb_already} already linked)."
+
+        return True, msg, newly_linked_ids
 
     @staticmethod
     def link_child_to_guardian(
@@ -419,53 +551,19 @@ class GuardianService:
         client_ip: Optional[str] = "127.0.0.1"
     ) -> Tuple[bool, str]:
         """Link a student to a guardian with explicit authorization."""
-        student = db.query(Student).filter(
-            Student.id == student_id,
-            Student.school_id == school_id
-        ).first()
-        if not student:
-            return False, "Student not found in your school."
-
-        pp = db.query(ParentProfile).filter(ParentProfile.id == parent_id).first()
-        if not pp:
-            return False, "Guardian profile not found."
-
-        existing = db.query(StudentGuardian).filter(
-            StudentGuardian.student_id == student_id,
-            StudentGuardian.parent_id == parent_id
-        ).first()
-        if existing:
-            return False, f"{student.full_name} is already linked to this guardian."
-
-        link = StudentGuardian(
+        ok, msg, _ = GuardianService.link_children_to_guardian(
+            db=db,
             school_id=school_id,
-            student_id=student_id,
             parent_id=parent_id,
+            student_ids=[student_id],
             relationship_type=relationship_type,
             can_pickup=can_pickup,
             can_dropoff=can_dropoff,
-            restrictions_note=restrictions_note.strip() if restrictions_note else None,
-            is_active=True
-        )
-        db.add(link)
-        db.flush()
-
-        audit = AuditLog(
-            school_id=school_id,
+            restrictions_note=restrictions_note,
             actor_user_id=actor_user_id,
-            event_type="GUARDIAN_LINKED",
-            target_type="StudentGuardian",
-            target_id=str(link.id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "student_id": student_id,
-                "parent_id": parent_id,
-                "relationship": link.relationship_type.value if hasattr(link.relationship_type, "value") else str(link.relationship_type)
-            })
+            client_ip=client_ip
         )
-        db.add(audit)
-        db.commit()
-        return True, f"{student.full_name} successfully linked to guardian."
+        return ok, msg
 
     @staticmethod
     def unlink_child_from_guardian(
@@ -497,20 +595,6 @@ class GuardianService:
 
         student_name = link.student.full_name if link.student else "Student"
         db.delete(link)
-
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="GUARDIAN_UNLINKED",
-            target_type="StudentGuardian",
-            target_id=str(link_id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "link_id": link_id,
-                "student": student_name
-            })
-        )
-        db.add(audit)
         db.commit()
         return True, f"{student_name} was successfully unlinked from this guardian."
 
@@ -549,14 +633,28 @@ class GuardianService:
                 detail="Student not found in your school."
             )
 
-        # Verify parent profile exists
+        if student.school and not student.school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your school account or subscription is currently inactive or suspended. Linking guardians is disabled."
+            )
+
+        # Verify parent profile exists and belongs to this school
         parent_profile = db.query(ParentProfile).filter(
             ParentProfile.id == data.parent_id
         ).first()
-        if not parent_profile:
+        if not parent_profile or not parent_profile.user:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Parent / Guardian profile not found."
+            )
+
+        # Ensure parent belongs to this school (tenant isolation)
+        has_school_link = any(link.school_id == school_id for link in parent_profile.student_links)
+        if not has_school_link and parent_profile.user.school_id != school_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Parent / Guardian profile not found in your school."
             )
 
         # Check for existing link
@@ -583,23 +681,6 @@ class GuardianService:
             is_active=True
         )
         db.add(link)
-        db.flush()
-
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="GUARDIAN_LINKED",
-            target_type="StudentGuardian",
-            target_id=str(link.id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "student_id": student_id,
-                "parent_id": data.parent_id,
-                "relationship": link.relationship_type.value if hasattr(link.relationship_type, "value") else str(link.relationship_type),
-                "can_pickup": link.can_pickup
-            })
-        )
-        db.add(audit)
         db.commit()
         db.refresh(link)
         return link
@@ -661,23 +742,6 @@ class GuardianService:
                 p.revocation_reason = "Guardian pickup authorization was revoked by school administration."
                 revoked_passes_count += 1
 
-        event_name = "PERMISSION_REVOKED" if (was_authorized and not is_now_authorized) else "PERMISSION_CHANGED"
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type=event_name,
-            target_type="StudentGuardian",
-            target_id=str(link.id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "student_id": link.student_id,
-                "parent_id": link.parent_id,
-                "can_pickup": link.can_pickup,
-                "is_active": link.is_active,
-                "revoked_qr_passes_count": revoked_passes_count
-            })
-        )
-        db.add(audit)
         db.commit()
         db.refresh(link)
         return link
@@ -702,3 +766,464 @@ class GuardianService:
             db, school_id, link_id, actor_user_id, update_data, client_ip
         )
         return True
+
+    # ==========================================
+    # Guardian Photo & Parent Request Workflows
+    # ==========================================
+
+    ALLOWED_PHOTO_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+    MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+    @staticmethod
+    async def save_uploaded_guardian_photo(
+        file: Any,
+        prefix: str = "guardian"
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Validate and persist uploaded guardian image to app/static/uploads/guardians/."""
+        if not file or not getattr(file, "filename", None):
+            return None, None
+
+        filename = file.filename.strip()
+        if not filename:
+            return None, None
+
+        ext = os.path.splitext(filename)[1].lower()
+        if ext not in GuardianService.ALLOWED_PHOTO_EXTENSIONS:
+            allowed_str = ", ".join(sorted(GuardianService.ALLOWED_PHOTO_EXTENSIONS))
+            return None, f"Unsupported image format '{ext}'. Allowed: {allowed_str}"
+
+        # Read contents (handles async or sync)
+        if hasattr(file, "read"):
+            import inspect
+            if inspect.iscoroutinefunction(file.read):
+                content = await file.read()
+            else:
+                content = file.read()
+        else:
+            return None, "Invalid file upload object."
+
+        if len(content) > GuardianService.MAX_PHOTO_SIZE_BYTES:
+            return None, "Guardian photo exceeds maximum allowed size of 5MB."
+
+        from app.security.validators import validate_uploaded_file_bytes, verify_safe_target_path
+        validation_err = validate_uploaded_file_bytes(
+            filename=filename,
+            content=content,
+            allowed_extensions=GuardianService.ALLOWED_PHOTO_EXTENSIONS,
+            max_size_bytes=GuardianService.MAX_PHOTO_SIZE_BYTES,
+            max_size_label="5MB",
+            item_label="Guardian photo"
+        )
+        if validation_err:
+            return None, validation_err
+
+        static_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "uploads", "guardians")
+        os.makedirs(static_dir, exist_ok=True)
+
+        safe_prefix = re.sub(r"[^A-Za-z0-9]", "_", prefix.strip()).strip("_").lower() or "guardian"
+        unique_name = f"photo_{safe_prefix}_{uuid.uuid4().hex[:8]}{ext}"
+        target_path = os.path.join(static_dir, unique_name)
+
+        if not verify_safe_target_path(static_dir, target_path):
+            return None, "Invalid file path."
+
+        with open(target_path, "wb") as f_out:
+            f_out.write(content)
+
+        return f"/static/uploads/guardians/{unique_name}", None
+
+    @staticmethod
+    def request_new_guardian(
+        db: Session,
+        school_id: int,
+        parent_user_id: int,
+        student_id: int,
+        first_name: str,
+        last_name: str,
+        email: str,
+        password: str,
+        username: Optional[str] = None,
+        phone_number: Optional[str] = None,
+        relationship_type: str = "OTHER",
+        photo_url: Optional[str] = None,
+        can_pickup: bool = True,
+        can_dropoff: bool = True,
+        notes: Optional[str] = None,
+    ) -> Tuple[Optional[GuardianRequest], Optional[str]]:
+        """Submit a new guardian addition request from a parent, awaiting School Admin approval."""
+        if not first_name or not first_name.strip():
+            return None, "First name is required."
+        if not last_name or not last_name.strip():
+            return None, "Last name is required."
+        if not email or "@" not in email:
+            return None, "A valid email address is required."
+        if not password or len(password) < 6:
+            return None, "Password must be at least 6 characters long."
+
+        # Verify child belongs to this parent and school
+        parent_user = db.query(User).filter(User.id == parent_user_id).first()
+        if not parent_user or not parent_user.parent_profile:
+            return None, "Requesting user does not have a parent profile."
+
+        link = db.query(StudentGuardian).filter(
+            StudentGuardian.school_id == school_id,
+            StudentGuardian.student_id == student_id,
+            StudentGuardian.parent_id == parent_user.parent_profile.id,
+            StudentGuardian.is_active == True
+        ).first()
+
+        if not link and parent_user.role != UserRole.SCHOOL_ADMIN:
+            return None, "You are not authorized to manage guardians for this student."
+
+        norm_email = email.strip().lower()
+        clean_username = username.strip() if username and username.strip() else norm_email
+
+        req = GuardianRequest(
+            school_id=school_id,
+            parent_user_id=parent_user_id,
+            student_id=student_id,
+            first_name=first_name.strip(),
+            last_name=last_name.strip(),
+            email=norm_email,
+            username=clean_username,
+            phone_number=phone_number.strip() if phone_number else None,
+            relationship_type=relationship_type.strip().upper(),
+            display_password=password,
+            hashed_password=hash_password(password),
+            photo_url=photo_url,
+            can_pickup=can_pickup,
+            can_dropoff=can_dropoff,
+            notes=notes.strip() if notes else None,
+            status="PENDING"
+        )
+        db.add(req)
+        db.commit()
+        db.refresh(req)
+        return req, None
+
+    @staticmethod
+    def list_guardian_requests_for_school(
+        db: Session,
+        school_id: int,
+        status_filter: Optional[str] = None
+    ) -> List[GuardianRequest]:
+        """Fetch guardian addition requests submitted to this school."""
+        query = (
+            db.query(GuardianRequest)
+            .options(
+                joinedload(GuardianRequest.student),
+                joinedload(GuardianRequest.requesting_parent),
+            )
+            .filter(GuardianRequest.school_id == school_id)
+        )
+        if status_filter:
+            query = query.filter(GuardianRequest.status == status_filter.upper())
+        return query.order_by(GuardianRequest.created_at.desc()).all()
+
+    @staticmethod
+    def list_guardian_requests_for_parent(
+        db: Session,
+        parent_user_id: int
+    ) -> List[GuardianRequest]:
+        """Fetch all requests submitted by a specific parent."""
+        return (
+            db.query(GuardianRequest)
+            .options(joinedload(GuardianRequest.student))
+            .filter(GuardianRequest.parent_user_id == parent_user_id)
+            .order_by(GuardianRequest.created_at.desc())
+            .all()
+        )
+
+    @staticmethod
+    def approve_guardian_request(
+        db: Session,
+        school_id: int,
+        request_id: int,
+        reviewer_user_id: int,
+        client_ip: Optional[str] = "127.0.0.1"
+    ) -> Tuple[Optional[GuardianRequest], Optional[str]]:
+        """Approve a guardian addition request and provision / activate their portal access."""
+        req = db.query(GuardianRequest).filter(
+            GuardianRequest.id == request_id,
+            GuardianRequest.school_id == school_id
+        ).first()
+
+        if not req:
+            return None, "Guardian request not found."
+
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            return None, "Your school account or subscription is currently inactive or suspended. Approving guardian requests is disabled."
+
+        if req.status != "PENDING":
+            return None, f"Request cannot be approved because it is already '{req.status}'."
+
+        norm_email = req.email.strip().lower()
+
+        # Check if user with this email already exists
+        existing_user = db.query(User).filter(User.email == norm_email).first()
+        if existing_user:
+            if existing_user.role != UserRole.PARENT:
+                return None, f"User with email '{norm_email}' already exists with role '{existing_user.role}'."
+
+            # Ensure parent profile exists
+            if not existing_user.parent_profile:
+                prof = ParentProfile(
+                    user_id=existing_user.id,
+                    display_password=req.display_password or "Password123!",
+                    photo_url=req.photo_url
+                )
+                db.add(prof)
+                db.flush()
+                parent_prof = prof
+            else:
+                parent_prof = existing_user.parent_profile
+                if req.photo_url and not parent_prof.photo_url:
+                    parent_prof.photo_url = req.photo_url
+                if req.display_password:
+                    parent_prof.display_password = req.display_password
+
+            # Ensure user account is active
+            existing_user.is_active = True
+        else:
+            # Create new user
+            new_user = User(
+                school_id=school_id,
+                email=norm_email,
+                username=req.username or norm_email,
+                hashed_password=req.hashed_password or hash_password(req.display_password or "Password123!"),
+                first_name=req.first_name,
+                last_name=req.last_name,
+                phone_number=req.phone_number,
+                role=UserRole.PARENT,
+                is_active=True,
+                is_verified=True
+            )
+            db.add(new_user)
+            db.flush()
+
+            parent_prof = ParentProfile(
+                user_id=new_user.id,
+                display_password=req.display_password or "Password123!",
+                photo_url=req.photo_url
+            )
+            db.add(parent_prof)
+            db.flush()
+
+        # Determine relationship enum
+        try:
+            rel_enum = GuardianRelationshipType(req.relationship_type)
+        except Exception:
+            rel_enum = GuardianRelationshipType.OTHER
+
+        # Link to student
+        existing_link = db.query(StudentGuardian).filter(
+            StudentGuardian.school_id == school_id,
+            StudentGuardian.student_id == req.student_id,
+            StudentGuardian.parent_id == parent_prof.id
+        ).first()
+
+        if existing_link:
+            existing_link.is_active = True
+            existing_link.can_pickup = req.can_pickup
+            existing_link.can_dropoff = req.can_dropoff
+            existing_link.relationship_type = rel_enum
+            if req.notes:
+                existing_link.restrictions_note = req.notes
+        else:
+            new_link = StudentGuardian(
+                school_id=school_id,
+                student_id=req.student_id,
+                parent_id=parent_prof.id,
+                relationship_type=rel_enum,
+                can_pickup=req.can_pickup,
+                can_dropoff=req.can_dropoff,
+                restrictions_note=req.notes,
+                is_active=True
+            )
+            db.add(new_link)
+
+        # Mark request approved
+        req.status = "APPROVED"
+        req.reviewed_by_id = reviewer_user_id
+        req.reviewed_at = datetime.now(timezone.utc)
+        req.created_parent_profile_id = parent_prof.id
+
+        db.commit()
+        db.refresh(req)
+        return req, None
+
+    @staticmethod
+    def reject_guardian_request(
+        db: Session,
+        school_id: int,
+        request_id: int,
+        reviewer_user_id: int,
+        reason: Optional[str] = None
+    ) -> Tuple[Optional[GuardianRequest], Optional[str]]:
+        """Reject a guardian addition request."""
+        req = db.query(GuardianRequest).filter(
+            GuardianRequest.id == request_id,
+            GuardianRequest.school_id == school_id
+        ).first()
+
+        if not req:
+            return None, "Guardian request not found."
+
+        if req.status != "PENDING":
+            return None, f"Request cannot be rejected because it is already '{req.status}'."
+
+        req.status = "REJECTED"
+        req.rejection_reason = reason.strip() if reason and reason.strip() else "Declined by school administration."
+        req.reviewed_by_id = reviewer_user_id
+        req.reviewed_at = datetime.now(timezone.utc)
+
+        db.commit()
+        db.refresh(req)
+        return req, None
+
+    # ==========================================
+    # Classroom Release & Gate Arrival Alerts
+    # ==========================================
+
+    @staticmethod
+    def create_or_get_gate_alert(
+        db: Session,
+        school_id: int,
+        student_id: int,
+        collector_name: str,
+        collector_relationship: str = "GUARDIAN",
+        collector_parent_id: Optional[int] = None,
+        collector_photo_url: Optional[str] = None,
+        qr_pass_id: Optional[int] = None
+    ) -> GateAlert:
+        """Create or fetch an active gate arrival alert to notify classroom teachers."""
+        student = db.query(Student).filter(
+            Student.id == student_id,
+            Student.school_id == school_id
+        ).first()
+        class_group_id = student.class_group_id if student else None
+
+        # Check if an alert was already generated for this student today in PENDING/DISPATCHED state
+        recent_alert = db.query(GateAlert).filter(
+            GateAlert.school_id == school_id,
+            GateAlert.student_id == student_id,
+            GateAlert.status.in_(["PENDING", "DISPATCHED"])
+        ).order_by(GateAlert.id.desc()).first()
+
+        if recent_alert:
+            recent_alert.class_group_id = class_group_id
+            recent_alert.collector_name = collector_name
+            recent_alert.collector_relationship = collector_relationship
+            recent_alert.collector_parent_id = collector_parent_id
+            if qr_pass_id is not None:
+                recent_alert.qr_pass_id = qr_pass_id
+            if collector_photo_url and not recent_alert.collector_photo_url:
+                recent_alert.collector_photo_url = collector_photo_url
+            db.commit()
+            from app.services.alert_stream import alert_stream_broker
+            alert_stream_broker.publish(school_id)
+            return recent_alert
+
+        alert = GateAlert(
+            school_id=school_id,
+            student_id=student_id,
+            class_group_id=class_group_id,
+            collector_parent_id=collector_parent_id,
+            collector_name=collector_name,
+            collector_relationship=collector_relationship,
+            collector_photo_url=collector_photo_url,
+            qr_pass_id=qr_pass_id,
+            status="PENDING"
+        )
+        db.add(alert)
+        db.commit()
+        db.refresh(alert)
+        from app.services.alert_stream import alert_stream_broker
+        alert_stream_broker.publish(school_id)
+        return alert
+
+    @staticmethod
+    def list_gate_alerts(
+        db: Session,
+        school_id: int,
+        class_group_id: Optional[int] = None,
+        class_group_ids: Optional[List[int]] = None,
+        status_filter: Optional[str] = None,
+        limit: int = 50,
+        today_only: bool = True,
+    ) -> List[GateAlert]:
+        """List active or today's gate arrival alerts for classroom dispatch."""
+        query = (
+            db.query(GateAlert)
+            .outerjoin(Student, GateAlert.student_id == Student.id)
+            .options(
+                joinedload(GateAlert.student).joinedload(Student.class_group),
+                joinedload(GateAlert.class_group),
+            )
+            .filter(GateAlert.school_id == school_id)
+        )
+        live_class_col = func.coalesce(Student.class_group_id, GateAlert.class_group_id)
+        if class_group_id is not None:
+            query = query.filter(live_class_col == class_group_id)
+        elif class_group_ids is not None:
+            if class_group_ids:
+                query = query.filter(live_class_col.in_(class_group_ids))
+            else:
+                query = query.filter(live_class_col == -1)
+        if status_filter:
+            query = query.filter(GateAlert.status == status_filter.upper())
+        elif today_only:
+            day_start_utc = lagos_day_start_utc()
+            query = query.filter(
+                or_(
+                    GateAlert.status.in_(["PENDING", "DISPATCHED"]),
+                    GateAlert.created_at >= day_start_utc,
+                    GateAlert.released_at >= day_start_utc,
+                )
+            )
+        return query.order_by(GateAlert.created_at.desc()).limit(limit).all()
+
+    @staticmethod
+    def mark_alert_dispatched(
+        db: Session,
+        school_id: int,
+        alert_id: int,
+        staff_user_id: int
+    ) -> Tuple[Optional[GateAlert], Optional[str]]:
+        """Teacher marks student as dispatched from classroom to the school gate."""
+        alert = db.query(GateAlert).filter(
+            GateAlert.id == alert_id,
+            GateAlert.school_id == school_id
+        ).first()
+        if not alert:
+            return None, "Alert not found."
+
+        alert.status = "DISPATCHED"
+        alert.dispatched_at = datetime.now(timezone.utc)
+        alert.dispatched_by_user_id = staff_user_id
+        db.commit()
+        db.refresh(alert)
+        from app.services.alert_stream import alert_stream_broker
+        alert_stream_broker.publish(school_id)
+        return alert, None
+
+    @staticmethod
+    def mark_alert_released(
+        db: Session,
+        school_id: int,
+        student_id: int
+    ) -> None:
+        """Mark any active gate alert as fully RELEASED upon gate verification completion."""
+        alerts = db.query(GateAlert).filter(
+            GateAlert.school_id == school_id,
+            GateAlert.student_id == student_id,
+            GateAlert.status.in_(["PENDING", "DISPATCHED"])
+        ).all()
+        now_utc = datetime.now(timezone.utc)
+        for a in alerts:
+            a.status = "RELEASED"
+            a.released_at = now_utc
+        db.commit()
+        from app.services.alert_stream import alert_stream_broker
+        alert_stream_broker.publish(school_id)

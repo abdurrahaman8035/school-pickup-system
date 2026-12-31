@@ -1,0 +1,510 @@
+{% extends "base.html" %}
+
+{% block title %}Class: {{ class_group.name }} &bull; {{ current_user.school.name }}{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <!-- Header -->
+    <div class="col-12">
+        <div class="card card-custom p-4 bg-white">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                <div>
+                    <nav aria-label="breadcrumb">
+                        <ol class="breadcrumb small mb-1">
+                            <li class="breadcrumb-item"><a href="/admin/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                            <li class="breadcrumb-item"><a href="/admin/classes" class="text-decoration-none text-muted">Classes &amp; Sections</a></li>
+                            <li class="breadcrumb-item active fw-semibold" aria-current="page">{{ class_group.name }}</li>
+                        </ol>
+                    </nav>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h2 class="h3 fw-bold mb-0 text-dark">{{ class_group.name }}</h2>
+                        {% if class_group.section %}
+                        <a href="/admin/classes?section_id={{ class_group.section.id }}" class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle text-decoration-none px-2.5 py-1 font-monospace d-inline-flex align-items-center gap-1" title="Academic Section">
+                            <i class="bi bi-folder2-open me-1"></i>
+                            <span>{{ class_group.section.name }}</span>
+                        </a>
+                        {% endif %}
+                        {% if class_group.grade_level %}
+                        <span class="badge bg-light text-dark border px-2.5 py-1 font-monospace d-inline-flex align-items-center gap-1">
+                            <i class="bi bi-layers me-1 text-muted"></i>
+                            <span>{{ class_group.grade_level }}</span>
+                        </span>
+                        {% endif %}
+                        <span class="badge bg-primary-subtle text-primary border px-2.5 py-1 d-inline-flex align-items-center gap-1">
+                            <i class="bi bi-people-fill me-1"></i>
+                            <span>{{ detail.student_count }} Pupil{% if detail.student_count != 1 %}s{% endif %}</span>
+                        </span>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    {% if is_operational %}
+                    <a href="/admin/students/create?class_group_id={{ class_group.id }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2 shadow-sm">
+                        <i class="bi bi-person-plus-fill me-1"></i>
+                        <span>Register Pupil</span>
+                    </a>
+                    {% else %}
+                    <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2 shadow-sm disabled opacity-75" disabled title="Registration disabled: school inactive or suspended">
+                        <i class="bi bi-lock-fill me-1"></i>
+                        <span>Register Pupil</span>
+                    </button>
+                    {% endif %}
+                    <a href="/staff/teacher-dashboard?class_id={{ class_group.id }}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-2 shadow-sm" title="Open live classroom dispatch and pickup queue">
+                        <i class="bi bi-broadcast me-1"></i>
+                        <span>Live Queue</span>
+                    </a>
+                    <button type="button" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#editClassDetailModal">
+                        <i class="bi bi-pencil me-1"></i>
+                        <span>Edit Class</span>
+                    </button>
+                    <a href="/admin/classes" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-arrow-left me-1"></i>
+                        <span>All Classes</span>
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Feedback Alerts -->
+    {% if message %}
+    <div class="col-12">
+        <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 shadow-sm border-success-subtle mb-0" role="alert">
+            <i class="bi bi-check-circle-fill me-2 fs-5 text-success flex-shrink-0"></i>
+            <div>{{ message }}</div>
+            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if error %}
+    <div class="col-12">
+        <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 shadow-sm border-danger-subtle mb-0" role="alert">
+            <i class="bi bi-exclamation-triangle-fill me-2 fs-5 text-danger flex-shrink-0"></i>
+            <div>{{ error }}</div>
+            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Left Column: Class Info & Class Teacher Detail -->
+    <div class="col-12 col-lg-4">
+        <div class="card card-custom p-4 bg-white mb-3 shadow-sm">
+            <h5 class="fw-bold text-dark mb-3 d-flex align-items-center gap-2 border-bottom pb-2">
+                <i class="bi bi-person-badge text-primary me-1"></i>
+                <span>Class Teacher Details</span>
+            </h5>
+
+            {% if primary_teacher %}
+            <div class="d-flex align-items-center gap-3 mb-3">
+                {% if primary_teacher.photo_url %}
+                <img src="{{ primary_teacher.photo_url }}" alt="{{ primary_teacher.full_name }}" class="rounded-circle shadow-sm border border-2 border-primary-subtle flex-shrink-0" style="width: 64px; height: 64px; object-fit: cover;">
+                {% else %}
+                <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0 shadow-sm border border-2 border-primary-subtle" style="width: 64px; height: 64px; font-size: 1.5rem;">
+                    {{ primary_teacher.first_name[0] if primary_teacher.first_name else 'T' }}
+                </div>
+                {% endif %}
+                <div>
+                    <h6 class="fw-bold text-dark mb-0">{{ primary_teacher.full_name }}</h6>
+                    <span class="badge bg-light text-muted border font-monospace mt-1">
+                        {{ (primary_teacher.role.value if primary_teacher.role.value is defined else primary_teacher.role)|replace('_', ' ')|title }}
+                    </span>
+                </div>
+            </div>
+
+            <div class="list-group list-group-flush small mb-3">
+                <div class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                    <span class="text-muted d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-envelope me-1"></i>
+                        <span>Email:</span>
+                    </span>
+                    <a href="mailto:{{ primary_teacher.email }}" class="fw-semibold text-dark text-decoration-none hover-primary">{{ primary_teacher.email }}</a>
+                </div>
+                <div class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                    <span class="text-muted d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-telephone me-1"></i>
+                        <span>Phone:</span>
+                    </span>
+                    {% if primary_teacher.phone_number %}
+                    <a href="tel:{{ primary_teacher.phone_number }}" class="fw-semibold text-dark text-decoration-none hover-primary">{{ primary_teacher.phone_number }}</a>
+                    {% else %}
+                    <span class="text-muted">Not specified</span>
+                    {% endif %}
+                </div>
+                <div class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                    <span class="text-muted d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-shield-check me-1"></i>
+                        <span>Account Status:</span>
+                    </span>
+                    {% if primary_teacher.is_active %}
+                    <span class="badge bg-success-subtle text-success border">Active</span>
+                    {% else %}
+                    <span class="badge bg-secondary-subtle text-secondary border">Inactive</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="d-grid gap-2">
+                <a href="/admin/staff/{{ primary_teacher.id }}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center justify-content-center gap-2">
+                    <i class="bi bi-person-lines-fill me-1"></i>
+                    <span>View Teacher Profile in Staff</span>
+                </a>
+                <a href="/staff/teacher-dashboard?class_id={{ class_group.id }}" class="btn btn-primary btn-sm d-inline-flex align-items-center justify-content-center gap-2">
+                    <i class="bi bi-broadcast me-1"></i>
+                    <span>Open Teacher Dispatch Queue</span>
+                </a>
+            </div>
+
+            {% else %}
+            <div class="text-center py-4">
+                <i class="bi bi-person-x fs-1 text-muted opacity-50 d-block mb-2"></i>
+                <div class="fw-semibold text-dark">No Teacher Assigned</div>
+                <p class="small text-muted mb-3">Assign a teacher to this class so they can receive gate dispatch alerts and manage classroom dismissals.</p>
+                <button type="button" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-2" data-bs-toggle="modal" data-bs-target="#editClassDetailModal">
+                    <i class="bi bi-person-plus-fill me-1"></i>
+                    <span>Assign Class Teacher</span>
+                </button>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- Class Quick Stats -->
+        <div class="card card-custom p-4 bg-white shadow-sm">
+            <h6 class="fw-bold text-dark mb-3 border-bottom pb-2">Class Overview</h6>
+            <div class="row g-2 text-center">
+                <div class="col-6">
+                    <div class="p-3 rounded-3 bg-light border">
+                        <div class="text-muted small">Total Pupils</div>
+                        <div class="h4 fw-bold text-primary mb-0 mt-1">{{ detail.student_count }}</div>
+                    </div>
+                </div>
+                <div class="col-6">
+                    <div class="p-3 rounded-3 bg-light border">
+                        <div class="text-muted small">Academic Tier</div>
+                        <div class="h6 fw-bold text-dark mb-0 mt-1 text-truncate">{{ class_group.grade_level or (class_group.section.name if class_group.section else 'General') }}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="mt-3 text-center">
+                <a href="/admin/students?class_id={{ class_group.id }}" class="small text-decoration-none hover-primary d-inline-flex align-items-center gap-1">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>
+                    <span>Open Class in Student Directory</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Class Members Pupil Roster -->
+    <div class="col-12 col-lg-8">
+        {% set destination_classes = classes | rejectattr("id", "equalto", class_group.id) | list %}
+        {% if is_operational and students and destination_classes %}
+        <form method="POST" action="/admin/students/migrate-class" id="classDetailMigrateForm">
+            <input type="hidden" name="next_url" value="/admin/classes/{{ class_group.id }}">
+            <div id="classBulkMigrateBar" class="card card-custom bg-primary-subtle border-primary-subtle p-2.5 mb-3 d-none">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-primary text-white rounded-pill px-2.5 py-1" id="classSelectedCountBadge">0 selected</span>
+                        <span class="small fw-semibold text-dark">Move selected pupils to:</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <select name="target_class_id" class="form-select form-select-sm" style="min-width: 190px;" required>
+                            <option value="">-- Choose Destination Class --</option>
+                            {% for dc in destination_classes %}
+                            <option value="{{ dc.id }}">{{ dc.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-primary btn-sm fw-semibold shadow-sm text-nowrap">
+                            <i class="bi bi-arrow-right-circle me-1"></i>Migrate Selected
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="clearClassSelectedBtn">Clear</button>
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+        <div class="card card-custom p-0 overflow-hidden bg-white shadow-sm">
+            <div class="card-header bg-white py-3 px-3 px-md-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="fw-bold text-dark fs-6 d-flex align-items-center gap-2">
+                    <i class="bi bi-people-fill text-primary me-1"></i>
+                    <span>Enrolled Class Members</span>
+                    <span class="badge bg-light text-muted border font-monospace ms-1">{{ detail.student_count }} Pupils</span>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    {% if is_operational and students and destination_classes %}
+                    <button type="button" class="btn btn-outline-dark btn-sm d-inline-flex align-items-center gap-1 shadow-sm" data-bs-toggle="modal" data-bs-target="#migrateFromClassModal" id="openMigrateFromClassModalBtn">
+                        <i class="bi bi-arrow-left-right me-1"></i>
+                        <span>Migrate Class</span>
+                    </button>
+                    {% endif %}
+                    {% if is_operational %}
+                    <a href="/admin/students/create?class_group_id={{ class_group.id }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2 shadow-sm">
+                        <i class="bi bi-person-plus-fill me-1"></i>
+                        <span>Add Pupil</span>
+                    </a>
+                    {% else %}
+                    <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2 shadow-sm disabled opacity-75" disabled title="Registration disabled: school inactive or suspended">
+                        <i class="bi bi-lock-fill me-1"></i>
+                        <span>Add Pupil</span>
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light text-muted small text-uppercase fw-semibold">
+                        <tr>
+                            {% if is_operational and students and destination_classes %}
+                            <th style="width: 38px;" class="ps-3">
+                                <input type="checkbox" class="form-check-input" id="selectAllClassPupils" title="Select all pupils in {{ class_group.name }}">
+                            </th>
+                            {% endif %}
+                            <th class="{% if not (is_operational and students and destination_classes) %}ps-3 ps-md-4{% endif %}" style="min-width: 220px;">Pupil Name</th>
+                            <th style="min-width: 140px;">Admission No.</th>
+                            <th style="min-width: 200px;">Authorized Guardians</th>
+                            <th class="text-end pe-3 pe-md-4" style="min-width: 120px;">Profile</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if students %}
+                            {% for s in students %}
+                            <tr>
+                                {% if is_operational and destination_classes %}
+                                <td class="ps-3">
+                                    <input type="checkbox" class="form-check-input class-pupil-checkbox" name="student_ids" value="{{ s.id }}" aria-label="Select {{ s.full_name }}">
+                                </td>
+                                {% endif %}
+                                <!-- Student Name & Photo -->
+                                <td class="{% if not (is_operational and destination_classes) %}ps-3 ps-md-4{% endif %}">
+                                    <div class="d-flex align-items-center gap-3">
+                                        {% if s.photo_url %}
+                                        <a href="/admin/students/{{ s.id }}" class="flex-shrink-0">
+                                            <img src="{{ s.photo_url }}" alt="{{ s.full_name }}" class="rounded-circle border border-2 border-primary-subtle shadow-sm flex-shrink-0" style="width: 44px; height: 44px; object-fit: cover;">
+                                        </a>
+                                        {% else %}
+                                        <a href="/admin/students/{{ s.id }}" class="text-decoration-none flex-shrink-0">
+                                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0 shadow-sm" style="width: 44px; height: 44px; font-size: 1.05rem;">
+                                                {{ s.first_name[0] if s.first_name else 'P' }}
+                                            </div>
+                                        </a>
+                                        {% endif %}
+                                        <div>
+                                            <a href="/admin/students/{{ s.id }}" class="fw-bold text-dark text-decoration-none hover-primary d-inline-flex align-items-center gap-1" title="View student profile & guardian contact details">
+                                                <span>{{ s.full_name }}</span>
+                                                <i class="bi bi-box-arrow-up-right text-muted ms-1" style="font-size: 0.68rem;"></i>
+                                            </a>
+                                            <div class="small text-muted">ID #{{ s.id }}</div>
+                                        </div>
+                                    </div>
+                                </td>
+
+                                <!-- Admission Number -->
+                                <td>
+                                    <span class="badge bg-light text-muted border font-monospace">
+                                        {{ s.admission_number }}
+                                    </span>
+                                </td>
+
+                                <!-- Linked Authorized Guardians -->
+                                <td>
+                                    {% set g_links = s.guardian_links if s.guardian_links is defined else [] %}
+                                    {% if g_links %}
+                                        <div class="d-flex flex-column gap-1">
+                                            {% for g in g_links[:2] %}
+                                            <div class="small d-flex align-items-center gap-1.5">
+                                                <i class="bi bi-person-heart text-danger small me-1"></i>
+                                                <span class="fw-semibold text-dark">{{ g.parent.user.full_name if g.parent and g.parent.user else "Guardian" }}</span>
+                                                <span class="text-muted" style="font-size: 0.72rem;">({{ (g.relationship_type.value if g.relationship_type.value is defined else g.relationship_type)|replace('_', ' ')|title if g.relationship_type else 'Guardian' }})</span>
+                                                {% if g.parent and g.parent.user and g.parent.user.phone_number %}
+                                                <a href="tel:{{ g.parent.user.phone_number }}" class="text-decoration-none text-muted ms-1" title="Call guardian">
+                                                    <i class="bi bi-telephone-fill text-success" style="font-size: 0.7rem;"></i>
+                                                </a>
+                                                {% endif %}
+                                            </div>
+                                            {% endfor %}
+                                            {% if g_links|length > 2 %}
+                                            <div class="small text-muted" style="font-size: 0.72rem;">
+                                                +{{ g_links|length - 2 }} more authorized
+                                            </div>
+                                            {% endif %}
+                                        </div>
+                                    {% else %}
+                                    <span class="badge bg-warning-subtle text-warning border">No Guardians Linked</span>
+                                    {% endif %}
+                                </td>
+
+                                <!-- Action -->
+                                <td class="text-end pe-3 pe-md-4">
+                                    <a href="/admin/students/{{ s.id }}" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1" title="View pupil profile">
+                                        <i class="bi bi-eye me-1"></i>
+                                        <span>Profile</span>
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="4" class="text-center py-5 text-muted">
+                                    <i class="bi bi-people fs-1 text-secondary opacity-50 d-block mb-3"></i>
+                                    <div class="h5 fw-bold text-dark">No Pupils Enrolled in {{ class_group.name }}</div>
+                                    <p class="small text-muted mb-3">Register new pupils or reassign existing students to this class.</p>
+                                    {% if is_operational %}
+                                    <a href="/admin/students/create?class_group_id={{ class_group.id }}" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2">
+                                        <i class="bi bi-person-plus-fill me-1"></i>
+                                        <span>Register First Pupil</span>
+                                    </a>
+                                    {% else %}
+                                    <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2 disabled opacity-75" disabled title="Registration disabled: school inactive or suspended">
+                                        <i class="bi bi-lock-fill me-1"></i>
+                                        <span>Register First Pupil</span>
+                                    </button>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% if is_operational and students and destination_classes %}
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+{% if is_operational and students and destination_classes %}
+<!-- Modal: Migrate Entire Class Roster -->
+<div class="modal fade" id="migrateFromClassModal" tabindex="-1" aria-labelledby="migrateFromClassModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <form method="POST" action="/admin/students/migrate-class">
+                <input type="hidden" name="source_class_id" value="{{ class_group.id }}">
+                <input type="hidden" name="next_url" value="/admin/classes/{{ class_group.id }}">
+                <div class="modal-header bg-light border-bottom py-3">
+                    <h5 class="modal-title fw-bold text-dark d-flex align-items-center gap-2" id="migrateFromClassModalLabel">
+                        <i class="bi bi-arrow-left-right text-primary"></i>
+                        <span>Migrate Pupils from {{ class_group.name }}</span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">
+                        Move all <strong>{{ detail.student_count }}</strong> active pupil(s) currently in <strong>{{ class_group.name }}</strong> to another class (or check individual pupils in the table first).
+                    </p>
+                    <div class="mb-0">
+                        <label for="classModalTargetClass" class="form-label small fw-semibold text-muted text-uppercase">Destination Class <span class="text-danger">*</span></label>
+                        <select name="target_class_id" id="classModalTargetClass" class="form-select" required>
+                            <option value="">-- Choose Destination Class --</option>
+                            {% for dc in destination_classes %}
+                            <option value="{{ dc.id }}">{{ dc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top py-2.5 px-4">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm fw-semibold">
+                        <i class="bi bi-arrow-right-circle me-1"></i>Migrate All {{ detail.student_count }} Pupil(s)
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Edit Class Modal -->
+<div class="modal fade" id="editClassDetailModal" tabindex="-1" aria-labelledby="editClassDetailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <form method="POST" action="/admin/classes/{{ class_group.id }}/edit">
+                <div class="modal-header bg-light border-bottom py-3">
+                    <h5 class="modal-title fw-bold text-dark d-flex align-items-center gap-2" id="editClassDetailModalLabel">
+                        <i class="bi bi-pencil-square text-primary me-1"></i>
+                        <span>Edit Class &bull; {{ class_group.name }}</span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Class Name <span class="text-danger">*</span></label>
+                        <input type="text" name="name" class="form-control" value="{{ class_group.name }}" required>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Academic Section</label>
+                        <select name="section_id" class="form-select">
+                            <option value="0">— No Section (Unassigned) —</option>
+                            {% for s in sections %}
+                            <option value="{{ s.id }}" {% if class_group.section_id == s.id %}selected{% endif %}>
+                                {{ s.name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text small">Assign this class to an academic section (e.g. Primary, Secondary).</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Grade Level</label>
+                        <input type="text" name="grade_level" class="form-control" value="{{ class_group.grade_level or '' }}" placeholder="e.g. Primary 1, Grade 2">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Assign Class Teacher</label>
+                        <select name="assigned_teacher_id" class="form-select">
+                            <option value="0">— No Teacher Assigned —</option>
+                            {% for s in staff_members %}
+                            <option value="{{ s.id }}" {% if primary_teacher and primary_teacher.id == s.id %}selected{% endif %}>
+                                {{ s.full_name }} ({{ s.email }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light border-top py-2.5 px-4">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-2">
+                        <i class="bi bi-check-circle me-1"></i>
+                        <span>Update Class</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const selectAll = document.getElementById('selectAllClassPupils');
+    const bulkBar = document.getElementById('classBulkMigrateBar');
+    const countBadge = document.getElementById('classSelectedCountBadge');
+    const clearBtn = document.getElementById('clearClassSelectedBtn');
+    const checkboxes = document.querySelectorAll('.class-pupil-checkbox');
+
+    function syncClassBulkBar() {
+        let count = 0;
+        checkboxes.forEach(function(cb) { if (cb.checked) count++; });
+        if (bulkBar) bulkBar.classList.toggle('d-none', count === 0);
+        if (countBadge) countBadge.textContent = count + ' selected';
+        if (selectAll) {
+            selectAll.checked = checkboxes.length > 0 && count === checkboxes.length;
+            selectAll.indeterminate = count > 0 && count < checkboxes.length;
+        }
+    }
+
+    if (selectAll) {
+        selectAll.addEventListener('change', function() {
+            checkboxes.forEach(function(cb) { cb.checked = selectAll.checked; });
+            syncClassBulkBar();
+        });
+    }
+    checkboxes.forEach(function(cb) {
+        cb.addEventListener('change', syncClassBulkBar);
+    });
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+            checkboxes.forEach(function(cb) { cb.checked = false; });
+            syncClassBulkBar();
+        });
+    }
+});
+</script>
+{% endblock %}

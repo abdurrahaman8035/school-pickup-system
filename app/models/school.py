@@ -2,18 +2,19 @@
 
 from datetime import date
 from typing import List, Optional, TYPE_CHECKING
-from sqlalchemy import String, Boolean, Text, ForeignKey, UniqueConstraint, Date
+from sqlalchemy import String, Boolean, Text, ForeignKey, UniqueConstraint, Date, Integer
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
+from app.timezone import today_lagos
 
 if TYPE_CHECKING:
     from app.models.user import User
-    from app.models.student import Student, ClassGroup
+    from app.models.student import Student, ClassGroup, SchoolSection
     from app.models.qr_pass import QRPass
     from app.models.attendance import ArrivalRecord, PickupRecord
-    from app.models.audit import AuditLog
     from app.models.subscription import SchoolSubscription, SubscriptionPayment
+    from app.models.invoice import Invoice
 
 
 class School(Base, TimestampMixin):
@@ -37,6 +38,15 @@ class School(Base, TimestampMixin):
     term_start_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     term_end_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
+    # Variable per-student term billing fee (stored in kobo: e.g. 50,000 kobo = ₦500, 100,000 kobo = ₦1,000)
+    fee_per_student_kobo: Mapped[int] = mapped_column(Integer, default=50000, nullable=False)
+
+    # Student capacity indication on platform admin (optional quota/target, e.g. 250, 500, 1000)
+    student_capacity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=None)
+
+    # Per-school configurable dashboard greeting (e.g. "Hello", "Hi", "Assalamu Alaikum Wa rahmatullah")
+    greeting: Mapped[Optional[str]] = mapped_column(String(120), default="Hello", nullable=True)
+
     # Relationships
     users: Mapped[List["User"]] = relationship(
         "User", back_populates="school", cascade="all, delete-orphan"
@@ -47,6 +57,9 @@ class School(Base, TimestampMixin):
     class_groups: Mapped[List["ClassGroup"]] = relationship(
         "ClassGroup", back_populates="school", cascade="all, delete-orphan"
     )
+    sections: Mapped[List["SchoolSection"]] = relationship(
+        "SchoolSection", back_populates="school", cascade="all, delete-orphan"
+    )
     qr_passes: Mapped[List["QRPass"]] = relationship(
         "QRPass", back_populates="school", cascade="all, delete-orphan"
     )
@@ -56,9 +69,6 @@ class School(Base, TimestampMixin):
     pickup_records: Mapped[List["PickupRecord"]] = relationship(
         "PickupRecord", back_populates="school", cascade="all, delete-orphan"
     )
-    audit_logs: Mapped[List["AuditLog"]] = relationship(
-        "AuditLog", back_populates="school", cascade="all, delete-orphan"
-    )
     settings: Mapped[List["SchoolSetting"]] = relationship(
         "SchoolSetting", back_populates="school", cascade="all, delete-orphan"
     )
@@ -67,6 +77,9 @@ class School(Base, TimestampMixin):
     )
     payments: Mapped[List["SubscriptionPayment"]] = relationship(
         "SubscriptionPayment", back_populates="school", cascade="all, delete-orphan"
+    )
+    invoices: Mapped[List["Invoice"]] = relationship(
+        "Invoice", back_populates="school", cascade="all, delete-orphan", order_by="desc(Invoice.id)"
     )
 
     @property
@@ -82,7 +95,7 @@ class School(Base, TimestampMixin):
             status_val = self.subscription.status.value if hasattr(self.subscription.status, "value") else str(self.subscription.status)
             if status_val in ["SUSPENDED", "CANCELLED", "PAST_DUE"]:
                 return False
-            if self.subscription.is_expired:
+            if self.subscription.is_expired or self.subscription.is_period_ended:
                 return False
         return True
 
@@ -96,7 +109,11 @@ class School(Base, TimestampMixin):
         """True if the end of the school's subscription period has been reached."""
         if not self.subscription:
             return True
-        return self.subscription.is_period_ended
+        if self.subscription.is_period_ended:
+            return True
+        if not self.subscription.expires_at and self.term_end_date:
+            return today_lagos() >= self.term_end_date
+        return False
 
     @property
     def end_of_period_reached(self) -> bool:
@@ -128,6 +145,89 @@ class School(Base, TimestampMixin):
         term = self.current_term or "First Term"
         session = self.academic_session or "2026/2027"
         return f"{term} ({session})"
+
+    @property
+    def display_greeting(self) -> str:
+        """Per-school dashboard greeting fallback ('Hello' if unset or blank)."""
+        g = (self.greeting or "").strip().rstrip(",!")
+        return g if g else "Hello"
+
+    @property
+    def fee_per_student_naira(self) -> float:
+        """Configured variable fee per student per term in Naira (e.g. 500.0 or 1000.0)."""
+        return (self.fee_per_student_kobo or 50000) / 100.0
+
+    @property
+    def active_students_count(self) -> int:
+        """Live count of currently registered active students for dynamic enrollment billing."""
+        if "students" in self.__dict__ and self.__dict__["students"] is not None:
+            return sum(1 for s in self.__dict__["students"] if getattr(s, "is_active", True))
+        try:
+            from sqlalchemy import func
+            from sqlalchemy.orm import object_session
+            from app.models.student import Student
+            session = object_session(self)
+            if session and session.is_active and self.id:
+                return session.query(func.count(Student.id)).filter(
+                    Student.school_id == self.id,
+                    Student.is_active == True
+                ).scalar() or 0
+        except Exception:
+            pass
+        if hasattr(self, "students") and self.students is not None:
+            return sum(1 for s in self.students if getattr(s, "is_active", True))
+        return 0
+
+    @property
+    def total_students_count(self) -> int:
+        """Count of all registered students."""
+        if "students" in self.__dict__ and self.__dict__["students"] is not None:
+            return len(self.__dict__["students"])
+        try:
+            from sqlalchemy import func
+            from sqlalchemy.orm import object_session
+            from app.models.student import Student
+            session = object_session(self)
+            if session and session.is_active and self.id:
+                return session.query(func.count(Student.id)).filter(
+                    Student.school_id == self.id
+                ).scalar() or 0
+        except Exception:
+            pass
+        if hasattr(self, "students") and self.students is not None:
+            return len(self.students)
+        return 0
+
+    @property
+    def capacity_display(self) -> str:
+        """Human-readable capacity indication."""
+        if self.student_capacity and self.student_capacity > 0:
+            return f"{self.active_students_count} / {self.student_capacity} students"
+        return f"{self.active_students_count} students (Flexible)"
+
+    @property
+    def capacity_indicator(self) -> str:
+        """Capacity status indication for platform admin."""
+        if self.student_capacity and self.student_capacity > 0:
+            return f"{self.active_students_count}/{self.student_capacity}"
+        return f"{self.active_students_count}"
+
+    @property
+    def capacity_percent(self) -> int:
+        """Percentage of student capacity used."""
+        if self.student_capacity and self.student_capacity > 0:
+            return min(100, int((self.active_students_count / self.student_capacity) * 100))
+        return 0
+
+    @property
+    def current_term_bill_kobo(self) -> int:
+        """Dynamic term bill in kobo = live active registered students * specified fee per student."""
+        return self.active_students_count * (self.fee_per_student_kobo or 50000)
+
+    @property
+    def current_term_bill_naira(self) -> float:
+        """Dynamic term bill in Naira = live active registered students * specified fee per student."""
+        return round(self.current_term_bill_kobo / 100.0, 2)
 
     def __repr__(self) -> str:
         return f"<School id={self.id} code='{self.code}' name='{self.name}'>"

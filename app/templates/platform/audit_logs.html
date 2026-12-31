@@ -74,7 +74,7 @@
             <table class="table table-modern table-hover align-middle mb-0">
                 <thead>
                     <tr>
-                        <th>Timestamp (UTC)</th>
+                        <th>Timestamp (Africa/Lagos)</th>
                         <th>Institution</th>
                         <th>Event Type</th>
                         <th>Actor</th>
@@ -94,7 +94,7 @@
                         data-target="{{ ((l.target_type ~ ':' ~ l.target_id) or '')|lower }}"
                         data-ip="{{ (l.ip_address or '')|lower }}"
                         data-details="{{ (l.details_json or '')|lower }}">
-                        <td class="small text-muted">{{ l.created_at.strftime('%Y-%m-%d %H:%M:%S') if l.created_at else '' }}</td>
+                        <td class="small text-muted">{{ l.created_at | lagos_time('%Y-%m-%d %H:%M:%S') if l.created_at else '' }}</td>
                         <td>
                             {% if l.school %}
                             <span class="badge bg-light text-dark border font-monospace">{{ l.school.code }}</span>

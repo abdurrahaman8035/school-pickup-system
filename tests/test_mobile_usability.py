@@ -98,9 +98,13 @@ def test_sidebar_responsive_menu_and_black_menu_text(client: TestClient):
     assert "main-content-wrapper" in admin_text
     assert "stat-card" in admin_text
 
-    # Verify brand logo is SchoolPass and zero SaaS text
-    assert "SchoolPass" in admin_text
+    # Verify brand logo is SafePik and zero SaaS text
+    assert "SafePik" in admin_text
     assert "SaaS" not in admin_text
+
+    # Verify school brand/logo title is displayed on mobile offcanvas header instead of SafePik
+    assert "Greenwood Academy" in admin_text
+    assert "School Admin Portal" in admin_text
 
     # Test Staff Dashboard
     client.get("/auth/logout")
@@ -113,8 +117,22 @@ def test_sidebar_responsive_menu_and_black_menu_text(client: TestClient):
     assert 'id="sidebarResponsiveMenu"' in staff_resp.text
     assert "color: #000000 !important;" in staff_resp.text
     assert "SaaS" not in staff_resp.text
+    assert "Greenwood Academy" in staff_resp.text
+    assert "Staff Portal" in staff_resp.text
 
-    # Test Super Admin Platform Dashboard
+    # Test Parent Dashboard
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+    )
+    parent_resp = client.get("/parent/dashboard")
+    assert parent_resp.status_code == 200
+    assert 'id="sidebarResponsiveMenu"' in parent_resp.text
+    assert "Greenwood Academy" in parent_resp.text
+    assert "Parent &amp; Guardian Portal" in parent_resp.text or "Parent & Guardian Portal" in parent_resp.text
+
+    # Test Super Admin Platform Dashboard (Super Admin uses SafePik Platform Administration)
     client.get("/auth/logout")
     client.post(
         "/auth/login",
@@ -125,6 +143,7 @@ def test_sidebar_responsive_menu_and_black_menu_text(client: TestClient):
     assert 'id="sidebarResponsiveMenu"' in platform_resp.text
     assert "color: #000000 !important;" in platform_resp.text
     assert "SaaS" not in platform_resp.text
+    assert "Platform Administration" in platform_resp.text
 
 
 def test_dropoff_and_pickup_no_scroll_and_no_manual_spds_option(client: TestClient):
@@ -231,7 +250,7 @@ def test_schools_dashboards_replace_schoolpass_with_school_name_and_logo(client:
         assert "Greenwood Academy, Lagos" in parent_html
         assert "/static/uploads/logos/greenwood_crest.png" in parent_html
 
-        # 4. Platform Super Admin (Not a school dashboard - retains platform brand SchoolPass)
+        # 4. Platform Super Admin (Not a school dashboard - retains platform brand SafePik)
         client.get("/auth/logout")
         client.post(
             "/auth/login",
@@ -240,7 +259,7 @@ def test_schools_dashboards_replace_schoolpass_with_school_name_and_logo(client:
         plat_resp = client.get("/platform/dashboard")
         assert plat_resp.status_code == 200
         plat_html = plat_resp.text
-        assert "SchoolPass" in plat_html
+        assert "SafePik" in plat_html
         assert "bi-shield-check" in plat_html
 
     finally:
@@ -250,4 +269,159 @@ def test_schools_dashboards_replace_schoolpass_with_school_name_and_logo(client:
             greenwood2.logo_url = orig_logo
             db2.commit()
         db2.close()
+
+
+def test_parent_dashboard_responsive_design(client: TestClient):
+    """Verify Parent Dashboard responsiveness, mobile nav pills, batch actions grid, and touch targets."""
+    client.post(
+        "/auth/login",
+        json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+    )
+    resp = client.get("/parent/dashboard")
+    assert resp.status_code == 200
+    html = resp.text
+
+    # Mobile viewport metadata
+    assert 'name="viewport"' in html
+    assert "width=device-width" in html
+
+    # Responsive parent styles
+    assert ".parent-nav-pills" in html
+    assert ".parent-welcome-banner" in html
+    assert ".batch-selection-container" in html
+    assert ".child-card" in html
+    assert ".btn-touch" in html
+
+    # Media query breakpoints for mobile devices
+    assert "@media (max-width: 575.98px)" in html
+    assert "@media (max-width: 767.98px)" in html
+
+    # Touch-friendly classes in rendered markup
+    assert "parent-nav-pills" in html
+    assert "parent-welcome-banner" in html
+    assert "child-card" in html
+    assert "child-name-heading" in html
+    assert "child-attendance-badge" in html
+    assert "btn-touch" in html
+
+
+def test_school_logos_properly_fill_image_frames(client: TestClient):
+    """Verify that school logos across all portals use dedicated frames and fill them properly without distortion."""
+    from app.database import SessionLocal
+    from app.models.school import School
+
+    db = SessionLocal()
+    greenwood = db.query(School).filter(School.code == "GWA-LAGOS").first()
+    orig_logo = greenwood.logo_url
+    greenwood.logo_url = "/static/uploads/logos/greenwood_crest.png"
+    db.commit()
+    db.close()
+
+    try:
+        # 1. Login page with school code
+        client.get("/auth/logout")
+        login_resp = client.get("/auth/login/GWA-LAGOS")
+        assert login_resp.status_code == 200
+        login_html = login_resp.text
+        assert "school-logo-frame" in login_html
+        assert "school-logo-img" in login_html
+        assert "object-fit: cover" in login_html
+
+        # 2. School Admin Dashboard
+        client.post(
+            "/auth/login",
+            json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+        )
+        admin_resp = client.get("/admin/dashboard")
+        assert admin_resp.status_code == 200
+        admin_html = admin_resp.text
+        assert "school-logo-frame" in admin_html
+        assert "school-logo-img" in admin_html
+
+        # 3. Staff Hub & Teacher Dashboard
+        client.get("/auth/logout")
+        client.post(
+            "/auth/login",
+            json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+        )
+        staff_resp = client.get("/staff/dashboard")
+        assert staff_resp.status_code == 200
+        assert "school-logo-frame" in staff_resp.text
+        assert "school-logo-img" in staff_resp.text
+
+        teacher_resp = client.get("/staff/teacher-dashboard")
+        assert teacher_resp.status_code == 200
+        assert "school-logo-frame" in teacher_resp.text
+        assert "school-logo-img" in teacher_resp.text
+
+        # 4. Parent Dashboard
+        client.get("/auth/logout")
+        client.post(
+            "/auth/login",
+            json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+        )
+        parent_resp = client.get("/parent/dashboard")
+        assert parent_resp.status_code == 200
+        parent_html = parent_resp.text
+        assert "school-logo-frame" in parent_html
+        assert "school-logo-img" in parent_html
+
+    finally:
+        db2 = SessionLocal()
+        greenwood2 = db2.query(School).filter(School.code == "GWA-LAGOS").first()
+        if greenwood2:
+            greenwood2.logo_url = orig_logo
+            db2.commit()
+        db2.close()
+
+
+def test_qr_dropoff_and_pickup_mobile_responsiveness(client: TestClient):
+    """
+    Verify responsiveness features on QR drop-off and pickup pages:
+    - Staff scanner includes touch-friendly flip camera button, responsive reader clamp, and btn-touch confirmation actions.
+    - Parent QR pass includes responsive container sizing, universal fullscreen styling, and touch-target controls.
+    """
+    # 1. Staff Drop-Off Scanner
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "teacher.ade@greenwood.edu.ng", "password": "Password123!"}
+    )
+    scanner_drop = client.get("/staff/scanner/dropoff")
+    assert scanner_drop.status_code == 200
+    drop_html = scanner_drop.text
+    assert 'id="reader"' in drop_html
+    assert 'id="btnFlipCamera"' in drop_html
+    assert "scanner-touch-control" in drop_html
+    assert 'id="btnConfirmArrival"' in drop_html
+    assert "btn-touch" in drop_html
+
+    # 2. Staff Pick-Up Scanner
+    scanner_pick = client.get("/staff/scanner/pickup")
+    assert scanner_pick.status_code == 200
+    pick_html = scanner_pick.text
+    assert 'id="reader"' in pick_html
+    assert 'id="btnFlipCamera"' in pick_html
+    assert "scanner-touch-control" in pick_html
+    assert 'id="btnConfirmPickup"' in pick_html
+    assert "btn-touch" in pick_html
+
+    # 3. Parent QR Drop-Off & Pickup View
+    client.get("/auth/logout")
+    client.post(
+        "/auth/login",
+        json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+    )
+    parent_qr = client.get("/parent/qr/generate?student_id=1&purpose=DROP_OFF")
+    assert parent_qr.status_code == 200
+    p_html = parent_qr.text
+    assert "qr-container-responsive" in p_html
+    assert "is-fullscreen" in p_html
+    assert "qr-pass-card" in p_html
+    assert 'id="btnFullscreen"' in p_html
+    assert 'id="btnRegeneratePass"' in p_html
+    assert "btn-touch" in p_html
+
+
+
 

@@ -1,0 +1,52 @@
+{
+  "support_email": "support@safepik.ng",
+  "trial_days": 30,
+  "currency": "NGN",
+  "timezone": "Africa/Lagos",
+  "qr_expiry_minutes": 10,
+  "system_announcement": "",
+  "default_term_rate_naira": 2000.0,
+  "bank_name": "Zenith Bank Plc",
+  "account_number": "1012345678",
+  "account_name": "5-Star Technologies Limited",
+  "default_bank_account_id": "acct_1",
+  "bank_accounts": [
+    {
+      "id": "acct_1",
+      "label": "Primary Account",
+      "bank_name": "Zenith Bank Plc",
+      "account_number": "1012345678",
+      "account_name": "5-Star Technologies Limited",
+      "is_default": true
+    },
+    {
+      "id": "acct_mwiucr87_2",
+      "label": "PERSONAL ACCOUNT",
+      "bank_name": "OPAY",
+      "account_number": "8108738035",
+      "account_name": "ABDURRAHAMAN ABDULLAHI",
+      "is_default": false
+    }
+  ],
+  "invoice_company_name": "5-STAR TECHNOLOGIES",
+  "invoice_company_tagline": "",
+  "invoice_company_address": "NO.23 LIFECAMP, AMAC, ABUJA, NIGERIA",
+  "invoice_support_phone": "+234 814 023 7801",
+  "invoice_support_email": "billing@safepik.ng",
+  "invoice_tax_rc_number": "RC: 1894204",
+  "invoice_header_title": "OFFICIAL TERM INVOICE",
+  "invoice_payment_instructions": "Please transfer the exact invoice total amount above to our corporate bank account below. Ensure your School Code and Invoice Number are quoted in the bank transfer narration for automated reconciliation.",
+  "invoice_terms_and_conditions": "Payment is due within 14 calendar days of invoice issuance. SafePik institutional pickup passes, guardian authorization, and gate security services are activated upon bank transfer confirmation.",
+  "invoice_footer_note": "Thank you for choosing SafePik to ensure child pickup accountability and safety across Nigeria.",
+  "invoice_authorized_signatory": "Director of Finance & Corporate Accounts",
+  "invoice_due_days": 14,
+  "invoice_vat_percent": 7.5,
+  "smtp_host": "",
+  "smtp_port": 587,
+  "smtp_user": "",
+  "smtp_password": "",
+  "smtp_use_tls": true,
+  "smtp_use_ssl": false,
+  "email_sender_name": "SafePik Notifications",
+  "email_sender_address": "notifications@safepik.ng"
+}

@@ -1,1 +1,1 @@
-"""Automated test suite for SchoolPass."""
+"""Automated test suite for SafePik."""

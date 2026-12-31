@@ -1,0 +1,539 @@
+{% extends "base.html" %}
+
+{% block title %}SafePik &bull; Saved Offline QR Passes{% endblock %}
+
+{% block extra_head %}
+<style>
+    .qr-vault-card {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        border-radius: 1rem;
+    }
+    .qr-vault-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08) !important;
+    }
+    .qr-vault-frame {
+        cursor: pointer;
+        transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .qr-vault-frame:hover {
+        transform: scale(1.02);
+        border-color: #4f46e5 !important;
+    }
+    .filter-pill.active {
+        background-color: #4f46e5 !important;
+        color: #ffffff !important;
+        border-color: #4f46e5 !important;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container py-3">
+    <!-- Top Hero Card -->
+    <div class="card card-custom border-0 shadow-sm mb-4 overflow-hidden">
+        <div class="card-body p-4" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #ffffff;">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="rounded-4 d-flex align-items-center justify-content-center flex-shrink-0"
+                         style="width: 58px; height: 58px; background: rgba(79, 70, 229, 0.25); border: 1px solid rgba(255,255,255,0.18);">
+                        <i class="bi bi-qr-code-scan fs-3 text-info" id="offlineCenterHeroIcon"></i>
+                    </div>
+                    <div>
+                        <div class="d-flex align-items-center gap-2 mb-1.5 flex-wrap">
+                            <span class="badge rounded-pill px-2.5 py-1 fw-bold d-inline-flex align-items-center gap-1.5" id="offlineCenterStatusBadge" style="background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);">
+                                <span class="pwa-network-dot rounded-circle bg-success d-inline-block" style="width: 8px; height: 8px;"></span>
+                                <span class="pwa-network-label">Online</span>
+                            </span>
+                            <span class="badge bg-primary bg-opacity-25 text-white border border-primary border-opacity-50 rounded-pill px-2.5 py-1 small" id="pwaAutoSyncStatus">
+                                <i class="bi bi-arrow-repeat me-1"></i><span>Auto-Synced</span>
+                            </span>
+                            <span class="badge bg-light bg-opacity-10 text-white border border-light border-opacity-25 rounded-pill px-2.5 py-1 small" id="vaultCountHeaderBadge">
+                                <i class="bi bi-archive-fill me-1"></i><span id="vaultCountText">0 Passes Saved</span>
+                            </span>
+                        </div>
+                        <h4 class="fw-bold text-white mb-1">Saved Offline QR Passes</h4>
+                        <p class="text-white-50 small mb-0">
+                            Present your saved child Drop-Off or Pick-Up QR passes at the school gate even without mobile data. Passes auto-sync whenever you open a page.
+                        </p>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    {% if current_user %}
+                        {% set role_val = current_user.role.value if current_user.role.value is defined else current_user.role|string %}
+                        {% if role_val == 'PARENT' %}
+                        <a href="/parent/dashboard" class="btn btn-light btn-sm fw-bold px-3 py-2 rounded-pill d-inline-flex align-items-center shadow-sm">
+                            <i class="bi bi-house-heart-fill me-1.5 text-primary"></i><span>My Children</span>
+                        </a>
+                        {% elif role_val == 'STAFF' %}
+                        <a href="/staff/dashboard" class="btn btn-light btn-sm fw-bold px-3 py-2 rounded-pill d-inline-flex align-items-center shadow-sm">
+                            <i class="bi bi-speedometer2 me-1.5 text-primary"></i><span>Staff Dashboard</span>
+                        </a>
+                        {% elif role_val == 'SCHOOL_ADMIN' %}
+                        <a href="/admin/dashboard" class="btn btn-light btn-sm fw-bold px-3 py-2 rounded-pill d-inline-flex align-items-center shadow-sm">
+                            <i class="bi bi-speedometer2 me-1.5 text-primary"></i><span>Admin Dashboard</span>
+                        </a>
+                        {% else %}
+                        <a href="/parent/dashboard" class="btn btn-light btn-sm fw-bold px-3 py-2 rounded-pill d-inline-flex align-items-center shadow-sm">
+                            <i class="bi bi-house-door-fill me-1.5 text-primary"></i><span>Dashboard</span>
+                        </a>
+                        {% endif %}
+                    {% else %}
+                    <a href="/auth/login" class="btn btn-light btn-sm fw-bold px-3 py-2 rounded-pill d-inline-flex align-items-center shadow-sm">
+                        <i class="bi bi-box-arrow-in-right me-1.5 text-primary"></i><span>Sign In</span>
+                    </a>
+                    {% endif %}
+                    <button type="button" class="btn btn-primary btn-sm fw-bold px-3 py-2 rounded-pill d-inline-flex align-items-center shadow-sm pwa-install-btn d-none">
+                        <i class="bi bi-download me-1.5"></i><span>Install App</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick How-It-Works Accordion Bar -->
+    <div class="alert alert-info border-0 rounded-4 shadow-xs p-3 mb-4 d-flex align-items-start gap-3">
+        <i class="bi bi-info-circle-fill text-primary fs-4 flex-shrink-0 mt-0.5"></i>
+        <div class="small text-dark flex-grow-1">
+            <strong>How the Offline Vault Works:</strong> When you generate a QR pass on your phone, SafePik securely saves a local offline copy directly in your browser. When arriving at the school gate without mobile data, simply open this page, tap the pass to enlarge it, and let the gate officer scan it!
+        </div>
+    </div>
+
+    <!-- Saved Offline QR Passes (Parent Vault Card) -->
+    <div class="card card-custom border-0 shadow-sm mb-4">
+        <div class="card-header bg-white border-bottom py-3 px-4">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-qr-code-scan text-primary fs-5"></i>
+                    <h6 class="fw-bold mb-0">Saved QR Passes (Offline Vault)</h6>
+                    <span class="badge bg-secondary-subtle text-secondary rounded-pill px-2 py-0.5 small" id="vaultItemCountBadge">0</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-danger btn-sm rounded-pill py-1 px-3 small d-none" id="btnClearSavedPasses" data-bs-toggle="modal" data-bs-target="#confirmClearVaultModal">
+                        <i class="bi bi-trash3 me-1"></i><span>Clear Vault</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Filter & Search Toolbar (Only visible when passes exist) -->
+            <div class="row g-2 align-items-center mt-2 pt-2 border-top d-none" id="vaultToolbar">
+                <div class="col-12 col-md-6 d-flex align-items-center gap-1.5 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0.5 px-3 filter-pill active" data-filter="ALL">
+                        All Passes
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0.5 px-3 filter-pill" data-filter="DROP_OFF">
+                        <i class="bi bi-box-arrow-in-down-right me-1 text-success"></i>Drop-Off
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0.5 px-3 filter-pill" data-filter="PICKUP">
+                        <i class="bi bi-box-arrow-up-right me-1 text-primary"></i>Pick-Up
+                    </button>
+                </div>
+                <div class="col-12 col-md-6">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-light border-end-0 text-muted"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control bg-light border-start-0" id="searchVaultInput" placeholder="Filter by child or class name...">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card-body p-4">
+            <!-- Passes Grid Container -->
+            <div id="savedPassesContainer" class="row g-3">
+                <!-- Dynamically populated or displays #emptyPassesState below -->
+            </div>
+
+            <!-- Empty Vault State -->
+            <div class="col-12 text-center py-5 text-muted" id="emptyPassesState">
+                <div class="rounded-circle bg-light d-inline-flex align-items-center justify-content-center mb-3 shadow-xs" style="width: 74px; height: 74px;">
+                    <i class="bi bi-qr-code fs-1 text-secondary opacity-75"></i>
+                </div>
+                <h5 class="fw-bold text-dark mb-1">No Saved Offline QR Passes Yet</h5>
+                <p class="small text-muted mb-4 mx-auto" style="max-width: 460px;">
+                    Whenever you generate a Drop-Off or Pick-Up QR pass in the Parent Portal, it is automatically saved and synced here for offline gate presentation.
+                </p>
+                <div class="d-flex justify-content-center gap-2 flex-wrap">
+                    {% if current_user %}
+                    <a href="/parent/dashboard" class="btn btn-primary btn-sm rounded-pill px-3.5 py-2 shadow-sm">
+                        <i class="bi bi-arrow-right-circle me-1.5"></i><span>Go to My Children</span>
+                    </a>
+                    {% else %}
+                    <a href="/auth/login" class="btn btn-primary btn-sm rounded-pill px-3.5 py-2 shadow-sm">
+                        <i class="bi bi-box-arrow-in-right me-1.5"></i><span>Sign In to Generate Pass</span>
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Fullscreen / Zoom QR Pass Modal for Gate Presentation -->
+<div class="modal fade" id="fullscreenQRModal" tabindex="-1" aria-labelledby="fullscreenQRModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg text-center overflow-hidden">
+            <div class="modal-header border-bottom py-2.5 px-3 bg-light">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge rounded-pill px-2.5 py-1 fw-bold" id="modalPurposeBadge" style="font-size:0.75rem;">
+                        Pick-Up Pass
+                    </span>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 small">
+                        <i class="bi bi-check-circle-fill me-1"></i>Offline Ready
+                    </span>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4 bg-white">
+                <div class="fw-bold text-dark fs-4 mb-0.5" id="modalStudentName">Student Name</div>
+                <div class="text-muted small mb-3" id="modalClassInfo">Class &bull; School</div>
+
+                <!-- High-contrast QR Display Box -->
+                <div class="p-3 bg-white border border-2 rounded-4 d-inline-block shadow-sm mb-3" style="max-width: 270px;">
+                    <div id="modalQRContainer" class="d-flex align-items-center justify-content-center" style="min-width: 230px; min-height: 230px;">
+                        <!-- QR image or SVG inserted here -->
+                    </div>
+                </div>
+
+                <div class="alert alert-warning py-2 px-3 small rounded-3 mb-0 text-start d-flex align-items-center gap-2">
+                    <i class="bi bi-brightness-high-fill text-warning fs-5 flex-shrink-0"></i>
+                    <span>Please increase your phone screen brightness for fast scanning at the school gate.</span>
+                </div>
+            </div>
+            <div class="modal-footer bg-light border-top py-2.5 px-3 d-flex justify-content-between align-items-center">
+                <span class="text-muted small" id="modalSavedTime">Saved: —</span>
+                <button type="button" class="btn btn-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Confirm Clear Vault Modal -->
+<div class="modal fade" id="confirmClearVaultModal" tabindex="-1" aria-labelledby="confirmClearVaultModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-body p-4 text-center">
+                <div class="rounded-circle bg-danger bg-opacity-10 text-danger d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px;">
+                    <i class="bi bi-trash3-fill fs-3"></i>
+                </div>
+                <h6 class="fw-bold text-dark mb-1">Clear All Saved Passes?</h6>
+                <p class="small text-muted mb-4">
+                    This will remove all offline QR passes stored on this phone. You will need internet access to generate new passes.
+                </p>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm w-50 rounded-pill" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-danger btn-sm w-50 rounded-pill" id="btnConfirmClearAll">Yes, Clear All</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    let currentFilter = "ALL";
+    let searchQuery = "";
+
+    function formatTime(isoStr) {
+        if (!isoStr) return "";
+        try {
+            const d = new Date(isoStr);
+            if (isNaN(d.getTime())) return "";
+            const today = new Date();
+            const isToday = d.toDateString() === today.toDateString();
+            const timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+            if (isToday) {
+                return "Today, " + timeStr;
+            }
+            return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + timeStr;
+        } catch (e) {
+            return "";
+        }
+    }
+
+    function renderSavedPasses() {
+        if (!window.SafePikPWA) return;
+        const allPasses = window.SafePikPWA.getSavedPasses() || [];
+        const container = document.getElementById("savedPassesContainer");
+        const emptyState = document.getElementById("emptyPassesState");
+        const clearBtn = document.getElementById("btnClearSavedPasses");
+        const toolbar = document.getElementById("vaultToolbar");
+        const countBadge = document.getElementById("vaultItemCountBadge");
+        const headerCountText = document.getElementById("vaultCountText");
+
+        if (!container || !emptyState) return;
+
+        // Update counts
+        if (countBadge) countBadge.textContent = String(allPasses.length);
+        if (headerCountText) {
+            headerCountText.textContent = allPasses.length === 1 ? "1 Pass Saved" : allPasses.length + " Passes Saved";
+        }
+
+        if (allPasses.length === 0) {
+            if (clearBtn) clearBtn.classList.add("d-none");
+            if (toolbar) toolbar.classList.add("d-none");
+            emptyState.classList.remove("d-none");
+            container.innerHTML = "";
+            return;
+        }
+
+        emptyState.classList.add("d-none");
+        if (clearBtn) clearBtn.classList.remove("d-none");
+        if (toolbar) toolbar.classList.remove("d-none");
+
+        // Apply purpose filter & search query
+        let filtered = allPasses.filter(function (pass) {
+            const isDropoff = (pass.purpose || "").toUpperCase().includes("DROP");
+            if (currentFilter === "DROP_OFF" && !isDropoff) return false;
+            if (currentFilter === "PICKUP" && isDropoff) return false;
+
+            if (searchQuery.trim()) {
+                const q = searchQuery.trim().toLowerCase();
+                const name = (pass.studentName || "").toLowerCase();
+                const cls = (pass.className || "").toLowerCase();
+                const school = (pass.schoolName || "").toLowerCase();
+                if (!name.includes(q) && !cls.includes(q) && !school.includes(q)) {
+                    return false;
+                }
+            }
+            return true;
+        });
+
+        container.innerHTML = "";
+
+        if (filtered.length === 0) {
+            const noMatchCol = document.createElement("div");
+            noMatchCol.className = "col-12 text-center py-4 text-muted";
+            noMatchCol.innerHTML = `
+                <i class="bi bi-funnel fs-2 text-secondary opacity-50 d-block mb-2"></i>
+                <div class="fw-semibold text-dark">No passes match your search or filter.</div>
+                <button type="button" class="btn btn-link btn-sm text-decoration-none mt-1" id="btnResetFilters">Reset Filters</button>
+            `;
+            container.appendChild(noMatchCol);
+            const resetBtn = document.getElementById("btnResetFilters");
+            if (resetBtn) {
+                resetBtn.addEventListener("click", function() {
+                    currentFilter = "ALL";
+                    searchQuery = "";
+                    const searchInput = document.getElementById("searchVaultInput");
+                    if (searchInput) searchInput.value = "";
+                    document.querySelectorAll(".filter-pill").forEach(p => p.classList.toggle("active", p.getAttribute("data-filter") === "ALL"));
+                    renderSavedPasses();
+                });
+            }
+            return;
+        }
+
+        filtered.forEach(function (pass) {
+            const col = document.createElement("div");
+            col.className = "col-12 col-md-6 col-lg-4";
+            const isDropoff = (pass.purpose || "").toUpperCase().includes("DROP");
+            const badgeClass = isDropoff ? "bg-success" : "bg-primary";
+            const badgeLabel = isDropoff ? "Drop-Off Pass" : "Pick-Up Pass";
+            const badgeIcon = isDropoff ? "bi-box-arrow-in-down-right" : "bi-person-check-fill";
+            const savedTime = formatTime(pass.savedAt);
+
+            const qrHtml = pass.qrDataUri
+                ? `<img src="${pass.qrDataUri}" alt="Offline QR Pass" class="img-fluid" style="width:195px;height:195px;object-fit:contain;">`
+                : (pass.svgMarkup || "");
+
+            const passIdAttr = pass.id || "";
+            const passNameEsc = (pass.studentName || "Student").replace(/"/g, '&quot;');
+            const passClassInfo = pass.className ? pass.className : (pass.admissionNumber ? pass.admissionNumber : "");
+
+            col.innerHTML = `
+                <div class="card border rounded-4 p-3.5 text-center shadow-2xs h-100 bg-white qr-vault-card position-relative">
+                    <!-- Top Card Status Header -->
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="badge ${badgeClass} rounded-pill px-2.5 py-1 fw-bold text-white d-inline-flex align-items-center gap-1" style="font-size:0.72rem;">
+                            <i class="bi ${badgeIcon}"></i> <span>${badgeLabel}</span>
+                        </span>
+                        <div class="d-flex align-items-center gap-1">
+                            <span class="text-muted small" style="font-size:0.75rem;" title="Saved time">
+                                <i class="bi bi-clock me-0.5"></i> ${savedTime}
+                            </span>
+                            <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-1.5 btn-delete-single-pass" data-pass-id="${passIdAttr}" title="Delete this pass from vault">
+                                <i class="bi bi-trash text-muted hover-danger" style="font-size: 0.95rem;"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Student Name & Classroom Information -->
+                    <div class="fw-bold text-dark fs-6 mb-0.5 text-truncate" title="${passNameEsc}">
+                        <i class="bi bi-person-fill text-primary me-1"></i>${passNameEsc}
+                    </div>
+                    ${passClassInfo ? `<div class="small text-muted text-truncate mb-2" style="font-size: 0.75rem;">${passClassInfo}</div>` : `<div class="mb-2"></div>`}
+
+                    <!-- Interactive QR Code Card Frame (Tap to Fullscreen) -->
+                    <div class="p-2 border rounded-3 bg-white d-inline-block mx-auto mb-2 qr-vault-frame shadow-2xs" data-pass-id="${passIdAttr}" title="Tap to enlarge for gate scan">
+                        ${qrHtml}
+                        <div class="small text-primary fw-semibold mt-1" style="font-size: 0.7rem;">
+                            <i class="bi bi-arrows-fullscreen me-1"></i>Tap to Enlarge
+                        </div>
+                    </div>
+
+                    <!-- Offline Status Badge -->
+                    <div class="small text-success fw-semibold mb-3" style="font-size: 0.78rem;">
+                        <i class="bi bi-check-circle-fill me-1"></i> Ready for Offline Gate Scan
+                    </div>
+
+                    <!-- Quick Action Buttons -->
+                    <div class="d-flex gap-1.5 justify-content-center mt-auto pt-2 border-top">
+                        <button type="button" class="btn btn-outline-primary btn-sm rounded-pill py-1 px-2.5 small flex-grow-1 btn-open-modal" data-pass-id="${passIdAttr}">
+                            <i class="bi bi-arrows-fullscreen me-1"></i>Enlarge
+                        </button>
+                        ${pass.qrDataUri ? `
+                        <a href="${pass.qrDataUri}" download="SafePik_QR_${(pass.studentName || 'pass').replace(/\s+/g, '_')}.png" class="btn btn-outline-secondary btn-sm rounded-pill py-1 px-2.5 small" title="Save QR Image to phone gallery">
+                            <i class="bi bi-download"></i>
+                        </a>` : ''}
+                        ${pass.pageUrl ? `
+                        <a href="${pass.pageUrl}" class="btn btn-outline-secondary btn-sm rounded-pill py-1 px-2.5 small" title="Open live pass (requires network)">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </a>` : ''}
+                    </div>
+                </div>
+            `;
+            container.appendChild(col);
+        });
+
+        // Bind interactive events for cards
+        container.querySelectorAll(".qr-vault-frame, .btn-open-modal").forEach(function (trigger) {
+            trigger.addEventListener("click", function () {
+                const passId = this.getAttribute("data-pass-id");
+                openFullscreenModal(passId);
+            });
+        });
+
+        container.querySelectorAll(".btn-delete-single-pass").forEach(function (btn) {
+            btn.addEventListener("click", function (e) {
+                e.stopPropagation();
+                const passId = this.getAttribute("data-pass-id");
+                if (confirm("Remove this pass from your offline vault?")) {
+                    if (window.SafePikPWA) {
+                        window.SafePikPWA.deletePass(passId);
+                        renderSavedPasses();
+                    }
+                }
+            });
+        });
+    }
+
+    function openFullscreenModal(passId) {
+        if (!window.SafePikPWA) return;
+        const passes = window.SafePikPWA.getSavedPasses() || [];
+        const pass = passes.find(p => p.id === passId || String(p.passId) === String(passId));
+        if (!pass) return;
+
+        const isDropoff = (pass.purpose || "").toUpperCase().includes("DROP");
+        const badgeLabel = isDropoff ? "Drop-Off Pass" : "Pick-Up Pass";
+        const badgeClass = isDropoff ? "bg-success text-white" : "bg-primary text-white";
+
+        const badgeEl = document.getElementById("modalPurposeBadge");
+        if (badgeEl) {
+            badgeEl.className = `badge rounded-pill px-2.5 py-1 fw-bold ${badgeClass}`;
+            badgeEl.textContent = badgeLabel;
+        }
+
+        const nameEl = document.getElementById("modalStudentName");
+        if (nameEl) nameEl.textContent = pass.studentName || "Student";
+
+        const classEl = document.getElementById("modalClassInfo");
+        if (classEl) {
+            const parts = [];
+            if (pass.className) parts.push(pass.className);
+            if (pass.admissionNumber) parts.push(pass.admissionNumber);
+            if (pass.schoolName) parts.push(pass.schoolName);
+            classEl.textContent = parts.length ? parts.join(" • ") : "SafePik Gate Pass";
+        }
+
+        const qrContainer = document.getElementById("modalQRContainer");
+        if (qrContainer) {
+            if (pass.qrDataUri) {
+                qrContainer.innerHTML = `<img src="${pass.qrDataUri}" alt="Fullscreen QR Pass" class="img-fluid" style="width:230px;height:230px;object-fit:contain;">`;
+            } else if (pass.svgMarkup) {
+                qrContainer.innerHTML = pass.svgMarkup;
+            }
+        }
+
+        const savedEl = document.getElementById("modalSavedTime");
+        if (savedEl) {
+            savedEl.textContent = "Saved: " + formatTime(pass.savedAt);
+        }
+
+        const modalEl = document.getElementById("fullscreenQRModal");
+        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+            const m = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+            m.show();
+        }
+    }
+
+    // Filter Pills Click
+    document.querySelectorAll(".filter-pill").forEach(function (pill) {
+        pill.addEventListener("click", function () {
+            document.querySelectorAll(".filter-pill").forEach(p => p.classList.remove("active"));
+            this.classList.add("active");
+            currentFilter = this.getAttribute("data-filter") || "ALL";
+            renderSavedPasses();
+        });
+    });
+
+    // Real-time Search Input
+    const searchInput = document.getElementById("searchVaultInput");
+    if (searchInput) {
+        searchInput.addEventListener("input", function () {
+            searchQuery = this.value || "";
+            renderSavedPasses();
+        });
+    }
+
+    // Confirm Clear All Passes
+    const btnConfirmClear = document.getElementById("btnConfirmClearAll");
+    if (btnConfirmClear) {
+        btnConfirmClear.addEventListener("click", function () {
+            if (window.SafePikPWA) {
+                window.SafePikPWA.clearSavedPasses();
+                const modalEl = document.getElementById("confirmClearVaultModal");
+                if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+                    const m = window.bootstrap.Modal.getInstance(modalEl);
+                    if (m) m.hide();
+                }
+                renderSavedPasses();
+            }
+        });
+    }
+
+    // Add Demo Sample Pass button (useful for testing & preview)
+    const btnAddDemo = document.getElementById("btnAddDemoPass");
+    if (btnAddDemo) {
+        btnAddDemo.addEventListener("click", function () {
+            if (!window.SafePikPWA) return;
+            // Generate a sample SVG QR code
+            const sampleSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="185" height="185"><rect width="100" height="100" fill="#ffffff"/><rect x="10" y="10" width="25" height="25" fill="#0f172a"/><rect x="15" y="15" width="15" height="15" fill="#ffffff"/><rect x="18" y="18" width="9" height="9" fill="#0f172a"/><rect x="65" y="10" width="25" height="25" fill="#0f172a"/><rect x="70" y="15" width="15" height="15" fill="#ffffff"/><rect x="73" y="18" width="9" height="9" fill="#0f172a"/><rect x="10" y="65" width="25" height="25" fill="#0f172a"/><rect x="15" y="70" width="15" height="15" fill="#ffffff"/><rect x="18" y="73" width="9" height="9" fill="#0f172a"/><rect x="45" y="20" width="10" height="20" fill="#0f172a"/><rect x="40" y="50" width="20" height="10" fill="#0f172a"/><rect x="55" y="65" width="25" height="20" fill="#0f172a"/></svg>`;
+
+            window.SafePikPWA.savePassToVault({
+                id: "demo_sample_pickup_pass",
+                passId: "DEMO-001",
+                studentName: "Sample Child (Demo)",
+                className: "Primary 2 Gold",
+                admissionNumber: "ADM-SAMPLE-01",
+                schoolName: "Greenwood Academy",
+                purpose: "PICKUP",
+                svgMarkup: sampleSvg,
+                expiresAt: new Date(Date.now() + 600 * 1000).toISOString(),
+                pageUrl: "/parent/dashboard"
+            });
+            renderSavedPasses();
+        });
+    }
+
+    // Listen for sync events
+    window.addEventListener("safepik:passes-synced", function () {
+        renderSavedPasses();
+    });
+
+    // Initial render
+    renderSavedPasses();
+});
+</script>
+{% endblock %}

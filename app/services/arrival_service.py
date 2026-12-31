@@ -4,15 +4,16 @@ from datetime import date, datetime, timezone
 import json
 from typing import Optional, List, Dict, Any, Union
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy import func
+from sqlalchemy.orm import Session, joinedload
 from sqlalchemy.exc import IntegrityError
 
 from app.models.attendance import ArrivalRecord, ArrivalStatus
 from app.models.student import Student
 from app.models.qr_pass import QRPass, QRPassStatus
-from app.models.audit import AuditLog
 from app.models.user import User
 from app.services.qr_service import QRService
+from app.timezone import format_lagos, today_lagos
 
 
 class ArrivalService:
@@ -32,7 +33,7 @@ class ArrivalService:
         Record a student arrival at the school gate.
         Enforces strict duplicate prevention per calendar day and school tenant boundary.
         """
-        today = date.today()
+        today = today_lagos()
 
         # 1. Verify student exists in this school (supports lookup by integer ID or admission number)
         student = None
@@ -74,7 +75,7 @@ class ArrivalService:
             if status_str == ArrivalStatus.ON_CAMPUS.value:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Student {student.full_name} is already checked in on campus today (arrived at {existing.arrival_time.strftime('%H:%M')})."
+                    detail=f"Student {student.full_name} is already checked in on campus today (arrived at {format_lagos(existing.arrival_time, '%H:%M')})."
                 )
             elif status_str == ArrivalStatus.PICKED_UP.value:
                 raise HTTPException(
@@ -83,13 +84,13 @@ class ArrivalService:
                 )
 
         # 3. If a QR pass was used, consume it and verify it belongs to this student and school
+        qr_pass = None
         if qr_pass_id:
             qr_pass = db.query(QRPass).filter(
                 QRPass.id == qr_pass_id,
-                QRPass.school_id == school_id,
-                QRPass.student_id == student_id
+                QRPass.school_id == school_id
             ).first()
-            if not qr_pass:
+            if not qr_pass or student_id not in qr_pass.all_student_ids:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Invalid QR pass or pass does not match this student."
@@ -102,7 +103,7 @@ class ArrivalService:
                 )
             QRService.consume_pass(db, qr_pass.id, staff_user_id)
 
-        # 4. Create new ArrivalRecord
+        # 4. Create new ArrivalRecord for primary student
         arrival = ArrivalRecord(
             school_id=school_id,
             student_id=student.id,
@@ -115,6 +116,29 @@ class ArrivalService:
         )
         db.add(arrival)
 
+        # Also record arrival for all additional siblings included in this multi-child pass
+        if qr_pass and qr_pass.additional_student_ids:
+            for sibling_id in qr_pass.all_student_ids:
+                if sibling_id == student.id:
+                    continue
+                sibling_existing = db.query(ArrivalRecord).filter(
+                    ArrivalRecord.school_id == school_id,
+                    ArrivalRecord.student_id == sibling_id,
+                    ArrivalRecord.arrival_date == today
+                ).first()
+                if not sibling_existing:
+                    sib_arrival = ArrivalRecord(
+                        school_id=school_id,
+                        student_id=sibling_id,
+                        arrival_date=today,
+                        arrival_time=datetime.now(timezone.utc),
+                        staff_id=staff_user_id,
+                        qr_pass_id=qr_pass_id,
+                        status=ArrivalStatus.ON_CAMPUS,
+                        notes=notes
+                    )
+                    db.add(sib_arrival)
+
         try:
             db.flush()
         except IntegrityError:
@@ -124,29 +148,6 @@ class ArrivalService:
                 detail=f"Concurrent arrival recorded for {student.full_name}. Duplicate entry prevented."
             )
 
-        # 5. Audit Log
-        staff_user = db.query(User).filter(User.id == staff_user_id).first()
-        staff_name = staff_user.full_name if staff_user else f"Staff #{staff_user_id}"
-        event_name = "ARRIVAL_QR_CONFIRMED" if qr_pass_id else "ARRIVAL_MANUAL_CONFIRMED"
-
-        audit_entry = AuditLog(
-            school_id=school_id,
-            actor_user_id=staff_user_id,
-            event_type=event_name,
-            target_type="Student",
-            target_id=str(student.id),
-            ip_address=client_ip or "127.0.0.1",
-            details_json=json.dumps({
-                "student_name": student.full_name,
-                "admission_number": student.admission_number,
-                "arrival_id": arrival.id,
-                "arrival_date": str(today),
-                "staff_name": staff_name,
-                "qr_pass_id": qr_pass_id,
-                "notes": notes
-            })
-        )
-        db.add(audit_entry)
         db.commit()
         db.refresh(arrival)
         return arrival
@@ -158,9 +159,14 @@ class ArrivalService:
         limit: int = 50
     ) -> List[ArrivalRecord]:
         """Fetch all arrivals for today in this school."""
-        today = date.today()
+        today = today_lagos()
         return (
             db.query(ArrivalRecord)
+            .options(
+                joinedload(ArrivalRecord.student).joinedload(Student.class_group),
+                joinedload(ArrivalRecord.staff),
+                joinedload(ArrivalRecord.pickup_record)
+            )
             .filter(
                 ArrivalRecord.school_id == school_id,
                 ArrivalRecord.arrival_date == today
@@ -176,27 +182,34 @@ class ArrivalService:
         school_id: int
     ) -> Dict[str, Any]:
         """Calculate real-time gate metrics for today."""
-        today = date.today()
+        today = today_lagos()
 
-        total_enrolled = db.query(Student).filter(
+        total_enrolled = db.query(func.count(Student.id)).filter(
             Student.school_id == school_id,
             Student.is_active == True
-        ).count()
+        ).scalar() or 0
 
-        arrivals_today = db.query(ArrivalRecord).filter(
-            ArrivalRecord.school_id == school_id,
-            ArrivalRecord.arrival_date == today
-        ).all()
+        status_rows = (
+            db.query(ArrivalRecord.status, func.count(ArrivalRecord.id))
+            .filter(
+                ArrivalRecord.school_id == school_id,
+                ArrivalRecord.arrival_date == today
+            )
+            .group_by(ArrivalRecord.status)
+            .all()
+        )
 
-        total_arrived = len(arrivals_today)
-        on_campus_count = sum(
-            1 for a in arrivals_today
-            if (a.status.value if hasattr(a.status, "value") else str(a.status)) == ArrivalStatus.ON_CAMPUS.value
-        )
-        picked_up_count = sum(
-            1 for a in arrivals_today
-            if (a.status.value if hasattr(a.status, "value") else str(a.status)) == ArrivalStatus.PICKED_UP.value
-        )
+        total_arrived = 0
+        on_campus_count = 0
+        picked_up_count = 0
+        for row_status, cnt in status_rows:
+            status_val = row_status.value if hasattr(row_status, "value") else str(row_status)
+            total_arrived += cnt
+            if status_val == ArrivalStatus.ON_CAMPUS.value:
+                on_campus_count += cnt
+            elif status_val == ArrivalStatus.PICKED_UP.value:
+                picked_up_count += cnt
+
         not_arrived_count = max(0, total_enrolled - total_arrived)
 
         return {

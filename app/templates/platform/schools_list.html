@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Manage Schools &bull; SchoolPass Platform{% endblock %}
+{% block title %}Manage Schools &bull; SafePik Platform{% endblock %}
 
 {% block content %}
 <div class="container-fluid px-0">
@@ -87,8 +87,8 @@
                     <tr>
                         <th>School Name & Code</th>
                         <th>Contact Email & Phone</th>
-                        <th>Plan & Status</th>
-                        <th class="text-center">Students</th>
+                        <th>License & Status</th>
+                        <th class="text-center">Students / Capacity</th>
                         <th class="text-center">Staff</th>
                         <th>Status</th>
                         <th class="text-end">Actions</th>
@@ -104,8 +104,8 @@
                         <td>
                             <div class="d-flex align-items-center gap-3">
                                 {% if s.logo_url %}
-                                <div class="rounded-3 border p-1 bg-white shadow-sm d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px;">
-                                    <img src="{{ s.logo_url }}" alt="{{ s.name }} Logo" style="max-height: 34px; max-width: 34px; object-fit: contain;">
+                                <div class="school-logo-frame rounded-3 border bg-white shadow-sm flex-shrink-0" style="width: 42px; height: 42px;">
+                                    <img src="{{ s.logo_url }}" alt="{{ s.name }} Logo" class="school-logo-img">
                                 </div>
                                 {% else %}
                                 <div class="rounded-3 text-white fw-bold d-flex align-items-center justify-content-center shadow-sm flex-shrink-0" style="width: 42px; height: 42px; background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); font-size: 1rem;">
@@ -114,7 +114,10 @@
                                 {% endif %}
                                 <div>
                                     <div class="fw-bold text-dark fs-6">{{ s.name }}</div>
-                                    <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.75rem;">{{ s.code }}</span>
+                                    <div class="d-flex align-items-center gap-1.5 flex-wrap">
+                                        <span class="badge bg-light text-dark border font-monospace" style="font-size: 0.75rem;">{{ s.code }}</span>
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.72rem;" title="Dashboard Greeting"><i class="bi bi-chat-quote me-1"></i>{{ s.greeting }}</span>
+                                    </div>
                                 </div>
                             </div>
                         </td>
@@ -125,11 +128,37 @@
                             {% endif %}
                         </td>
                         <td>
-                            <span class="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">{{ s.plan_name }}</span>
-                            <div class="small text-muted mt-0.5">{{ s.subscription_status }}</div>
+                            {% if s.subscription_status == 'TRIAL' %}
+                            <span class="badge bg-info-subtle text-info border border-info-subtle px-2 py-1">
+                                <i class="bi bi-gift me-1"></i>Free Trial
+                            </span>
+                            <div class="small text-muted mt-0.5 font-monospace" style="font-size: 0.72rem;">
+                                {{ s.subscription_starts_at_formatted }} &ndash; {{ s.subscription_expires_at_formatted }}
+                            </div>
+                            {% else %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                                <i class="bi bi-check-circle me-1"></i>Paid Subscription
+                            </span>
+                            <div class="small text-muted mt-0.5" style="font-size: 0.72rem;">
+                                ₦{{ "{:,.0f}".format(s.fee_per_student_naira) }}/child &bull; <span class="font-monospace">{{ s.subscription_starts_at_formatted }} &ndash; {{ s.subscription_expires_at_formatted }}</span>
+                            </div>
+                            {% endif %}
                         </td>
                         <td class="text-center">
-                            <span class="badge bg-light text-dark border px-2.5 py-1.5 fw-semibold">{{ s.student_count }}</span>
+                            <div class="d-inline-flex flex-column align-items-center">
+                                <span class="badge bg-light text-dark border px-2.5 py-1 fw-bold font-monospace">
+                                    {{ s.student_count }}{% if s.student_capacity %} / {{ s.student_capacity }}{% endif %}
+                                </span>
+                                {% if s.student_capacity and s.student_capacity > 0 %}
+                                {% set pct = [100, ((s.student_count / s.student_capacity) * 100)|int]|min %}
+                                <div class="progress mt-1" style="height: 4px; width: 64px;">
+                                    <div class="progress-bar {% if pct >= 90 %}bg-danger{% elif pct >= 70 %}bg-warning{% else %}bg-primary{% endif %}" style="width: {{ pct }}%;"></div>
+                                </div>
+                                <span class="text-muted" style="font-size: 0.65rem;">{{ pct }}% capacity</span>
+                                {% else %}
+                                <span class="text-muted" style="font-size: 0.65rem;">Flexible Cap</span>
+                                {% endif %}
+                            </div>
                         </td>
                         <td class="text-center">
                             <span class="badge bg-light text-dark border px-2.5 py-1.5 fw-semibold">{{ s.staff_count }}</span>
@@ -147,6 +176,9 @@
                         </td>
                         <td class="text-end">
                             <div class="d-inline-flex gap-1.5">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" title="Set Dashboard Greeting" onclick="openListGreetingModal({{ s.id }}, {{ s.name|tojson }}, {{ s.greeting|tojson }})">
+                                    <i class="bi bi-chat-quote"></i>
+                                </button>
                                 <a href="/platform/schools/{{ s.id }}" class="btn btn-sm btn-outline-primary" title="View Details & Settings">
                                     <i class="bi bi-sliders me-1"></i>Manage
                                 </a>
@@ -269,5 +301,51 @@
 
         filterSchoolsLive();
     });
+
+    function openListGreetingModal(schoolId, schoolName, currentGreeting) {
+        document.getElementById('listGreetingForm').action = '/platform/schools/' + schoolId + '/greeting';
+        document.getElementById('listGreetingSchoolName').textContent = schoolName;
+        document.getElementById('listModalGreetingInput').value = currentGreeting || 'Hello';
+        const modalEl = document.getElementById('listSchoolGreetingModal');
+        if (window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    }
 </script>
+
+<!-- Modal: Quick Dashboard Greeting Setting -->
+<div class="modal fade" id="listSchoolGreetingModal" tabindex="-1" aria-labelledby="listSchoolGreetingModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="listSchoolGreetingModalLabel">
+                    <i class="bi bi-chat-quote text-primary me-2"></i>Dashboard Greeting Setting
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" id="listGreetingForm" action="">
+                <input type="hidden" name="next_url" value="/platform/schools">
+                <div class="modal-body">
+                    <p class="small text-muted mb-2">
+                        Configure the dashboard greeting for <strong id="listGreetingSchoolName"></strong>:
+                    </p>
+                    <label for="listModalGreetingInput" class="form-label small fw-semibold text-muted text-uppercase">Greeting Phrase</label>
+                    <input type="text" class="form-control" id="listModalGreetingInput" name="greeting" maxlength="120" required placeholder="e.g. Hello, Hi, Assalamu Alaikum Wa rahmatullah">
+                    <div class="d-flex flex-wrap gap-1.5 mt-2.5">
+                        <span class="small text-muted me-1 align-self-center">Presets:</span>
+                        {% for preset in ['Hello', 'Hi', 'Assalamu Alaikum Wa rahmatullah', 'Welcome'] %}
+                        <button type="button" class="btn btn-outline-secondary btn-xs py-0.5 px-2 rounded-pill small" onclick="document.getElementById('listModalGreetingInput').value = this.dataset.val;" data-val="{{ preset }}">{{ preset }}</button>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-check2-circle me-1.5"></i>Save Greeting
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endblock extra_scripts %}

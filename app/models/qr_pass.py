@@ -46,6 +46,8 @@ class QRPass(Base, TimestampMixin):
     student_id: Mapped[int] = mapped_column(
         ForeignKey("students.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    # Comma-separated additional student IDs for multi-child batch passes (e.g. "2,3")
+    additional_student_ids: Mapped[Optional[str]] = mapped_column(String(255), nullable=True, default=None)
     purpose: Mapped[QRPassPurpose] = mapped_column(String(50), index=True, nullable=False)
     
     # Cryptographic hash (SHA-256) of the bearer token; raw token is NEVER stored in database
@@ -67,6 +69,19 @@ class QRPass(Base, TimestampMixin):
     parent: Mapped["ParentProfile"] = relationship("ParentProfile", back_populates="qr_passes")
     student: Mapped["Student"] = relationship("Student", back_populates="qr_passes")
     used_by_staff: Mapped[Optional["User"]] = relationship("User", foreign_keys=[used_by_staff_id])
+
+    @property
+    def all_student_ids(self) -> list[int]:
+        """Return canonical list of all student IDs associated with this pass."""
+        ids = [self.student_id]
+        if self.additional_student_ids:
+            for s in self.additional_student_ids.split(","):
+                s_clean = s.strip()
+                if s_clean.isdigit():
+                    sid = int(s_clean)
+                    if sid not in ids:
+                        ids.append(sid)
+        return ids
 
     def is_valid_now(self, now: Optional[datetime] = None) -> bool:
         """Check if pass is active and within expiration time."""

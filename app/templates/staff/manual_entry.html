@@ -92,9 +92,13 @@
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                         <!-- Student Identity -->
                         <div class="d-flex align-items-center gap-3">
-                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center shadow-sm" style="width: 40px; height: 40px; font-size: 0.95rem;">
+                            {% if s.photo_url %}
+                            <img src="{{ s.photo_url }}" alt="{{ s.full_name }}" class="rounded-circle border shadow-sm flex-shrink-0" style="width: 40px; height: 40px; object-fit: cover;">
+                            {% else %}
+                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center shadow-sm flex-shrink-0" style="width: 40px; height: 40px; font-size: 0.95rem;">
                                 {{ s.first_name[0] if s.first_name else 'S' }}
                             </div>
+                            {% endif %}
                             <div>
                                 <div class="d-flex align-items-center gap-2 mb-0.5">
                                     <h6 class="fw-bold mb-0 text-dark">{{ s.full_name }}</h6>
@@ -154,10 +158,10 @@
                 </button>
             </div>
 
-            <!-- Audit Notice -->
+            <!-- Gate Compliance Notice -->
             <div class="alert alert-light border small text-muted rounded-3 mb-0">
                 <i class="bi bi-shield-lock-fill text-primary me-1"></i>
-                <strong>Audit Compliance:</strong> Every manual gate entry or child release is permanently recorded with your operator ID (<code>{{ current_user.email }}</code>) and requires an explanatory note.
+                <strong>Gate Compliance:</strong> Every manual gate entry or child release is permanently recorded with your operator ID (<code>{{ current_user.email }}</code>) and requires an explanatory note.
             </div>
         </div>
     </div>
@@ -220,7 +224,7 @@
                     </div>
 
                     <textarea id="arrivalNotes" class="form-control" rows="2" placeholder="Select an option above or type reason / observation notes..."></textarea>
-                    <div class="form-text small">Select a reason above or type custom notes. Recorded in the security audit trail.</div>
+                    <div class="form-text small">Select a reason above or type custom notes. Recorded in verified gate operations history.</div>
                 </div>
                 <div id="arrivalErrorAlert" class="alert alert-danger small d-none mb-0"></div>
             </div>
@@ -280,6 +284,22 @@
                     <select id="guardianSelect" class="form-select">
                         <option value="">-- Choose verified guardian present at gate --</option>
                     </select>
+                    <!-- Guardian Visual Card Preview -->
+                    <div id="manualGuardianPreview" class="card border-primary bg-primary bg-opacity-10 p-2.5 mt-2 d-none">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="flex-shrink-0">
+                                <img id="manualGuardianPhoto" src="" alt="Guardian Photo" class="rounded-circle border border-2 border-primary shadow-sm d-none" style="width: 52px; height: 52px; object-fit: cover;">
+                                <div id="manualGuardianAvatar" class="rounded-circle bg-primary bg-opacity-25 text-primary d-flex align-items-center justify-content-center shadow-sm" style="width: 52px; height: 52px;">
+                                    <i class="bi bi-person-bounding-box fs-4"></i>
+                                </div>
+                            </div>
+                            <div class="overflow-hidden">
+                                <div class="fw-bold text-dark fs-6 text-truncate" id="manualGuardianName"></div>
+                                <div class="small text-muted" id="manualGuardianRel"></div>
+                                <div class="small text-success fw-semibold"><i class="bi bi-shield-check me-1"></i>Authorized Pickup Collector</div>
+                            </div>
+                        </div>
+                    </div>
                     <div class="form-text small" id="noGuardiansWarning" style="display: none;">
                         <span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>No authorized pickup guardians found. Use Emergency Override if authorized by administrator.</span>
                     </div>
@@ -442,6 +462,40 @@
         var overrideCollectorPhone = document.getElementById('overrideCollectorPhone');
         var overrideReason = document.getElementById('overrideReason');
         var overrideReasonPreset = document.getElementById('overrideReasonPreset');
+        var currentReleaseGuardians = [];
+        var manualGuardianPreview = document.getElementById('manualGuardianPreview');
+        var manualGuardianPhoto = document.getElementById('manualGuardianPhoto');
+        var manualGuardianAvatar = document.getElementById('manualGuardianAvatar');
+        var manualGuardianName = document.getElementById('manualGuardianName');
+        var manualGuardianRel = document.getElementById('manualGuardianRel');
+
+        function updateGuardianPreview() {
+            if (!guardianSelect) return;
+            var val = guardianSelect.value;
+            if (!val) {
+                if (manualGuardianPreview) manualGuardianPreview.classList.add('d-none');
+                return;
+            }
+            var found = currentReleaseGuardians.find(function(g) { return String(g.parent_profile_id) === String(val); });
+            if (found && manualGuardianPreview) {
+                manualGuardianName.textContent = found.name;
+                manualGuardianRel.textContent = found.relationship + (found.phone ? ' \u2022 ' + found.phone : '');
+                if (found.photo_url) {
+                    manualGuardianPhoto.src = found.photo_url;
+                    manualGuardianPhoto.classList.remove('d-none');
+                    manualGuardianAvatar.classList.add('d-none');
+                } else {
+                    manualGuardianPhoto.src = '';
+                    manualGuardianPhoto.classList.add('d-none');
+                    manualGuardianAvatar.classList.remove('d-none');
+                }
+                manualGuardianPreview.classList.remove('d-none');
+            }
+        }
+
+        if (guardianSelect) {
+            guardianSelect.addEventListener('change', updateGuardianPreview);
+        }
         var overrideChips = Array.from(document.querySelectorAll('.override-chip'));
 
         var currentStatusFilter = 'all';
@@ -701,7 +755,7 @@
             var notes = arrivalNotes.value.trim();
 
             if (!notes) {
-                arrivalErrorAlert.textContent = 'Please select a reason or enter observation notes for audit compliance.';
+                arrivalErrorAlert.textContent = 'Please select a reason or enter observation notes for gate compliance.';
                 arrivalErrorAlert.classList.remove('d-none');
                 arrivalNotes.focus();
                 return;
@@ -787,6 +841,8 @@
                 try {
                     guardians = JSON.parse(guardiansJson);
                 } catch(e) { guardians = []; }
+                currentReleaseGuardians = guardians;
+                if (manualGuardianPreview) manualGuardianPreview.classList.add('d-none');
 
                 if (guardians && guardians.length > 0) {
                     guardians.forEach(function(g) {
@@ -797,6 +853,10 @@
                     });
                     noGuardiansWarning.style.display = 'none';
                     guardianSelect.disabled = false;
+                    if (guardians.length === 1) {
+                        guardianSelect.value = guardians[0].parent_profile_id;
+                        updateGuardianPreview();
+                    }
                 } else {
                     noGuardiansWarning.style.display = 'block';
                     guardianSelect.disabled = true;

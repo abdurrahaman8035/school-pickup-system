@@ -1,0 +1,352 @@
+{% extends "base.html" %}
+
+{% block title %}Subscription Payments &bull; Platform Control &bull; SafePik{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <!-- Header -->
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-2 border-bottom">
+        <div>
+            <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                <span class="badge-role badge-superadmin d-inline-flex align-items-center">
+                    <i class="bi bi-shield-shaded me-1"></i>Platform Super Admin
+                </span>
+                <span class="text-muted small">Subscription Revenue &amp; Paystack Transaction Auditing</span>
+            </div>
+            <h2 class="h3 fw-bold text-dark mb-0">Subscription Payments Ledger</h2>
+        </div>
+        <div class="mt-3 mt-md-0 d-flex gap-2 flex-wrap">
+            <a href="/platform/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                <i class="bi bi-speedometer2 me-1.5"></i>Dashboard
+            </a>
+            <a href="/platform/plans" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                <i class="bi bi-tag me-1.5"></i>Manage Plans
+            </a>
+        </div>
+    </div>
+
+    <!-- Flash Messages -->
+    {% if success %}
+    <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm" role="alert">
+        <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+        <div>{{ success }}</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+        <div>{{ error }}</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+
+    <!-- 4 KPI Summary Cards -->
+    <div class="row g-2 g-md-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Verified Revenue</span>
+                        <div class="h2 fw-bold text-success mb-0 mt-1">₦{{ "{:,.0f}".format(total_revenue_naira) }}</div>
+                    </div>
+                    <div class="stat-icon bg-success bg-opacity-10 text-success">
+                        <i class="bi bi-cash-stack"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    Across all institution subscriptions
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Verified Transactions</span>
+                        <div class="h2 fw-bold text-dark mb-0 mt-1">{{ total_verified_count }}</div>
+                    </div>
+                    <div class="stat-icon bg-primary bg-opacity-10 text-primary">
+                        <i class="bi bi-shield-check"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    Active paid subscription cycles
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Pending Verification</span>
+                        <div class="h2 fw-bold {% if total_pending_count > 0 %}text-warning{% else %}text-muted{% endif %} mb-0 mt-1">
+                            {{ total_pending_count }}
+                        </div>
+                    </div>
+                    <div class="stat-icon bg-warning bg-opacity-10 text-warning">
+                        <i class="bi bi-clock-history"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    {% if total_pending_count > 0 %}
+                    ₦{{ "{:,.2f}".format(total_pending_naira) }} awaiting confirmation
+                    {% else %}
+                    All transactions reconciled
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Total Records</span>
+                        <div class="h2 fw-bold text-dark mb-0 mt-1">{{ total_records }}</div>
+                    </div>
+                    <div class="stat-icon bg-info bg-opacity-10 text-info">
+                        <i class="bi bi-receipt"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    Across all school institutional accounts
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter & Search Toolbar -->
+    <div class="card card-custom p-3 bg-white mb-4 shadow-sm border">
+        <form method="GET" action="/platform/payments" class="row g-2 align-items-center">
+            <!-- Search Input -->
+            <div class="col-12 col-md-5">
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+                    <input type="text" name="q" class="form-control border-start-0" placeholder="Search reference, school name, or code..." value="{{ search_query }}">
+                </div>
+            </div>
+
+            <!-- School Filter -->
+            <div class="col-6 col-md-3">
+                <select name="school_id" class="form-select" onchange="this.form.submit()">
+                    <option value="">All Schools</option>
+                    {% for sch in schools %}
+                    <option value="{{ sch.id }}" {% if selected_school_id == sch.id %}selected{% endif %}>
+                        {{ sch.name }} ({{ sch.code }})
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Status Filter -->
+            <div class="col-6 col-md-3">
+                <select name="status" class="form-select" onchange="this.form.submit()">
+                    <option value="" {% if selected_status == 'ALL' %}selected{% endif %}>All Statuses</option>
+                    <option value="SUCCESS" {% if selected_status == 'SUCCESS' %}selected{% endif %}>Verified (SUCCESS)</option>
+                    <option value="PENDING" {% if selected_status == 'PENDING' %}selected{% endif %}>Pending Verification</option>
+                    <option value="FAILED" {% if selected_status == 'FAILED' %}selected{% endif %}>Failed</option>
+                </select>
+            </div>
+
+            <!-- Submit & Reset Buttons -->
+            <div class="col-12 col-md-1 d-flex gap-1">
+                <button type="submit" class="btn btn-primary w-100" title="Apply Filters">Filter</button>
+                {% if search_query or selected_school_id or selected_status != 'ALL' %}
+                <a href="/platform/payments" class="btn btn-outline-secondary" title="Reset Filters"><i class="bi bi-x-lg"></i></a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+
+    <!-- Payments Table Card -->
+    <div class="card card-custom shadow-sm border">
+        <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                <i class="bi bi-credit-card-2-front-fill me-2 text-primary"></i>Subscription Payment Records
+            </h5>
+            <span class="badge bg-light text-dark border font-monospace">Showing {{ payments|length }} of {{ total_records }} Records</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-modern table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Reference</th>
+                        <th>School Institution</th>
+                        <th>License &amp; Enrollment</th>
+                        <th>Amount Paid</th>
+                        <th>Timestamp</th>
+                        <th>Verification Status</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in payments %}
+                    <tr>
+                        <td>
+                            <div class="font-monospace fw-bold text-dark small">{{ p.reference }}</div>
+                            <span class="badge bg-light text-secondary border font-monospace mt-0.5" style="font-size: 0.68rem;">ID: #{{ p.id }}</span>
+                        </td>
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                {% if p.school and p.school.logo_url %}
+                                <div class="school-logo-frame rounded-2 border bg-white flex-shrink-0" style="width: 32px; height: 32px;">
+                                    <img src="{{ p.school.logo_url }}" alt="{{ p.school.name }} Logo" class="school-logo-img">
+                                </div>
+                                {% else %}
+                                <div class="rounded-2 bg-primary bg-opacity-10 text-primary d-flex align-items-center justify-content-center flex-shrink-0" style="width: 32px; height: 32px; font-weight: bold; font-size: 0.75rem;">
+                                    {{ p.school.code[:3] if p.school and p.school.code else "SCH" }}
+                                </div>
+                                {% endif %}
+                                <div>
+                                    <div class="fw-bold text-dark small text-truncate" style="max-width: 220px;">
+                                        {% if p.school %}{{ p.school.name }}{% else %}Unknown School #{{ p.school_id }}{% endif %}
+                                    </div>
+                                    <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.7rem;">
+                                        {% if p.school %}{{ p.school.code }}{% else %}ID: {{ p.school_id }}{% endif %}
+                                    </span>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="fw-semibold text-dark small">
+                                Paid subscription per child per term
+                            </div>
+                            <div class="d-flex align-items-center gap-1 mt-0.5">
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle text-uppercase" style="font-size: 0.68rem;">
+                                    {{ p.billing_cycle or "Term" }}
+                                </span>
+                                <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.68rem;">
+                                    {{ p.student_count if p.student_count is not none else (p.school.active_students_count if p.school else 0) }} students
+                                </span>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="fw-bold text-success small font-monospace">
+                                ₦{{ "{:,.2f}".format(p.amount_naira) }}
+                            </div>
+                            <div class="text-muted small" style="font-size: 0.72rem;">
+                                NGN via {{ p.gateway }}
+                            </div>
+                        </td>
+                        <td>
+                            <div class="small text-dark">
+                                {% if p.paid_at %}
+                                    {{ p.paid_at | lagos_time('%d %b %Y, %I:%M %p') }}
+                                {% else %}
+                                    {{ p.created_at | lagos_time('%d %b %Y, %I:%M %p') }}
+                                {% endif %}
+                            </div>
+                            <small class="text-muted" style="font-size: 0.7rem;">
+                                {% if p.paid_at %}Verified &amp; Paid{% else %}Initiated{% endif %}
+                            </small>
+                        </td>
+                        <td>
+                            {% if p.status == 'SUCCESS' %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle px-2.5 py-1.5 rounded-pill d-inline-flex align-items-center">
+                                <i class="bi bi-shield-check me-1"></i>Verified &amp; Active
+                            </span>
+                            {% elif p.status == 'PENDING' %}
+                            <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2.5 py-1.5 rounded-pill d-inline-flex align-items-center">
+                                <span class="pulse-dot pulse-dot-warning" style="width: 6px; height: 6px;"></span>Pending Verification
+                            </span>
+                            {% else %}
+                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2.5 py-1.5 rounded-pill d-inline-flex align-items-center">
+                                <i class="bi bi-x-circle me-1"></i>{{ p.status }}
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            <div class="d-inline-flex align-items-center gap-1.5">
+                                {% if p.status == 'PENDING' %}
+                                <form method="POST" action="/platform/payments/{{ p.id }}/verify" class="d-inline" onsubmit="return confirm('Verify payment {{ p.reference }} and activate subscription for {{ p.school.name if p.school else 'this school' }}?');">
+                                    <button type="submit" class="btn btn-xs btn-success rounded-pill px-2.5 py-1 fw-semibold d-inline-flex align-items-center" title="Verify Payment and Activate School">
+                                        <i class="bi bi-shield-check me-1"></i>Verify
+                                    </button>
+                                </form>
+                                {% endif %}
+                                <button type="button" class="btn btn-xs btn-outline-secondary rounded-pill px-2.5 py-1" data-bs-toggle="modal" data-bs-target="#ledgerModal{{ p.id }}" title="View Payment Verification Details">
+                                    <i class="bi bi-info-circle me-1"></i>Details
+                                </button>
+                            </div>
+
+                            <!-- Ledger Modal -->
+                            <div class="modal fade text-start" id="ledgerModal{{ p.id }}" tabindex="-1" aria-labelledby="ledgerModalLabel{{ p.id }}" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <div class="modal-content">
+                                        <div class="modal-header">
+                                            <h5 class="modal-title fw-bold text-dark d-flex align-items-center" id="ledgerModalLabel{{ p.id }}">
+                                                <i class="bi bi-credit-card-2-front text-primary me-2"></i>Payment Verification Record
+                                            </h5>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                        </div>
+                                        <div class="modal-body">
+                                            <div class="bg-light p-3 rounded-3 mb-3 border">
+                                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                                    <span class="text-muted small">Status:</span>
+                                                    {% if p.status == 'SUCCESS' %}
+                                                    <span class="badge bg-success-subtle text-success border border-success-subtle"><i class="bi bi-check-circle me-1"></i>Verified (SUCCESS)</span>
+                                                    {% elif p.status == 'PENDING' %}
+                                                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle"><i class="bi bi-clock-history me-1"></i>Awaiting Verification (PENDING)</span>
+                                                    {% else %}
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">{{ p.status }}</span>
+                                                    {% endif %}
+                                                </div>
+                                                <div class="d-flex justify-content-between align-items-center">
+                                                    <span class="text-muted small">Reference:</span>
+                                                    <span class="font-monospace fw-bold text-dark small">{{ p.reference }}</span>
+                                                </div>
+                                            </div>
+
+                                            <dl class="row small mb-0">
+                                                <dt class="col-sm-5 text-muted">School Tenant:</dt>
+                                                <dd class="col-sm-7 fw-semibold text-dark">{{ p.school.name if p.school else "N/A" }} ({{ p.school.code if p.school else "" }})</dd>
+
+                                                <dt class="col-sm-5 text-muted">Subscription Type:</dt>
+                                                <dd class="col-sm-7 fw-semibold text-dark">Paid subscription per child per term &bull; {{ p.billing_cycle|upper }}</dd>
+
+                                                <dt class="col-sm-5 text-muted">Amount (NGN):</dt>
+                                                <dd class="col-sm-7 fw-bold text-success font-monospace">₦{{ "{:,.2f}".format(p.amount_naira) }}</dd>
+
+                                                <dt class="col-sm-5 text-muted">Payment Gateway:</dt>
+                                                <dd class="col-sm-7 text-dark">{{ p.gateway }} {% if p.paystack_channel %}({{ p.paystack_channel }}){% endif %}</dd>
+
+                                                <dt class="col-sm-5 text-muted">Created Timestamp:</dt>
+                                                <dd class="col-sm-7 text-dark">{{ p.created_at | lagos_time('%Y-%m-%d %H:%M:%S WAT') }}</dd>
+
+                                                <dt class="col-sm-5 text-muted">Verified / Paid At:</dt>
+                                                <dd class="col-sm-7 text-dark">{{ p.paid_at | lagos_time('%Y-%m-%d %H:%M:%S WAT') if p.paid_at else "Not yet marked paid" }}</dd>
+                                            </dl>
+                                        </div>
+                                        <div class="modal-footer">
+                                            {% if p.status == 'PENDING' %}
+                                            <form method="POST" action="/platform/payments/{{ p.id }}/verify" class="d-inline me-auto" onsubmit="return confirm('Verify payment {{ p.reference }} and activate subscription?');">
+                                                <button type="submit" class="btn btn-success btn-sm">
+                                                    <i class="bi bi-shield-check me-1"></i>Confirm &amp; Verify Now
+                                                </button>
+                                            </form>
+                                            {% endif %}
+                                            <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="8" class="text-center py-5 text-muted">
+                            <i class="bi bi-credit-card text-muted fs-1 d-block mb-2"></i>
+                            <h6 class="fw-bold text-dark">No Payment Records Found</h6>
+                            <p class="small text-muted mb-0">No subscription transactions matched your search or filter criteria.</p>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

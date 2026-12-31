@@ -1,4 +1,4 @@
-"""SchoolPass subscription plans and school subscription models."""
+"""SafePik subscription plans and school subscription models."""
 
 from datetime import datetime, timezone
 from enum import Enum
@@ -7,6 +7,7 @@ from sqlalchemy import String, Integer, Boolean, DateTime, ForeignKey, Text, Flo
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
+from app.timezone import today_lagos
 
 if TYPE_CHECKING:
     from app.models.school import School
@@ -60,19 +61,23 @@ class SubscriptionPlan(Base, TimestampMixin):
 
     @property
     def price_display(self) -> str:
-        """Formatted display price with dollar sign and interval, e.g. '$59.99 / term' or 'Custom Pricing'."""
+        """Formatted display price with Naira sign and interval, e.g. '₦59.99 / term' or 'Custom Pricing'."""
         if self.price_kobo == 0:
             return "Custom Pricing"
         val = self.price_kobo / 100.0
         val_str = f"{val:,.2f}" if not val.is_integer() else f"{int(val):,}"
         interval = f" / {self.billing_interval}" if self.billing_interval else ""
-        return f"${val_str}{interval}"
+        return f"₦{val_str}{interval}"
 
     @property
     def capacity_display(self) -> str:
         """Dynamic display of student enrollment capacity reflecting min and max limits."""
         min_s = self.min_students if self.min_students is not None else 0
         max_s = self.max_students if self.max_students is not None else 0
+
+        # Per-Student Variable Capacity
+        if self.code in ("PER_STUDENT_TERM", "FREE_TRIAL") and (max_s >= 10000 or max_s == 0):
+            return "Flexible (All registered students)"
 
         # Custom / Over quota tier (e.g. For schools with over 1,000 students)
         if min_s >= 1000 and (max_s >= 10000 or max_s <= min_s or max_s == 0):
@@ -118,8 +123,8 @@ class SchoolSubscription(Base, TimestampMixin):
     school_id: Mapped[int] = mapped_column(
         ForeignKey("schools.id", ondelete="CASCADE"), unique=True, nullable=False
     )
-    plan_id: Mapped[int] = mapped_column(
-        ForeignKey("subscription_plans.id", ondelete="RESTRICT"), nullable=False
+    plan_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("subscription_plans.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[SubscriptionStatus] = mapped_column(
         String(50), default=SubscriptionStatus.TRIAL, nullable=False
@@ -128,20 +133,49 @@ class SchoolSubscription(Base, TimestampMixin):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    auto_renew: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     billing_cycle: Mapped[str] = mapped_column(String(50), default="term", nullable=False)
 
     # Relationships
     school: Mapped["School"] = relationship("School", back_populates="subscription")
-    plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan")
+    plan: Mapped[Optional["SubscriptionPlan"]] = relationship("SubscriptionPlan")
+
+    @property
+    def is_trial(self) -> bool:
+        """True if the school is currently in its complimentary free trial period."""
+        status_val = self.status.value if hasattr(self.status, 'value') else str(self.status)
+        return status_val == "TRIAL"
+
+    @property
+    def subscription_type(self) -> str:
+        """Subscription type code: 'TRIAL' or 'PAID'."""
+        return "TRIAL" if self.is_trial else "PAID"
+
+    @property
+    def subscription_type_display(self) -> str:
+        """Human-readable display for the 2 official subscription types."""
+        return "Free trial" if self.is_trial else "Paid subscription per child per term"
 
     @property
     def plan_type_display(self) -> str:
-        """Name of the subscription plan tier or fallback."""
-        if self.plan and self.plan.name:
-            if self.is_session_subscription:
-                return f"{self.plan.name} (Full Session)"
-            return self.plan.name
-        return "Standard Plan"
+        """Display label for subscription license (2 types only: Free trial or Paid subscription per child per term)."""
+        if self.is_trial:
+            return "Free trial"
+        if self.is_session_subscription:
+            return "Paid subscription per child per term (Full Session)"
+        return "Paid subscription per child per term"
+
+    @property
+    def starts_at_formatted(self) -> str:
+        """Formatted start period date, e.g. '04 November 2026'."""
+        if not self.starts_at:
+            return "Not Set"
+        return self.starts_at.strftime("%d %B %Y")
+
+    @property
+    def period_display(self) -> str:
+        """Formatted period from start date to end date."""
+        return f"{self.starts_at_formatted} – {self.expires_at_formatted}"
 
     @property
     def is_session_subscription(self) -> bool:
@@ -150,20 +184,21 @@ class SchoolSubscription(Base, TimestampMixin):
 
     @property
     def plan_price_formatted(self) -> str:
-        """Formatted plan price string with dollar sign, e.g. '$59.99' or 'Custom'."""
-        if not self.plan:
-            return "N/A"
-        if self.plan.price_kobo == 0:
-            return "Custom"
-        val = self.plan.price_kobo / 100.0
-        return f"${val:,.2f}" if not val.is_integer() else f"${int(val):,}"
+        """Display formatted rate per child per term in Naira."""
+        if self.is_trial:
+            return "Free Trial"
+        if self.school:
+            return f"₦{self.school.fee_per_student_naira:,.0f} / child / term"
+        return "₦500 / child / term"
 
     @property
     def plan_price_display(self) -> str:
-        """Formatted charge display for this subscription, e.g. '$59.99 / term'."""
-        if self.plan:
-            return self.plan.price_display
-        return "N/A"
+        """Formatted charge display for this subscription in Naira."""
+        if self.is_trial:
+            return "Free Trial"
+        if self.school:
+            return f"₦{self.school.fee_per_student_naira:,.0f} / child / term"
+        return "₦500 / child / term"
 
     @property
     def is_expired(self) -> bool:
@@ -179,12 +214,22 @@ class SchoolSubscription(Base, TimestampMixin):
     @property
     def is_period_ended(self) -> bool:
         """True if the end of the subscription period has been reached."""
-        return self.is_expired
+        if self.is_expired:
+            return True
+        if not self.expires_at:
+            return False
+        exp = self.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        # When configured from a date picker (saved as 23:59:59 or 00:00:00), reaching that date ends the period
+        if (exp.hour == 23 and exp.minute == 59 and exp.second == 59) or (exp.hour == 0 and exp.minute == 0 and exp.second == 0):
+            return today_lagos() >= exp.date()
+        return False
 
     @property
     def end_of_period_reached(self) -> bool:
         """Alias for is_period_ended: True if the end date/time of the subscription period has arrived."""
-        return self.is_expired
+        return self.is_period_ended
 
     @property
     def is_used_up(self) -> bool:
@@ -260,6 +305,8 @@ class SchoolSubscription(Base, TimestampMixin):
         if self.is_expired:
             return "EXPIRED"
         status_val = self.status.value if hasattr(self.status, 'value') else str(self.status)
+        if status_val == "TRIAL":
+            return "FREE TRIAL"
         return status_val.replace("_", " ").upper()
 
     @property
@@ -270,6 +317,8 @@ class SchoolSubscription(Base, TimestampMixin):
         status_val = self.status.value if hasattr(self.status, 'value') else str(self.status)
         if status_val in ["CANCELLED", "SUSPENDED", "PAST_DUE"]:
             return "bg-danger text-white"
+        if status_val == "TRIAL":
+            return "bg-info text-white"
         if self.is_expiring_soon:
             return "bg-warning text-dark"
         return "bg-success text-white"
@@ -299,9 +348,11 @@ class SubscriptionPayment(Base, TimestampMixin):
     subscription_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("school_subscriptions.id", ondelete="SET NULL"), nullable=True
     )
-    plan_id: Mapped[int] = mapped_column(
-        ForeignKey("subscription_plans.id", ondelete="RESTRICT"), nullable=False
+    plan_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("subscription_plans.id", ondelete="SET NULL"), nullable=True
     )
+    student_count: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    fee_per_student_kobo: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     reference: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
     amount_kobo: Mapped[int] = mapped_column(Integer, nullable=False)  # in kobo for Paystack
     amount_naira: Mapped[float] = mapped_column(Float, nullable=False)
@@ -320,8 +371,22 @@ class SubscriptionPayment(Base, TimestampMixin):
 
     # Relationships
     school: Mapped["School"] = relationship("School", back_populates="payments")
-    plan: Mapped["SubscriptionPlan"] = relationship("SubscriptionPlan")
+    plan: Mapped[Optional["SubscriptionPlan"]] = relationship("SubscriptionPlan")
     subscription: Mapped[Optional["SchoolSubscription"]] = relationship("SchoolSubscription")
+
+    @property
+    def subscription_type_display(self) -> str:
+        """Display name of subscription license type for payment receipt."""
+        return "Paid subscription per child per term"
+
+    @property
+    def fee_per_student_naira(self) -> float:
+        """Rate per student in Naira."""
+        if self.fee_per_student_kobo is not None:
+            return self.fee_per_student_kobo / 100.0
+        if self.school:
+            return self.school.fee_per_student_naira
+        return 500.0
 
     @property
     def is_success(self) -> bool:

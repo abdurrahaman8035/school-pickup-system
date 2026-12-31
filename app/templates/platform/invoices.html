@@ -1,0 +1,768 @@
+{% extends "base.html" %}
+
+{% block title %}Academic Term Invoices &bull; Platform Control &bull; SafePik{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-0">
+    <!-- Header -->
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-2 border-bottom">
+        <div>
+            <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                <span class="badge-role badge-superadmin d-inline-flex align-items-center">
+                    <i class="bi bi-shield-shaded me-1"></i>Platform Super Admin
+                </span>
+                <span class="text-muted small">Term Invoicing &amp; Manual Bank Transfer Management</span>
+            </div>
+            <h2 class="h3 fw-bold text-dark mb-0">Academic Term Invoices</h2>
+        </div>
+        <div class="mt-3 mt-md-0 d-flex gap-2 flex-wrap">
+            <form method="POST" action="/platform/invoices/send-reminders" class="d-inline" onsubmit="return confirm('Run automated due date reminders check? Reminders will be emailed to school administrators whose unpaid invoices are due in 7 or 3 days.');">
+                <button type="submit" class="btn btn-outline-warning btn-sm d-inline-flex align-items-center shadow-sm" title="Scan pending invoices and dispatch 7-day and 3-day reminder emails">
+                    <i class="bi bi-bell me-1.5"></i>Send Due Date Reminders (7d &amp; 3d)
+                </button>
+            </form>
+            <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#generateInvoiceModal">
+                <i class="bi bi-file-earmark-plus me-1.5"></i>Generate Single Invoice
+            </button>
+            <button type="button" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#batchInvoiceModal">
+                <i class="bi bi-collection me-1.5"></i>Batch End-of-Term Invoicing
+            </button>
+            <a href="/platform/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
+                <i class="bi bi-speedometer2 me-1.5"></i>Dashboard
+            </a>
+        </div>
+    </div>
+
+    <!-- Flash Messages -->
+    {% if success %}
+    <div class="alert alert-success alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm" role="alert">
+        <i class="bi bi-check-circle-fill me-2 fs-5"></i>
+        <div>{{ success }}</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger alert-dismissible fade show d-flex align-items-center rounded-3 mb-4 shadow-sm" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2 fs-5"></i>
+        <div>{{ error }}</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+
+    <!-- 4 KPI Summary Cards -->
+    <div class="row g-2 g-md-3 mb-4">
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Total Invoiced</span>
+                        <div class="h2 fw-bold text-dark mb-0 mt-1">₦{{ "{:,.0f}".format(total_invoiced_naira) }}</div>
+                    </div>
+                    <div class="stat-icon bg-primary bg-opacity-10 text-primary">
+                        <i class="bi bi-receipt"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    Across {{ total_invoices_count }} term invoices
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Verified Paid</span>
+                        <div class="h2 fw-bold text-success mb-0 mt-1">₦{{ "{:,.0f}".format(total_paid_naira) }}</div>
+                    </div>
+                    <div class="stat-icon bg-success bg-opacity-10 text-success">
+                        <i class="bi bi-check2-all"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    {{ paid_invoices_count }} active paid schools
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Pending Collection</span>
+                        <div class="h2 fw-bold text-warning-emphasis mb-0 mt-1">₦{{ "{:,.0f}".format(total_pending_naira) }}</div>
+                    </div>
+                    <div class="stat-icon bg-warning bg-opacity-10 text-warning">
+                        <i class="bi bi-hourglass-split"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top">
+                    <span class="text-warning fw-semibold">{{ pending_invoices_count }} awaiting bank transfer</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <div class="stat-card h-100">
+                <div class="d-flex justify-content-between align-items-start mb-2">
+                    <div>
+                        <span class="text-muted small fw-bold text-uppercase">Payment Method</span>
+                        <div class="h3 fw-bold text-primary mb-0 mt-1">Bank Transfer</div>
+                    </div>
+                    <div class="stat-icon bg-info bg-opacity-10 text-info">
+                        <i class="bi bi-bank"></i>
+                    </div>
+                </div>
+                <div class="small text-muted pt-2 border-top font-monospace">
+                    {{ bank_settings.bank_name or 'Zenith Bank' }} &bull; {{ bank_settings.account_number or '1012345678' }}
+                    {% if (bank_settings.bank_accounts or [])|length > 1 %}
+                    <span class="badge bg-light text-primary border ms-1">+{{ (bank_settings.bank_accounts|length) - 1 }} more</span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filters & Search -->
+    <div class="card card-custom mb-4">
+        <div class="card-body p-3">
+            <form method="GET" action="/platform/invoices" class="row g-2 align-items-center">
+                <div class="col-12 col-md-4">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white"><i class="bi bi-search"></i></span>
+                        <input type="text" id="invoiceSearchInput" name="q" class="form-control" placeholder="Search by school, code, or invoice #..." value="{{ search_query }}" autocomplete="off">
+                        <button type="button" id="clearInvoiceSearch" class="btn btn-outline-secondary{% if not search_query %} d-none{% endif %}" title="Clear search">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <select name="status" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="ALL" {% if selected_status == 'ALL' %}selected{% endif %}>All Invoice Statuses</option>
+                        <option value="PENDING" {% if selected_status == 'PENDING' %}selected{% endif %}>Pending Settlement</option>
+                        <option value="PAID" {% if selected_status == 'PAID' %}selected{% endif %}>Paid &amp; Activated</option>
+                        <option value="CANCELLED" {% if selected_status == 'CANCELLED' %}selected{% endif %}>Cancelled</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-3">
+                    <select name="school_id" class="form-select form-select-sm" onchange="this.form.submit()">
+                        <option value="">All Schools</option>
+                        {% for s in schools %}
+                        <option value="{{ s.id }}" {% if selected_school_id == s.id %}selected{% endif %}>{{ s.name }} ({{ s.code }})</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-12 col-md-2 d-flex gap-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Filter</button>
+                    {% if search_query or selected_status != 'ALL' or selected_school_id %}
+                    <a href="/platform/invoices" class="btn btn-outline-secondary btn-sm" title="Clear filters"><i class="bi bi-x-circle"></i></a>
+                    {% endif %}
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Invoices Table Card -->
+    <div class="card card-custom shadow-sm">
+        <div class="card-header bg-white py-3.5 d-flex justify-content-between align-items-center">
+            <h5 class="card-title mb-0 fw-bold d-flex align-items-center">
+                <i class="bi bi-receipt me-2 text-primary"></i>Academic Term Invoices Ledger
+            </h5>
+            <span id="invoiceCountBadge" class="badge bg-light text-muted border font-monospace">{{ invoices|length }} invoice{{ "s" if invoices|length != 1 else "" }}</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-modern table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Invoice #</th>
+                        <th>School</th>
+                        <th>Term / Session</th>
+                        <th>Students</th>
+                        <th>Rate / Student</th>
+                        <th>Total Amount (NGN)</th>
+                        <th>Due Date</th>
+                        <th>Status</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for inv in invoices %}
+                    <tr class="invoice-item-row"
+                        data-invoice="{{ (inv.invoice_number or '')|lower }}"
+                        data-school="{{ (inv.school.name if inv.school else '')|lower }}"
+                        data-code="{{ (inv.school.code if inv.school else '')|lower }}"
+                        data-term="{{ (inv.academic_term or '')|lower }}"
+                        data-session="{{ (inv.academic_session or '')|lower }}"
+                        data-ref="{{ (inv.bank_reference or '')|lower }}"
+                        data-status="{{ (inv.status or '')|lower }}">
+                        <td>
+                            <a href="/platform/invoices/{{ inv.id }}" class="fw-bold text-dark font-monospace text-decoration-none">
+                                {{ inv.invoice_number }}
+                            </a>
+                            <div class="text-muted small" style="font-size: 0.72rem;">Issued: {{ inv.issue_date.strftime('%d %b %Y') if inv.issue_date else '' }}</div>
+                        </td>
+                        <td>
+                            {% if inv.school %}
+                            <a href="/platform/schools/{{ inv.school.id }}" class="fw-semibold text-dark text-decoration-none">
+                                {{ inv.school.name }}
+                            </a>
+                            <span class="badge bg-light text-muted font-monospace ms-1">{{ inv.school.code }}</span>
+                            {% else %}
+                            <span class="text-muted">N/A</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="badge bg-light text-dark border">{{ inv.academic_term }}</span>
+                            <div class="text-muted small font-monospace" style="font-size: 0.72rem;">{{ inv.academic_session }}</div>
+                        </td>
+                        <td>
+                            <span class="badge bg-light text-dark border font-monospace">
+                                {{ inv.student_count }} students
+                            </span>
+                        </td>
+                        <td>
+                            <span class="small font-monospace text-muted">
+                                ₦{{ "{:,.0f}".format(inv.fee_per_student_naira) }}
+                            </span>
+                        </td>
+                        <td>
+                            <span class="fw-bold font-monospace fs-6 text-dark d-block">
+                                ₦{{ "{:,.2f}".format(inv.amount_naira) }}
+                            </span>
+                            <div class="text-muted font-monospace" style="font-size: 0.7rem;">
+                                Sub: ₦{{ "{:,.2f}".format(inv.subtotal_naira) }} &bull; {{ inv.vat_label }}: ₦{{ "{:,.2f}".format(inv.vat_amount_naira) }}
+                            </div>
+                        </td>
+                        <td>
+                            <span class="small text-muted font-monospace d-block">
+                                {{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '' }}
+                            </span>
+                            {% if inv.status == 'PENDING' %}
+                            <div class="mt-1 d-flex flex-wrap gap-1">
+                                {% if inv.reminder_7d_sent_at and inv.reminder_3d_sent_at %}
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.65rem;" title="7d sent: {{ inv.reminder_7d_sent_at | lagos_time('%d %b') }}, 3d sent: {{ inv.reminder_3d_sent_at | lagos_time('%d %b') }}">
+                                    <i class="bi bi-envelope-check me-0.5"></i>7d &amp; 3d Sent
+                                </span>
+                                {% elif inv.reminder_3d_sent_at %}
+                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.65rem;" title="3d urgent sent: {{ inv.reminder_3d_sent_at | lagos_time('%d %b') }}">
+                                    <i class="bi bi-exclamation-circle me-0.5"></i>3d Urgent Sent
+                                </span>
+                                {% elif inv.reminder_7d_sent_at %}
+                                <span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 0.65rem;" title="7d sent: {{ inv.reminder_7d_sent_at | lagos_time('%d %b') }}">
+                                    <i class="bi bi-envelope me-0.5"></i>7d Sent
+                                </span>
+                                {% else %}
+                                {% set days_left = inv.days_until_due() %}
+                                {% if days_left == 7 or days_left == 3 %}
+                                <span class="badge bg-warning text-dark" style="font-size: 0.65rem;" title="Due in {{ days_left }} days. Scheduled for reminder.">
+                                    <i class="bi bi-bell-fill me-0.5"></i>{{ days_left }}d Reminder Due
+                                </span>
+                                {% endif %}
+                                {% endif %}
+                            </div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if inv.status in ['PAID', 'PENDING'] %}
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="form-check form-switch mb-0" title="{% if inv.status == 'PAID' %}Toggle OFF to reverse payment &amp; undo school activation{% else %}Toggle ON to confirm payment &amp; activate school{% endif %}">
+                                    <input class="form-check-input invoice-status-toggle"
+                                           type="checkbox"
+                                           role="switch"
+                                           id="invStatusSwitch{{ inv.id }}"
+                                           data-invoice-id="{{ inv.id }}"
+                                           data-original-checked="{{ 'true' if inv.status == 'PAID' else 'false' }}"
+                                           data-target-modal="{% if inv.status == 'PAID' %}#reversePaymentModal{{ inv.id }}{% else %}#confirmPaymentModal{{ inv.id }}{% endif %}"
+                                           {% if inv.status == 'PAID' %}checked{% endif %}
+                                           style="cursor: pointer; width: 2.35rem; height: 1.2rem;">
+                                </div>
+                                {% if inv.status == 'PAID' %}
+                                <span class="badge bg-success-subtle text-success border border-success-subtle d-inline-flex align-items-center">
+                                    <i class="bi bi-check-circle-fill me-1"></i>PAID &amp; ACTIVE
+                                </span>
+                                {% else %}
+                                <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle d-inline-flex align-items-center">
+                                    <i class="bi bi-clock-history me-1"></i>PENDING PAYMENT
+                                </span>
+                                {% endif %}
+                            </div>
+                            {% if inv.status == 'PAID' and inv.paid_at %}
+                            <div class="text-muted small font-monospace mt-1" style="font-size: 0.68rem;">{{ inv.paid_at | lagos_time('%d %b %H:%M') }}</div>
+                            {% endif %}
+                            {% if inv.status == 'PENDING' and inv.bank_reference %}
+                            <div class="text-primary small font-monospace mt-1" style="font-size: 0.68rem;" title="Narration: {{ inv.bank_reference }}">Ref: {{ inv.bank_reference }}</div>
+                            {% endif %}
+                            {% if inv.status == 'PENDING' and inv.receipt_url %}
+                            <a href="{{ inv.receipt_url }}" target="_blank" class="badge bg-info-subtle text-info border border-info-subtle text-decoration-none mt-1 d-inline-flex align-items-center" style="font-size: 0.68rem;" title="View uploaded payment receipt">
+                                <i class="bi bi-file-earmark-{% if inv.is_receipt_pdf %}pdf{% else %}image{% endif %} me-1"></i>Receipt Proof
+                            </a>
+                            {% endif %}
+                            {% else %}
+                            <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle">
+                                {{ inv.status }}
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            <div class="d-inline-flex gap-1.5">
+                                <a href="/platform/invoices/{{ inv.id }}" class="btn btn-sm btn-outline-secondary" title="View / Print Official Invoice">
+                                    <i class="bi bi-eye"></i>
+                                </a>
+                                {% if inv.status == 'PENDING' %}
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        data-bs-toggle="modal" data-bs-target="#sendReminderModal{{ inv.id }}"
+                                        title="Send Email Payment Reminder">
+                                    <i class="bi bi-envelope"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-success fw-semibold shadow-sm d-inline-flex align-items-center"
+                                        data-bs-toggle="modal" data-bs-target="#confirmPaymentModal{{ inv.id }}"
+                                        title="Confirm Bank Payment and Activate School">
+                                    <i class="bi bi-check-circle me-1"></i>Activate School
+                                </button>
+                                {% elif inv.status == 'PAID' %}
+                                <button type="button" class="btn btn-sm btn-outline-danger fw-semibold d-inline-flex align-items-center"
+                                        data-bs-toggle="modal" data-bs-target="#reversePaymentModal{{ inv.id }}"
+                                        title="Reverse payment confirmation and undo school activation">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Reverse
+                                </button>
+                                {% endif %}
+                            </div>
+
+                            <!-- Send Reminder Email Modal -->
+                            {% if inv.status == 'PENDING' %}
+                            <div class="modal fade text-start" id="sendReminderModal{{ inv.id }}" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                                        <div class="modal-header bg-primary text-white py-3 px-4">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <i class="bi bi-envelope-paper-fill fs-5"></i>
+                                                <h5 class="modal-title fw-bold text-white mb-0">Send Invoice Email Reminder</h5>
+                                            </div>
+                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                        </div>
+                                        <form method="POST" action="/platform/invoices/{{ inv.id }}/send-reminder">
+                                            <div class="modal-body p-4">
+                                                <p class="text-muted small mb-3">
+                                                    Dispatch official payment notice for invoice <strong>{{ inv.invoice_number }}</strong> to <strong>{{ inv.school.name }}</strong>.
+                                                </p>
+                                                <div class="mb-3">
+                                                    <label class="form-label small fw-bold text-muted text-uppercase">Recipient Email</label>
+                                                    <input type="email" name="recipient_email" class="form-control" value="{{ inv.school.contact_email or '' }}" placeholder="Leave blank to use default school contact &amp; admin emails">
+                                                    <div class="form-text small">Default sends to <code>{{ inv.school.contact_email or 'School admin' }}</code>.</div>
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label small fw-bold text-muted text-uppercase">Custom Message / Note (Optional)</label>
+                                                    <textarea name="custom_note" rows="2" class="form-control" placeholder="e.g. Kindly expedite payment before term resumption."></textarea>
+                                                </div>
+                                                <div class="p-3 bg-light rounded-3 small">
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">Total Due:</span>
+                                                        <strong class="text-dark font-monospace">₦{{ "{:,.2f}".format(inv.amount_naira) }}</strong>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between">
+                                                        <span class="text-muted">Due Date:</span>
+                                                        <strong class="text-dark">{{ inv.due_date.strftime('%d %b %Y') if inv.due_date else '' }}</strong>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="modal-footer bg-light px-4 py-3">
+                                                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                                                <button type="submit" class="btn btn-primary btn-sm fw-bold">
+                                                    <i class="bi bi-send me-1"></i>Send Reminder Email
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endif %}
+
+                            <!-- Confirm Payment & Activate Modal -->
+                            {% if inv.status == 'PENDING' %}
+                            <div class="modal fade text-start" id="confirmPaymentModal{{ inv.id }}" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                                        <div class="modal-header bg-success text-white py-3 px-4">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <i class="bi bi-patch-check-fill fs-5"></i>
+                                                <h5 class="modal-title fw-bold text-white mb-0">Confirm Bank Payment &amp; Activate School</h5>
+                                            </div>
+                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                        </div>
+                                        <form method="POST" action="/platform/invoices/{{ inv.id }}/activate-payment">
+                                            <div class="modal-body p-4">
+                                                <p class="text-muted small mb-3">
+                                                    Confirm that institution <strong>{{ inv.school.name }}</strong> has transferred <strong>₦{{ "{:,.2f}".format(inv.amount_naira) }}</strong> to the SafePik bank account.
+                                                </p>
+                                                <div class="p-3 bg-light rounded-3 border mb-3 small">
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">Invoice #:</span>
+                                                        <strong class="font-monospace text-dark">{{ inv.invoice_number }}</strong>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">Term:</span>
+                                                        <strong>{{ inv.academic_term }} ({{ inv.academic_session }})</strong>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">Registered Students:</span>
+                                                        <strong class="font-monospace">{{ inv.student_count }}</strong>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">Receiving Account:</span>
+                                                        <span class="font-monospace small text-dark">{{ inv.bank_name }} &bull; {{ inv.account_number }}</span>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">Subtotal:</span>
+                                                        <span class="font-monospace">₦{{ "{:,.2f}".format(inv.subtotal_naira) }}</span>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">{{ inv.vat_label }}:</span>
+                                                        <span class="font-monospace">₦{{ "{:,.2f}".format(inv.vat_amount_naira) }}</span>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between pt-1 border-top">
+                                                        <span class="text-muted fw-bold">Amount to Reconcile:</span>
+                                                        <strong class="text-success font-monospace fs-6">₦{{ "{:,.2f}".format(inv.amount_naira) }}</strong>
+                                                    </div>
+                                                </div>
+
+                                                {% if inv.receipt_url %}
+                                                <div class="mb-3 p-2.5 bg-white rounded-3 border">
+                                                    <div class="d-flex align-items-center justify-content-between mb-1">
+                                                        <span class="small fw-bold text-dark text-uppercase">Payment Receipt Proof</span>
+                                                        <a href="{{ inv.receipt_url }}" target="_blank" class="badge bg-primary text-white text-decoration-none">
+                                                            <i class="bi bi-box-arrow-up-right me-1"></i>View Full Receipt
+                                                        </a>
+                                                    </div>
+                                                    <div class="text-muted small">
+                                                        <i class="bi bi-paperclip me-1"></i>Receipt file uploaded by school administrator
+                                                    </div>
+                                                </div>
+                                                {% endif %}
+
+                                                <div class="mb-3">
+                                                    <label class="form-label small fw-semibold text-muted text-uppercase">Bank Transfer Reference / Teller #</label>
+                                                    <input type="text" name="payment_reference" class="form-control font-monospace" placeholder="e.g. TRF-ZENITH-849302" value="{{ inv.bank_reference or '' }}">
+                                                    <div class="form-text small">Narration or bank transaction reference for financial reconciliation.</div>
+                                                </div>
+
+                                                <div class="alert alert-info py-2 px-3 small d-flex align-items-center gap-2 mb-0 border-info-subtle">
+                                                    <i class="bi bi-info-circle-fill text-info flex-shrink-0"></i>
+                                                    <span>Confirming payment immediately sets invoice to <strong>PAID</strong>, updates subscription to <strong>ACTIVE</strong> (~90 days), and reactivates the school tenant.</span>
+                                                </div>
+                                            </div>
+                                            <div class="modal-footer bg-light py-2 px-4 border-top">
+                                                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                                                <button type="submit" class="btn btn-success btn-sm px-3 fw-bold shadow-sm">
+                                                    <i class="bi bi-check-circle me-1"></i>Confirm &amp; Activate School
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                            {% elif inv.status == 'PAID' %}
+                            <!-- Reverse Payment & Undo Activation Modal -->
+                            <div class="modal fade text-start" id="reversePaymentModal{{ inv.id }}" tabindex="-1" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+                                        <div class="modal-header bg-danger text-white py-3 px-4">
+                                            <div class="d-flex align-items-center gap-2">
+                                                <i class="bi bi-arrow-counterclockwise fs-5"></i>
+                                                <h5 class="modal-title fw-bold text-white mb-0">Reverse Payment &amp; Activation</h5>
+                                            </div>
+                                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                        </div>
+                                        <form method="POST" action="/platform/invoices/{{ inv.id }}/reverse-payment">
+                                            <div class="modal-body p-4">
+                                                <p class="text-muted small mb-3">
+                                                    Undo accidental payment confirmation for invoice <strong class="font-monospace">{{ inv.invoice_number }}</strong> (<strong>{{ inv.school.name if inv.school else 'School' }}</strong>)?
+                                                </p>
+                                                <div class="p-3 bg-light rounded-3 border mb-3 small">
+                                                    <div class="d-flex justify-content-between mb-1">
+                                                        <span class="text-muted">Amount:</span>
+                                                        <strong class="font-monospace text-dark">₦{{ "{:,.2f}".format(inv.amount_naira) }}</strong>
+                                                    </div>
+                                                    <div class="d-flex justify-content-between">
+                                                        <span class="text-muted">Bank Reference:</span>
+                                                        <strong class="font-monospace text-dark">{{ inv.bank_reference or 'N/A' }}</strong>
+                                                    </div>
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label small fw-semibold text-muted text-uppercase">Reason for Reversal <span class="text-muted fw-normal">(Optional)</span></label>
+                                                    <input type="text" name="reason" class="form-control" placeholder="e.g. Activated wrong school by mistake">
+                                                </div>
+                                                <div class="alert alert-warning py-2 px-3 small d-flex align-items-center gap-2 mb-0 border-warning-subtle">
+                                                    <i class="bi bi-exclamation-triangle-fill text-warning flex-shrink-0"></i>
+                                                    <span>This reverts the invoice to <strong>PENDING PAYMENT</strong>, marks the recorded transfer as <strong>REVERSED</strong>, and restores the school's previous active/suspended state.</span>
+                                                </div>
+                                            </div>
+                                            <div class="modal-footer bg-light py-2 px-4 border-top">
+                                                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Keep Paid</button>
+                                                <button type="submit" class="btn btn-danger btn-sm px-3 fw-bold shadow-sm">
+                                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Reverse Activation
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="9" class="text-center py-5 text-muted">
+                            <i class="bi bi-receipt fs-2 d-block mb-2 text-secondary"></i>
+                            No term invoices recorded yet. Click <strong>Generate Single Invoice</strong> or <strong>Batch End-of-Term Invoicing</strong> to begin.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    <tr id="noLiveInvoiceMatch" class="d-none">
+                        <td colspan="9" class="text-center py-5 text-muted">
+                            <i class="bi bi-search fs-2 d-block mb-2 text-secondary"></i>
+                            No matching invoices found for "<span id="liveSearchTermDisplay" class="fw-semibold text-dark"></span>".
+                            <div class="mt-2">
+                                <button type="button" class="btn btn-sm btn-outline-primary" onclick="resetInvoiceSearch()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Clear Search
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Generate Single Invoice -->
+<div class="modal fade" id="generateInvoiceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-primary text-white py-3 px-4">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-file-earmark-plus fs-5"></i>
+                    <h5 class="modal-title fw-bold text-white mb-0">Generate School Term Invoice</h5>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="/platform/invoices/generate">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Target Institution <span class="text-danger">*</span></label>
+                        <select name="school_id" class="form-select" required>
+                            <option value="">-- Choose Institution --</option>
+                            {% for s in schools %}
+                            <option value="{{ s.id }}">{{ s.name }} ({{ s.code }}) &bull; {{ s.active_students_count }} students @ ₦{{ "{:,.0f}".format(s.fee_per_student_naira) }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Academic Term</label>
+                            <select name="academic_term" class="form-select">
+                                <option value="First Term" selected>First Term</option>
+                                <option value="Second Term">Second Term</option>
+                                <option value="Third Term">Third Term</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Academic Session</label>
+                            <input type="text" name="academic_session" class="form-control" value="2026/2027">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Payment Due Period (Days)</label>
+                        <input type="number" name="due_days" class="form-control" value="{{ bank_settings.invoice_due_days or 14 }}" min="1" max="90">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">VAT Option</label>
+                        <div class="d-flex gap-3 flex-wrap p-2.5 bg-light rounded-3 border">
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="radio" name="apply_vat" id="singleInvoiceApplyVatYes" value="true" checked>
+                                <label class="form-check-label small fw-semibold text-dark" for="singleInvoiceApplyVatYes">
+                                    With VAT ({{ "%g"|format(bank_settings.invoice_vat_percent or 0) }}%)
+                                </label>
+                            </div>
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="radio" name="apply_vat" id="singleInvoiceApplyVatNo" value="false">
+                                <label class="form-check-label small fw-semibold text-dark" for="singleInvoiceApplyVatNo">
+                                    Without VAT (0% Exempt)
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Receiving Company Bank Account</label>
+                        {% set acct_list = bank_settings.bank_accounts if bank_settings.bank_accounts else [{'id': 'acct_1', 'label': 'Primary Account', 'bank_name': bank_settings.bank_name or 'Zenith Bank Plc', 'account_number': bank_settings.account_number or '1012345678', 'account_name': bank_settings.account_name or '5-Star Technologies Limited', 'is_default': true}] %}
+                        <select name="bank_account_id" class="form-select" required>
+                            {% for acct in acct_list %}
+                            <option value="{{ acct.id }}" {% if acct.is_default %}selected{% endif %}>
+                                {% if acct.label %}{{ acct.label }} &mdash; {% endif %}{{ acct.bank_name }} &bull; {{ acct.account_number }} ({{ acct.account_name }}){% if acct.is_default %} [Default]{% endif %}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Special Notes / Remittance Memo</label>
+                        <textarea name="notes" class="form-control" rows="2" placeholder="Optional memorandum for the school admin..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-4 border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-3 fw-bold shadow-sm">
+                        <i class="bi bi-file-earmark-check me-1"></i>Generate &amp; Issue Invoice
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Batch End-of-Term Invoicing -->
+<div class="modal fade" id="batchInvoiceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden">
+            <div class="modal-header bg-dark text-white py-3 px-4">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-collection fs-5 text-warning"></i>
+                    <h5 class="modal-title fw-bold text-white mb-0">End-of-Term Batch Invoicing</h5>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="POST" action="/platform/invoices/generate-batch">
+                <div class="modal-body p-4">
+                    <p class="text-muted small mb-3">
+                        At the end of an academic term, SafePik automatically generates and sends invoices to <strong>all active schools</strong> based on their active student count and per-student term fee.
+                    </p>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Academic Term</label>
+                            <select name="academic_term" class="form-select">
+                                <option value="First Term">First Term</option>
+                                <option value="Second Term" selected>Second Term</option>
+                                <option value="Third Term">Third Term</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold text-muted text-uppercase">Academic Session</label>
+                            <input type="text" name="academic_session" class="form-control" value="2026/2027">
+                        </div>
+                    </div>
+                    <div class="mb-0">
+                        <label class="form-label small fw-semibold text-muted text-uppercase">Due Window (Days)</label>
+                        <input type="number" name="due_days" class="form-control" value="{{ bank_settings.invoice_due_days or 14 }}" min="1" max="90">
+                    </div>
+                </div>
+                <div class="modal-footer bg-light py-2 px-4 border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning text-dark btn-sm px-3 fw-bold shadow-sm">
+                        <i class="bi bi-send-check me-1"></i>Generate All Term Invoices
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+function filterInvoicesLive() {
+    const searchInput = document.getElementById('invoiceSearchInput');
+    const clearBtn = document.getElementById('clearInvoiceSearch');
+    const countBadge = document.getElementById('invoiceCountBadge');
+    const noMatchRow = document.getElementById('noLiveInvoiceMatch');
+    const searchTermDisplay = document.getElementById('liveSearchTermDisplay');
+    const rows = document.querySelectorAll('.invoice-item-row');
+    if (!searchInput) return;
+
+    const rawQuery = searchInput.value.trim();
+    const query = rawQuery.toLowerCase();
+
+    if (clearBtn) {
+        clearBtn.classList.toggle('d-none', rawQuery.length === 0);
+    }
+
+    let visibleCount = 0;
+    const totalCount = rows.length;
+
+    rows.forEach(function(row) {
+        const haystack = [
+            row.dataset.invoice || '',
+            row.dataset.school || '',
+            row.dataset.code || '',
+            row.dataset.term || '',
+            row.dataset.session || '',
+            row.dataset.ref || '',
+            row.dataset.status || ''
+        ].join(' ');
+
+        const matches = !query || haystack.includes(query);
+        row.classList.toggle('d-none', !matches);
+        if (matches) {
+            visibleCount += 1;
+        }
+    });
+
+    if (countBadge) {
+        if (totalCount === 0) {
+            countBadge.textContent = '0 invoices';
+        } else if (query) {
+            countBadge.textContent = visibleCount + ' of ' + totalCount + ' invoice' + (totalCount === 1 ? '' : 's');
+        } else {
+            countBadge.textContent = totalCount + ' invoice' + (totalCount === 1 ? '' : 's');
+        }
+    }
+
+    if (noMatchRow) {
+        const showEmpty = totalCount > 0 && visibleCount === 0 && query.length > 0;
+        noMatchRow.classList.toggle('d-none', !showEmpty);
+        if (searchTermDisplay) {
+            searchTermDisplay.textContent = rawQuery;
+        }
+    }
+}
+
+function resetInvoiceSearch() {
+    const searchInput = document.getElementById('invoiceSearchInput');
+    if (!searchInput) return;
+    searchInput.value = '';
+    filterInvoicesLive();
+    searchInput.focus();
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('invoiceSearchInput');
+    const clearBtn = document.getElementById('clearInvoiceSearch');
+
+    if (searchInput) {
+        ['input', 'keyup', 'search'].forEach(function(evt) {
+            searchInput.addEventListener(evt, filterInvoicesLive);
+        });
+        filterInvoicesLive();
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', resetInvoiceSearch);
+    }
+
+    document.querySelectorAll('.invoice-status-toggle').forEach(function(toggle) {
+        const modalSelector = toggle.getAttribute('data-target-modal');
+        const modalEl = modalSelector ? document.querySelector(modalSelector) : null;
+        const originalChecked = toggle.getAttribute('data-original-checked') === 'true';
+
+        toggle.addEventListener('change', function() {
+            if (modalEl && window.bootstrap && bootstrap.Modal) {
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            } else {
+                toggle.checked = originalChecked;
+            }
+        });
+
+        if (modalEl) {
+            modalEl.addEventListener('hidden.bs.modal', function() {
+                toggle.checked = originalChecked;
+            });
+        }
+    });
+});
+</script>
+{% endblock %}

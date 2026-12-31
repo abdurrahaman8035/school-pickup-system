@@ -108,7 +108,7 @@
                                 data-target="{{ ((l.target_type ~ ':' ~ (l.target_id or '')) or '')|lower }}"
                                 data-ip="{{ (l.ip_address or '')|lower }}"
                                 data-details="{{ (l.details_json or '')|lower }}">
-                                <td class="text-muted">{{ l.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                                <td class="text-muted">{{ l.created_at | lagos_time('%Y-%m-%d %H:%M:%S') }}</td>
                                 <td>
                                     {% if 'EMERGENCY' in l.event_type %}
                                         <span class="badge bg-danger text-white">{{ l.event_type }}</span>

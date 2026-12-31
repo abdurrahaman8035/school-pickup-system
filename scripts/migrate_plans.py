@@ -1,56 +1,47 @@
 """
 Migration script to clean up subscription plans:
 Keeps ONLY:
-- Starter: $14.99 per term — up to 150 students (STARTER)
-- Professional: $29.99 per term — 151–500 students (PRO)
-- Enterprise: $59.99 per term — 501–1,000 students (ENTERPRISE)
-- Custom Package: For schools with over 1,000 students (CUSTOM)
+1. Paid subscription per child per term (PER_STUDENT_TERM)
+2. Free trial (FREE_TRIAL)
+
+Removes:
+- Starter (STARTER)
+- Professional (PRO)
+- Enterprise (ENTERPRISE)
+- Custom Package / Custom Plan (CUSTOM)
 """
 
 from app.database import SessionLocal
-from app.models.subscription import SubscriptionPlan, SchoolSubscription
-from app.models.student import Student
+from app.models.subscription import SubscriptionPlan, SchoolSubscription, SubscriptionPayment
 
 
 def run_migration():
     db = SessionLocal()
     try:
-        # 1. Upsert or find the 4 target plans
+        # 1. Upsert or find the 2 target plans
         plans_def = {
-            "STARTER": {
-                "name": "Starter",
-                "max_students": 150,
-                "max_staff": 15,
-                "price_kobo": 1499,
-                "currency": "USD",
-                "features_json": '{"qr_generation": true, "sms_alerts": false, "reports": true}',
+            "PER_STUDENT_TERM": {
+                "name": "Paid subscription per child per term",
+                "min_students": 0,
+                "max_students": 10000,
+                "max_staff": 500,
+                "price_kobo": 50000,
+                "currency": "NGN",
+                "billing_interval": "term",
+                "description": "Paid subscription based on registered students per term (e.g. ₦500 or ₦1,000 per student per term)",
+                "features_json": '{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true, "teacher_screen": true}',
                 "is_active": True,
             },
-            "PRO": {
-                "name": "Professional",
-                "max_students": 500,
-                "max_staff": 50,
-                "price_kobo": 2999,
-                "currency": "USD",
-                "features_json": '{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true}',
-                "is_active": True,
-            },
-            "ENTERPRISE": {
-                "name": "Enterprise",
-                "max_students": 1000,
-                "max_staff": 100,
-                "price_kobo": 5999,
-                "currency": "USD",
-                "features_json": '{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true}',
-                "is_active": True,
-            },
-            "CUSTOM": {
-                "name": "Custom Package",
+            "FREE_TRIAL": {
+                "name": "Free trial",
+                "min_students": 0,
                 "max_students": 10000,
                 "max_staff": 500,
                 "price_kobo": 0,
-                "currency": "USD",
-                "features_json": '{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true, "dedicated_manager": true}',
+                "currency": "NGN",
+                "billing_interval": "term",
+                "description": "Complimentary trial period for newly onboarded schools with start and end periods",
+                "features_json": '{"qr_generation": true, "sms_alerts": true, "reports": true, "audit_export": true, "custom_branding": true, "priority_support": true, "teacher_screen": true}',
                 "is_active": True,
             },
         }
@@ -70,29 +61,30 @@ def run_migration():
                 print(f"Updated plan: {code} (ID: {plan.id})")
             persisted_plans[code] = plan
 
-        # 2. Reassign any school subscriptions pointing to plans NOT in the 4 target plans
-        target_ids = {p.id for p in persisted_plans.values()}
-        other_plans = db.query(SubscriptionPlan).filter(~SubscriptionPlan.id.in_(target_ids)).all()
-        print(f"Found {len(other_plans)} legacy/extra plans to clean up.")
+        paid_plan = persisted_plans["PER_STUDENT_TERM"]
 
-        for legacy_plan in other_plans:
+        # 2. Reassign any school subscriptions pointing to plans NOT in the 2 target plans
+        target_ids = {p.id for p in persisted_plans.values()}
+        legacy_plans = db.query(SubscriptionPlan).filter(~SubscriptionPlan.id.in_(target_ids)).all()
+        print(f"Found {len(legacy_plans)} legacy plans to clean up.")
+
+        for legacy_plan in legacy_plans:
+            # Reassign subscriptions
             subs = db.query(SchoolSubscription).filter(SchoolSubscription.plan_id == legacy_plan.id).all()
             for sub in subs:
-                # determine right plan based on student count
-                st_count = db.query(Student).filter(Student.school_id == sub.school_id).count()
-                if st_count <= 150:
-                    sub.plan_id = persisted_plans["STARTER"].id
-                elif st_count <= 500:
-                    sub.plan_id = persisted_plans["PRO"].id
-                elif st_count <= 1000:
-                    sub.plan_id = persisted_plans["ENTERPRISE"].id
-                else:
-                    sub.plan_id = persisted_plans["CUSTOM"].id
-                print(f"Reassigned subscription {sub.id} (school {sub.school_id}) to plan {sub.plan_id}")
+                sub.plan_id = paid_plan.id
+                print(f"Reassigned subscription {sub.id} (school {sub.school_id}) to plan {paid_plan.code}")
+
+            # Reassign payments if any
+            payments = db.query(SubscriptionPayment).filter(SubscriptionPayment.plan_id == legacy_plan.id).all()
+            for pay in payments:
+                pay.plan_id = paid_plan.id
+                print(f"Reassigned payment {pay.id} to plan {paid_plan.code}")
+
             db.flush()
             # Now delete the legacy plan
             db.delete(legacy_plan)
-            print(f"Deleted legacy plan {legacy_plan.code} (ID: {legacy_plan.id})")
+            print(f"Deleted legacy plan {legacy_plan.code} ({legacy_plan.name}, ID: {legacy_plan.id})")
 
         db.commit()
 
@@ -100,7 +92,7 @@ def run_migration():
         remaining = db.query(SubscriptionPlan).all()
         print("Final Active Plans:")
         for r in remaining:
-            print(f"- {r.name} ({r.code}): ${r.price_dollars:.2f} (kobo={r.price_kobo}), max students: {r.max_students}")
+            print(f"- {r.name} ({r.code}): ₦{r.price_kobo / 100:.2f}, interval: {r.billing_interval}, max students: {r.max_students}")
 
     finally:
         db.close()

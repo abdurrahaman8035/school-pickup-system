@@ -16,21 +16,57 @@
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pb-2 border-bottom">
         <div>
             <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
-                <h2 class="h3 fw-bold text-dark mb-0">Platform Subscription Plans</h2>
-                {% if fx_rate %}
-                <span class="badge bg-white text-dark border px-2.5 py-1 rounded-pill shadow-sm d-inline-flex align-items-center gap-1.5 font-monospace" title="Current Live USD to NGN Exchange Rate">
+                <h2 class="h3 fw-bold text-dark mb-0">SafePik Subscription Models</h2>
+                <span class="badge bg-white text-dark border px-2.5 py-1 rounded-pill shadow-sm d-inline-flex align-items-center gap-1.5 font-monospace">
                     <span class="pulse-dot pulse-dot-success" style="width: 7px; height: 7px;"></span>
-                    <span class="text-muted small">Live FX:</span>
-                    <strong class="text-primary">$1.00 = ₦{{ "{:,.2f}".format(fx_rate) }}</strong>
+                    <span class="text-muted small">Billing Currency:</span>
+                    <strong class="text-success">NGN (₦ Nigerian Naira)</strong>
                 </span>
-                {% endif %}
             </div>
-            <p class="text-muted small mb-0">Configure SchoolPass pricing tiers, term enrollment quotas, and commercial packaging for school tenants ($ USD with live ₦ NGN conversion).</p>
+            <p class="text-muted small mb-0">SafePik operates strictly on 2 subscription types with defined start and end periods: <strong>1. Paid subscription per child per term</strong> and <strong>2. Free trial</strong>.</p>
         </div>
         <div class="mt-3 mt-md-0">
-            <button type="button" class="btn btn-primary d-inline-flex align-items-center shadow-sm" data-bs-toggle="modal" data-bs-target="#newPlanModal">
-                <i class="bi bi-plus-circle me-1.5"></i>Create New Tier
-            </button>
+            <a href="/platform/schools/create" class="btn btn-primary d-inline-flex align-items-center shadow-sm">
+                <i class="bi bi-plus-circle me-1.5"></i>Enroll New School
+            </a>
+        </div>
+    </div>
+
+    <!-- 2 Subscription Types Overview -->
+    <div class="row g-4 mb-4">
+        <div class="col-md-6">
+            <div class="card card-custom h-100 border-start border-4 border-success shadow-sm">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="badge bg-success-subtle text-success border border-success-subtle fw-bold">Type 1 &bull; Active Commercial</span>
+                        <i class="bi bi-check-circle-fill text-success fs-4"></i>
+                    </div>
+                    <h4 class="fw-bold text-dark mb-1">Paid subscription per child per term</h4>
+                    <p class="text-muted small mb-3">Institutional licensing billed per registered child per term. Billing automatically increases or decreases with school student enrollment.</p>
+                    <ul class="list-unstyled small mb-0 text-muted">
+                        <li class="mb-1"><i class="bi bi-calendar-range text-primary me-2"></i><strong>Start and End Periods:</strong> Explicit academic term beginning &amp; ending schedule.</li>
+                        <li class="mb-1"><i class="bi bi-people text-primary me-2"></i><strong>Flexible Quota:</strong> Bill = Active Students &times; Rate / child.</li>
+                        <li><i class="bi bi-shield-check text-success me-2"></i><strong>Coverage:</strong> Single term (max 4 mo.) or full academic session.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card card-custom h-100 border-start border-4 border-info shadow-sm">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="badge bg-info-subtle text-info border border-info-subtle fw-bold">Type 2 &bull; Evaluation Period</span>
+                        <i class="bi bi-gift-fill text-info fs-4"></i>
+                    </div>
+                    <h4 class="fw-bold text-dark mb-1">Free trial</h4>
+                    <p class="text-muted small mb-3">Complimentary 1-term evaluation license. Full unrestricted access to scanners, terminals, rosters, and parent QR passes.</p>
+                    <ul class="list-unstyled small mb-0 text-muted">
+                        <li class="mb-1"><i class="bi bi-calendar-range text-primary me-2"></i><strong>Start and End Periods:</strong> Defined trial duration with customizable start and end dates.</li>
+                        <li class="mb-1"><i class="bi bi-cash-coin text-primary me-2"></i><strong>Cost:</strong> ₦0.00 upfront fee.</li>
+                        <li><i class="bi bi-arrow-up-circle text-info me-2"></i><strong>Seamless Upgrade:</strong> Instant transition to paid subscription via Paystack at any time.</li>
+                    </ul>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -69,16 +105,11 @@
                     <div class="my-3 py-2 border-top border-bottom">
                         {% if p.price_cents > 0 %}
                         <div class="d-flex align-items-baseline gap-1">
-                            <span class="h2 fw-bold text-dark mb-0">${{ "{:,.2f}".format(p.price_cents / 100) if p.price_cents % 100 != 0 else "{:,}".format(p.price_dollars|int) }}</span>
-                            <span class="text-muted small">/ {{ p.billing_interval or 'term' }}</span>
+                            <span class="h2 fw-bold text-dark mb-0">₦{{ "{:,.2f}".format(p.price_cents / 100) if p.price_cents % 100 != 0 else "{:,}".format(p.price_dollars|int) }}</span>
+                            <span class="text-muted small">{% if p.code == 'PER_STUDENT_TERM' or 'per child' in p.name|lower %}/ child / term{% else %}/ {{ p.billing_interval or 'term' }}{% endif %}</span>
                         </div>
-                        {% if fx_rate %}
-                        <div class="small fw-bold text-success font-monospace mt-1">
-                            ≈ ₦{{ "{:,.2f}".format((p.price_cents / 100.0) * fx_rate) }} NGN
-                        </div>
-                        {% endif %}
                         {% else %}
-                        <span class="h2 fw-bold text-dark mb-0">Custom</span>
+                        <span class="h2 fw-bold text-dark mb-0">{% if p.code == 'FREE_TRIAL' or 'trial' in p.name|lower %}Free Trial{% else %}Free{% endif %}</span>
                         <span class="text-muted small">/ {{ p.billing_interval or 'term' }}</span>
                         {% endif %}
                     </div>
@@ -104,7 +135,7 @@
                         </li>
                         <li class="mb-2.5 d-flex align-items-center">
                             <i class="bi bi-check-circle-fill text-success me-2 fs-6"></i>
-                            Full Attendance & Release Audit Trail
+                            Full Attendance & Release Verification
                         </li>
                         <li class="mb-2.5 d-flex align-items-center">
                             <i class="bi bi-check-circle-fill text-success me-2 fs-6"></i>
@@ -131,7 +162,7 @@
                         {% if p.features_dict.get('dedicated_manager') %}
                         <li class="d-flex align-items-center">
                             <i class="bi bi-check-circle-fill text-success me-2 fs-6"></i>
-                            Dedicated Enterprise Account Manager
+                            Dedicated Platform Account Manager
                         </li>
                         {% endif %}
                     </ul>
@@ -192,7 +223,7 @@
                                 <div class="col-md-6">
                                     <label class="form-label small fw-semibold text-muted text-uppercase">Plan Code <span class="text-danger">*</span></label>
                                     <input type="text" name="code" class="form-control font-monospace text-uppercase" required value="{{ p.code }}">
-                                    <div class="form-text small">Unique code identifier (e.g. STARTER, PRO, ENTERPRISE, CUSTOM).</div>
+                                    <div class="form-text small">Unique code identifier (e.g. PER_STUDENT_TERM, FREE_TRIAL).</div>
                                 </div>
                             </div>
 
@@ -207,14 +238,14 @@
                                             Min Students (Lower Bound) <span class="text-danger">*</span>
                                         </label>
                                         <input type="number" id="editMinStudents_{{ p.id }}" name="min_students" class="form-control" required min="0" value="{{ p.min_students }}" oninput="updateCapacityPreview('{{ p.id }}')">
-                                        <div class="form-text small">e.g. <strong>501</strong> for Enterprise, <strong>151</strong> for Pro, or <strong>0</strong> for Starter.</div>
+                                        <div class="form-text small">e.g. <strong>0</strong> for base enrollment.</div>
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label small fw-semibold text-muted text-uppercase">
                                             Max Students (Upper Bound / Limit) <span class="text-danger">*</span>
                                         </label>
                                         <input type="number" id="editMaxStudents_{{ p.id }}" name="max_students" class="form-control" required min="1" value="{{ p.max_students }}" oninput="updateCapacityPreview('{{ p.id }}')">
-                                        <div class="form-text small">e.g. <strong>1000</strong> for Enterprise, <strong>500</strong> for Pro, <strong>150</strong> for Starter, or <strong>10000</strong> for Custom.</div>
+                                        <div class="form-text small">e.g. <strong>10000</strong> for flexible institutional capacity.</div>
                                     </div>
                                     <div class="col-12">
                                         <div class="p-2.5 rounded-3 bg-white border d-flex align-items-center justify-content-between">
@@ -234,11 +265,14 @@
                                     <input type="number" name="max_staff" class="form-control" required min="1" value="{{ p.max_staff }}">
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label small fw-semibold text-muted text-uppercase">Price ($ USD) <span class="text-danger">*</span></label>
+                                    <label class="form-label small fw-semibold text-muted text-uppercase">Price (₦ NGN) <span class="text-danger">*</span></label>
                                     <div class="input-group">
-                                        <span class="input-group-text bg-light">$</span>
+                                        <span class="input-group-text bg-light">₦</span>
                                         <input type="number" step="0.01" name="price_dollars" class="form-control" required min="0" value="{{ p.price_dollars }}">
                                     </div>
+                                    {% if p.code == 'PER_STUDENT_TERM' or 'per child' in p.name|lower %}
+                                    <div class="form-text small text-success mt-1"><i class="bi bi-arrow-repeat me-1"></i>Standard Term Rate per student (syncs with global NGN rate in Platform Settings).</div>
+                                    {% endif %}
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label small fw-semibold text-muted text-uppercase">Billing Interval</label>
@@ -327,12 +361,12 @@
                         <div class="row g-3 mb-3">
                             <div class="col-md-6">
                                 <label class="form-label small fw-semibold text-muted text-uppercase">Plan Name <span class="text-danger">*</span></label>
-                                <input type="text" name="name" class="form-control" required placeholder="e.g. Enterprise Campus Tier">
+                                <input type="text" name="name" class="form-control" required placeholder="e.g. Standard Term License">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label small fw-semibold text-muted text-uppercase">Plan Code <span class="text-danger">*</span></label>
-                                <input type="text" name="code" class="form-control font-monospace text-uppercase" required placeholder="e.g. ENTERPRISE">
-                                <div class="form-text small">Unique code identifier for internal billing logic.</div>
+                                <input type="text" name="code" class="form-control font-monospace text-uppercase" required placeholder="e.g. PER_STUDENT_TERM">
+                                <div class="form-text small">Unique code identifier for internal billing logic (e.g. PER_STUDENT_TERM, FREE_TRIAL).</div>
                             </div>
                         </div>
 
@@ -346,21 +380,21 @@
                                     <label class="form-label small fw-semibold text-muted text-uppercase">
                                         Min Students (Lower Bound) <span class="text-danger">*</span>
                                     </label>
-                                    <input type="number" id="newMinStudents" name="min_students" class="form-control" required min="0" value="501" oninput="updateNewCapacityPreview()">
-                                    <div class="form-text small">e.g. <strong>501</strong> for 501–1,000, <strong>151</strong> for 151–500, or <strong>0</strong> for starter.</div>
+                                    <input type="number" id="newMinStudents" name="min_students" class="form-control" required min="0" value="0" oninput="updateNewCapacityPreview()">
+                                    <div class="form-text small">e.g. <strong>0</strong> for base enrollment.</div>
                                 </div>
                                 <div class="col-md-6">
                                     <label class="form-label small fw-semibold text-muted text-uppercase">
                                         Max Students (Upper Bound / Limit) <span class="text-danger">*</span>
                                     </label>
-                                    <input type="number" id="newMaxStudents" name="max_students" class="form-control" required min="1" value="1000" oninput="updateNewCapacityPreview()">
-                                    <div class="form-text small">e.g. <strong>1000</strong> for 501–1,000, <strong>500</strong> for 151–500, or <strong>150</strong> for starter.</div>
+                                    <input type="number" id="newMaxStudents" name="max_students" class="form-control" required min="1" value="10000" oninput="updateNewCapacityPreview()">
+                                    <div class="form-text small">e.g. <strong>10000</strong> for flexible institutional capacity.</div>
                                 </div>
                                 <div class="col-12">
                                     <div class="p-2.5 rounded-3 bg-white border d-flex align-items-center justify-content-between">
                                         <span class="small text-muted">Formatted Capacity Badge Preview:</span>
                                         <span id="newCapacityPreview" class="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-1.5 fw-bold fs-7">
-                                            Capacity: 501–1,000 students
+                                            Capacity: Up to 10,000 students
                                         </span>
                                     </div>
                                 </div>
@@ -374,10 +408,10 @@
                                 <input type="number" name="max_staff" class="form-control" required min="1" value="50">
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold text-muted text-uppercase">Price ($ USD) <span class="text-danger">*</span></label>
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Price (₦ NGN) <span class="text-danger">*</span></label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-light">$</span>
-                                    <input type="number" step="0.01" name="price_dollars" class="form-control" required min="0" value="59.99">
+                                    <span class="input-group-text bg-light">₦</span>
+                                    <input type="number" step="0.01" name="price_dollars" class="form-control" required min="0" value="50000">
                                 </div>
                             </div>
                             <div class="col-md-4">
@@ -397,7 +431,7 @@
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small fw-semibold text-muted text-uppercase">Currency</label>
-                                <input type="text" name="currency" class="form-control bg-light" value="USD" readonly>
+                                <input type="text" name="currency" class="form-control bg-light" value="NGN" readonly>
                             </div>
                         </div>
 

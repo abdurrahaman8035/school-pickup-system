@@ -1,12 +1,16 @@
 """FastAPI dependencies for authentication, role verification, and multi-tenant isolation."""
 
 from typing import Callable, List, Optional
+import secrets
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.config import get_settings
 from app.database import get_db
+from app.models.school import School
+from app.models.subscription import SchoolSubscription, SubscriptionStatus
 from app.models.user import User, UserRole
+from app.security.hashing import get_password_fingerprint
 from app.security.session import verify_session_token
 
 settings = get_settings()
@@ -17,7 +21,7 @@ def get_current_user_optional(
     db: Session = Depends(get_db)
 ) -> Optional[User]:
     """Retrieve current user from session cookie or Authorization header if present."""
-    token = request.cookies.get(settings.SESSION_COOKIE_NAME)
+    token = request.cookies.get(settings.SESSION_COOKIE_NAME) or request.cookies.get("spds_session")
     if not token:
         # Check Authorization header (Bearer token)
         auth_header = request.headers.get("Authorization")
@@ -31,17 +35,49 @@ def get_current_user_optional(
     if not payload or "user_id" not in payload:
         return None
 
-    user = db.query(User).filter(User.id == payload["user_id"]).first()
+    user = (
+        db.query(User)
+        .options(
+            joinedload(User.school)
+            .joinedload(School.subscription)
+            .joinedload(SchoolSubscription.plan)
+        )
+        .filter(User.id == payload["user_id"])
+        .first()
+    )
     if not user or not user.is_active:
         return None
 
-    # Auto-suspend school on request if subscription plan has expired / been used up
+    # Verify password fingerprint binding (revokes old sessions after password change/reset)
+    if "pwd_sig" in payload and payload["pwd_sig"]:
+        current_fp = get_password_fingerprint(user.hashed_password or "")
+        if not secrets.compare_digest(str(payload["pwd_sig"]), current_fp):
+            return None
+
+    # Verify role and tenant consistency against live database state
+    if "role" in payload and payload["role"]:
+        current_role = user.role.value if hasattr(user.role, "value") else str(user.role)
+        if str(payload["role"]) != current_role:
+            return None
+
+    if "school_id" in payload and payload["school_id"] is not None:
+        if user.school_id != payload["school_id"]:
+            return None
+
+    # Auto-suspend school on request if subscription period ended or status expired
+    # Note: check_capacity=False avoids 2 extra COUNT(*) queries on every HTTP/polling request;
+    # capacity quotas are still strictly enforced on login, student/staff creation, and sweeps.
     if user.school:
-        from app.services.subscription_service import SubscriptionService
-        client_ip = request.client.host if request.client else "127.0.0.1"
-        SubscriptionService.auto_suspend_school_if_used_up(
-            db, user.school, actor_user_id=user.id, ip_address=client_ip
+        sub = user.school.subscription
+        already_suspended = (not user.school.is_active) and (
+            sub is not None and sub.status == SubscriptionStatus.SUSPENDED
         )
+        if not already_suspended:
+            from app.services.subscription_service import SubscriptionService
+            client_ip = request.client.host if request.client else "127.0.0.1"
+            SubscriptionService.auto_suspend_school_if_used_up(
+                db, user.school, actor_user_id=user.id, ip_address=client_ip, check_capacity=False
+            )
 
     return user
 

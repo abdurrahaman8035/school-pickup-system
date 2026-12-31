@@ -13,12 +13,12 @@
                         <i class="bi bi-calendar3 me-1"></i>{{ today_date.strftime('%A, %d %B %Y') }} &bull; Total Released Today: <strong>{{ pickups|length }}</strong>
                     </p>
                 </div>
-                <div class="d-flex gap-2">
+                <div class="d-flex flex-wrap gap-2">
                     <a href="/staff/scanner/pickup" class="btn btn-primary btn-sm d-inline-flex align-items-center shadow-sm">
                         <i class="bi bi-shield-check me-1.5"></i> Open Pick-Up Scanner
                     </a>
                     <a href="/staff/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
-                        &larr; Hub
+                        <i class="bi bi-chevron-left me-1"></i> Hub
                     </a>
                 </div>
             </div>
@@ -75,18 +75,42 @@
                                 data-outcome="{{ 'verified' if (p.verification_outcome.value == 'VERIFIED_GUARDIAN' or p.verification_outcome == 'VERIFIED_GUARDIAN') else ('emergency' if (p.verification_outcome.value == 'EMERGENCY_OVERRIDE' or p.verification_outcome == 'EMERGENCY_OVERRIDE') else 'other') }}">
                                 <td class="text-muted small">{{ loop.index }}</td>
                                 <td>
-                                    <strong class="text-dark">{{ p.student.full_name }}</strong>
+                                    <div class="d-flex align-items-center gap-2">
+                                        {% if p.student.photo_url %}
+                                        <img src="{{ p.student.photo_url }}" alt="{{ p.student.full_name }}" class="rounded-circle border shadow-sm flex-shrink-0" style="width: 32px; height: 32px; object-fit: cover;">
+                                        {% else %}
+                                        <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.8rem;">
+                                            {{ p.student.first_name[0] if p.student.first_name else 'S' }}
+                                        </div>
+                                        {% endif %}
+                                        <strong class="text-dark">{{ p.student.full_name }}</strong>
+                                    </div>
                                 </td>
                                 <td><span class="badge bg-light text-dark border font-monospace">{{ p.student.admission_number }}</span></td>
                                 <td>
-                                    <strong class="text-dark">
-                                        {{ p.collector.user.full_name if p.collector and p.collector.user else "Emergency / Non-Guardian" }}
-                                    </strong>
-                                    {% if p.notes %}
-                                        <div class="text-muted small">{{ p.notes }}</div>
-                                    {% endif %}
+                                    <div class="d-flex align-items-center gap-2">
+                                        {% if p.collector and p.collector.photo_url %}
+                                        <img src="{{ p.collector.photo_url }}" alt="Collector" class="rounded-circle border border-primary flex-shrink-0" style="width: 32px; height: 32px; object-fit: cover;">
+                                        {% elif p.collector and p.collector.user %}
+                                        <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.8rem;">
+                                            {{ p.collector.user.first_name[0] }}
+                                        </div>
+                                        {% else %}
+                                        <div class="rounded-circle bg-warning bg-opacity-10 text-warning fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.8rem;">
+                                            <i class="bi bi-shield-exclamation"></i>
+                                        </div>
+                                        {% endif %}
+                                        <div>
+                                            <strong class="text-dark">
+                                                {{ p.collector.user.full_name if p.collector and p.collector.user else "Emergency / Non-Guardian" }}
+                                            </strong>
+                                            {% if p.notes %}
+                                                <div class="text-muted small">{{ p.notes }}</div>
+                                            {% endif %}
+                                        </div>
+                                    </div>
                                 </td>
-                                <td class="small fw-semibold text-dark">{{ p.pickup_time.strftime('%H:%M:%S') }}</td>
+                                <td class="small fw-semibold text-dark">{{ p.pickup_time | lagos_time('%H:%M:%S') }}</td>
                                 <td class="small text-dark">{{ p.staff.full_name if p.staff else "Staff" }}</td>
                                 <td>
                                     {% if p.verification_outcome.value == 'VERIFIED_GUARDIAN' or p.verification_outcome == 'VERIFIED_GUARDIAN' %}

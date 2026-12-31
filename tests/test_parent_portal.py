@@ -330,3 +330,56 @@ def test_parent_qr_buttons_disabled_based_on_campus_status(client: TestClient):
     assert f"/parent/qr/generate?student_id={tunde_id}&purpose=PICKUP" not in tunde_detail_html
     assert 'title="Child has not arrived on campus yet; pick-up pass disabled"' in tunde_detail_html
 
+
+def test_collector_name_displayed_in_child_attendance_history_and_dashboard(client: TestClient):
+    """Verify the verified collector name displays in child attendance history, parent dashboard, and history feed."""
+    client.post(
+        "/auth/login",
+        json={"email": "funke.adeyemi@example.ng", "password": "Password123!"}
+    )
+
+    from app.models.attendance import PickupRecord
+    db: Session = SessionLocal()
+    try:
+        femi = db.query(Student).filter(Student.admission_number == "GWA/2026/002").first()
+        chioma = db.query(Student).filter(Student.admission_number == "GWA/2026/001").first()
+        assert femi is not None and chioma is not None
+        femi_id = femi.id
+        chioma_id = chioma.id
+        pickup_rec = db.query(PickupRecord).filter(PickupRecord.student_id == femi_id).first()
+        assert pickup_rec is not None and pickup_rec.collector and pickup_rec.collector.user
+        expected_collector = pickup_rec.collector.user.full_name
+    finally:
+        db.close()
+
+    # 1. Parent dashboard shows collector name for picked-up child
+    dash_resp = client.get("/parent/dashboard")
+    assert dash_resp.status_code == 200
+    assert f"by <strong>{expected_collector}</strong>" in dash_resp.text
+
+    # 2. Child attendance history JSON & HTML show pickup_collector cleanly
+    detail_json = client.get(f"/parent/children/{femi_id}", headers={"Accept": "application/json"}).json()
+    picked_rows = [r for r in detail_json["history"] if r["status"] == "PICKED_UP"]
+    assert len(picked_rows) >= 1
+    assert picked_rows[0]["pickup_collector"] == expected_collector
+
+    detail_html = client.get(f"/parent/children/{femi_id}")
+    assert detail_html.status_code == 200
+    assert expected_collector in detail_html.text
+
+    # On-campus child without pickup must NOT render empty "Collector:" label
+    chioma_detail_html = client.get(f"/parent/children/{chioma_id}")
+    assert chioma_detail_html.status_code == 200
+    assert "Collector:" not in chioma_detail_html.text
+
+    # 3. Transaction history page & JSON include collector name on PICKUP entries
+    hist_json = client.get("/parent/history", headers={"Accept": "application/json"}).json()
+    pickup_feed = [item for item in hist_json if item["type"] == "PICKUP"]
+    assert len(pickup_feed) >= 1
+    assert pickup_feed[0]["collector_name"] == expected_collector
+
+    hist_html = client.get("/parent/history")
+    assert hist_html.status_code == 200
+    assert expected_collector in hist_html.text
+
+

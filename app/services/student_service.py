@@ -3,15 +3,20 @@
 import csv
 import io
 import json
-from typing import List, Optional
+import os
+import re
+import uuid
+from typing import Any, List, Optional, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import or_
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session, joinedload, selectinload
 
-from app.models.student import Student, ClassGroup
+from app.models.audit import AuditLog
+from app.models.gate_alert import GateAlert
+from app.models.student import Student, ClassGroup, SchoolSection, StudentGuardian
 from app.models.school import School
 from app.models.subscription import SchoolSubscription
-from app.models.audit import AuditLog
+from app.models.user import User, StaffProfile, StaffClassAssignment, UserRole, ParentProfile
 from app.schemas.student import StudentCreateRequest, StudentUpdateRequest, ClassGroupCreateRequest
 
 
@@ -28,8 +33,89 @@ def sanitize_csv_field(val: Optional[str]) -> str:
     return text
 
 
+def _sync_student_alert_classes(
+    db: Session,
+    school_id: int,
+    student_ids: List[int],
+    class_group_id: Optional[int],
+) -> int:
+    """Keep denormalized GateAlert.class_group_id aligned after student class changes."""
+    if not student_ids:
+        return 0
+    return (
+        db.query(GateAlert)
+        .filter(
+            GateAlert.school_id == school_id,
+            GateAlert.student_id.in_(student_ids),
+            GateAlert.class_group_id.is_distinct_from(class_group_id),
+        )
+        .update({"class_group_id": class_group_id}, synchronize_session=False)
+    )
+
+
 class StudentService:
     """Manages students and class groups for a specific school tenant."""
+
+    ALLOWED_PHOTO_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+    MAX_PHOTO_SIZE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+    @staticmethod
+    async def save_uploaded_student_photo(
+        file: Any,
+        prefix: str = "student"
+    ) -> Tuple[Optional[str], Optional[str]]:
+        """Validate and persist uploaded student photograph to app/static/uploads/students/."""
+        if not file or not getattr(file, "filename", None):
+            return None, None
+
+        filename = file.filename.strip()
+        if not filename:
+            return None, None
+
+        ext = os.path.splitext(filename)[1].lower()
+        if ext not in StudentService.ALLOWED_PHOTO_EXTENSIONS:
+            allowed_str = ", ".join(sorted(StudentService.ALLOWED_PHOTO_EXTENSIONS))
+            return None, f"Unsupported image format '{ext}'. Allowed: {allowed_str}"
+
+        # Read contents (handles async or sync)
+        if hasattr(file, "read"):
+            import inspect
+            if inspect.iscoroutinefunction(file.read):
+                content = await file.read()
+            else:
+                content = file.read()
+        else:
+            return None, "Invalid file upload object."
+
+        if len(content) > StudentService.MAX_PHOTO_SIZE_BYTES:
+            return None, "Student photo exceeds maximum allowed size of 5MB."
+
+        from app.security.validators import validate_uploaded_file_bytes, verify_safe_target_path
+        validation_err = validate_uploaded_file_bytes(
+            filename=filename,
+            content=content,
+            allowed_extensions=StudentService.ALLOWED_PHOTO_EXTENSIONS,
+            max_size_bytes=StudentService.MAX_PHOTO_SIZE_BYTES,
+            max_size_label="5MB",
+            item_label="Student photo"
+        )
+        if validation_err:
+            return None, validation_err
+
+        static_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "static", "uploads", "students")
+        os.makedirs(static_dir, exist_ok=True)
+
+        safe_prefix = re.sub(r"[^A-Za-z0-9]", "_", prefix.strip()).strip("_").lower() or "student"
+        unique_name = f"photo_{safe_prefix}_{uuid.uuid4().hex[:8]}{ext}"
+        target_path = os.path.join(static_dir, unique_name)
+
+        if not verify_safe_target_path(static_dir, target_path):
+            return None, "Invalid file path."
+
+        with open(target_path, "wb") as f_out:
+            f_out.write(content)
+
+        return f"/static/uploads/students/{unique_name}", None
 
     @staticmethod
     def sanitize_csv_cell(val: Optional[str]) -> str:
@@ -46,7 +132,14 @@ class StudentService:
         is_active: Optional[bool] = None
     ) -> List[Student]:
         """Query students belonging strictly to the requested school tenant."""
-        query = db.query(Student).filter(Student.school_id == school_id)
+        query = (
+            db.query(Student)
+            .options(
+                joinedload(Student.class_group),
+                selectinload(Student.guardian_links)
+            )
+            .filter(Student.school_id == school_id)
+        )
 
         if class_id is not None:
             query = query.filter(Student.class_group_id == class_id)
@@ -69,10 +162,20 @@ class StudentService:
     @staticmethod
     def get_student(db: Session, school_id: int, student_id: int) -> Optional[Student]:
         """Retrieve a specific student ensuring strict school tenant isolation."""
-        return db.query(Student).filter(
-            Student.id == student_id,
-            Student.school_id == school_id
-        ).first()
+        return (
+            db.query(Student)
+            .options(
+                joinedload(Student.class_group),
+                selectinload(Student.guardian_links)
+                .joinedload(StudentGuardian.parent)
+                .joinedload(ParentProfile.user),
+            )
+            .filter(
+                Student.id == student_id,
+                Student.school_id == school_id
+            )
+            .first()
+        )
 
     @staticmethod
     def create_student(
@@ -133,26 +236,10 @@ class StudentService:
             last_name=data.last_name.strip(),
             gender=data.gender.strip() if data.gender else None,
             class_group_id=data.class_group_id,
+            photo_url=data.photo_url.strip() if getattr(data, "photo_url", None) else None,
             is_active=True
         )
         db.add(student)
-        db.flush()
-
-        # Record audit log
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="STUDENT_CREATED",
-            target_type="Student",
-            target_id=str(student.id),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "admission_number": student.admission_number,
-                "name": student.full_name,
-                "class_group_id": student.class_group_id
-            })
-        )
-        db.add(audit)
         db.commit()
         db.refresh(student)
         return student
@@ -203,31 +290,253 @@ class StudentService:
             changes["class_group_id"] = [student.class_group_id, data.class_group_id]
             student.class_group_id = data.class_group_id
 
+        if hasattr(data, "photo_url") and data.photo_url is not None:
+            new_photo = data.photo_url.strip() if isinstance(data.photo_url, str) else data.photo_url
+            new_photo = new_photo or None
+            if student.photo_url != new_photo:
+                changes["photo_url"] = [student.photo_url, new_photo]
+                student.photo_url = new_photo
+
         if student.is_active != data.is_active:
             changes["is_active"] = [student.is_active, data.is_active]
             student.is_active = data.is_active
 
-        # Record audit log
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="STUDENT_UPDATED",
-            target_type="Student",
-            target_id=str(student.id),
-            ip_address=client_ip,
-            details_json=json.dumps(changes)
-        )
-        db.add(audit)
+        alerts_updated = 0
+        if "class_group_id" in changes:
+            alerts_updated = _sync_student_alert_classes(
+                db, school_id, [student.id], student.class_group_id
+            )
+
         db.commit()
         db.refresh(student)
+        if alerts_updated:
+            from app.services.alert_stream import alert_stream_broker
+            alert_stream_broker.publish(school_id)
         return student
+
+    @staticmethod
+    def migrate_students_class(
+        db: Session,
+        school_id: int,
+        target_class_id: Optional[int],
+        student_ids: Optional[List[int]] = None,
+        source_class_id: Optional[int] = None,
+        only_active: bool = True,
+        actor_user_id: Optional[int] = None,
+        ip_address: Optional[str] = None,
+    ) -> dict:
+        """Bulk-migrate multiple students (by explicit IDs or whole source class) into a target class."""
+        if not target_class_id or int(target_class_id) <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please select a valid destination class.",
+            )
+
+        target_class = (
+            db.query(ClassGroup)
+            .filter(ClassGroup.id == int(target_class_id), ClassGroup.school_id == school_id)
+            .first()
+        )
+        if not target_class:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Destination class not found in this school.",
+            )
+
+        unique_ids: List[int] = []
+        if student_ids:
+            seen = set()
+            for raw_id in student_ids:
+                try:
+                    sid = int(raw_id)
+                except (TypeError, ValueError):
+                    continue
+                if sid > 0 and sid not in seen:
+                    seen.add(sid)
+                    unique_ids.append(sid)
+
+        if unique_ids:
+            query = db.query(Student).filter(
+                Student.school_id == school_id,
+                Student.id.in_(unique_ids),
+            )
+            students_to_move = query.all()
+            if not students_to_move:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No matching students were found to migrate.",
+                )
+            source_label = "selected students"
+        elif source_class_id is not None:
+            src_id = int(source_class_id)
+            if src_id == target_class.id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Source class and destination class must be different.",
+                )
+            query = db.query(Student).filter(Student.school_id == school_id)
+            if src_id == 0:
+                query = query.filter(Student.class_group_id.is_(None))
+                source_label = "Unassigned"
+            else:
+                src_class = (
+                    db.query(ClassGroup)
+                    .filter(ClassGroup.id == src_id, ClassGroup.school_id == school_id)
+                    .first()
+                )
+                if not src_class:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Source class not found in this school.",
+                    )
+                query = query.filter(Student.class_group_id == src_id)
+                source_label = src_class.name
+
+            if only_active:
+                query = query.filter(Student.is_active == True)
+
+            students_to_move = query.all()
+            if not students_to_move:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"No {'active ' if only_active else ''}students found in '{source_label}' to migrate.",
+                )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please select at least one student or choose a source class to migrate.",
+            )
+
+        migrated_ids: List[int] = []
+        skipped_count = 0
+        for st in students_to_move:
+            if st.class_group_id == target_class.id:
+                skipped_count += 1
+                continue
+            st.class_group_id = target_class.id
+            migrated_ids.append(st.id)
+
+        if actor_user_id is not None and migrated_ids:
+            audit = AuditLog(
+                school_id=school_id,
+                actor_user_id=actor_user_id,
+                event_type="STUDENTS_BULK_CLASS_MIGRATED",
+                target_type="class_group",
+                target_id=str(target_class.id),
+                details_json=json.dumps({
+                    "target_class_id": target_class.id,
+                    "target_class_name": target_class.name,
+                    "source_class_id": source_class_id,
+                    "migrated_count": len(migrated_ids),
+                    "skipped_count": skipped_count,
+                    "student_ids": migrated_ids,
+                }),
+                ip_address=ip_address,
+            )
+            db.add(audit)
+
+        alerts_updated = _sync_student_alert_classes(db, school_id, migrated_ids, target_class.id)
+
+        db.commit()
+
+        if alerts_updated:
+            from app.services.alert_stream import alert_stream_broker
+            alert_stream_broker.publish(school_id)
+
+        migrated_count = len(migrated_ids)
+        if migrated_count == 0:
+            msg = f"All {skipped_count} selected student(s) are already in '{target_class.name}'."
+        else:
+            msg = f"Successfully migrated {migrated_count} student{'s' if migrated_count != 1 else ''} to '{target_class.name}'."
+            if skipped_count:
+                msg += f" ({skipped_count} already in target class.)"
+
+        return {
+            "success": True,
+            "migrated_count": migrated_count,
+            "skipped_count": skipped_count,
+            "target_class_id": target_class.id,
+            "target_class_name": target_class.name,
+            "student_ids": migrated_ids,
+            "message": msg,
+        }
 
     @staticmethod
     def list_classes(db: Session, school_id: int) -> List[ClassGroup]:
         """List all class groups for a school."""
-        return db.query(ClassGroup).filter(
-            ClassGroup.school_id == school_id
-        ).order_by(ClassGroup.name.asc()).all()
+        return (
+            db.query(ClassGroup)
+            .options(
+                joinedload(ClassGroup.section),
+                selectinload(ClassGroup.students)
+            )
+            .filter(ClassGroup.school_id == school_id)
+            .order_by(ClassGroup.name.asc())
+            .all()
+        )
+
+    @staticmethod
+    def _resolve_active_school_teacher(db: Session, school_id: int, teacher_user_id: int) -> User:
+        """Verify an assigned class teacher exists, is active, and belongs strictly to this school."""
+        teacher_user = db.query(User).filter(
+            User.id == teacher_user_id,
+            User.school_id == school_id,
+            User.is_active == True,
+            User.role.in_([UserRole.STAFF, UserRole.SCHOOL_ADMIN]),
+        ).first()
+        if not teacher_user:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Selected teacher does not exist or is inactive in your school.",
+            )
+        return teacher_user
+
+    @staticmethod
+    def _apply_primary_class_teacher(
+        db: Session,
+        school_id: int,
+        class_id: int,
+        teacher_user: Optional[User],
+        unassign_existing: bool = False,
+    ) -> None:
+        """Assign or unassign the primary class teacher and keep StaffClassAssignment in sync."""
+        target_sp: Optional[StaffProfile] = None
+        if teacher_user is not None:
+            target_sp = teacher_user.staff_profile
+            if target_sp is None:
+                target_sp = StaffProfile(user_id=teacher_user.id)
+                db.add(target_sp)
+                db.flush()
+
+        if unassign_existing:
+            current_teachers = db.query(StaffProfile).join(User).filter(
+                User.school_id == school_id,
+                StaffProfile.assigned_class_id == class_id,
+            ).all()
+            for sp in current_teachers:
+                if target_sp is None or sp.id != target_sp.id:
+                    sp.assigned_class_id = None
+
+            assign_del_q = db.query(StaffClassAssignment).filter(
+                StaffClassAssignment.school_id == school_id,
+                StaffClassAssignment.class_group_id == class_id,
+            )
+            if target_sp is not None:
+                assign_del_q = assign_del_q.filter(StaffClassAssignment.staff_profile_id != target_sp.id)
+            assign_del_q.delete(synchronize_session=False)
+
+        if target_sp is not None:
+            target_sp.assigned_class_id = class_id
+            existing_link = db.query(StaffClassAssignment).filter(
+                StaffClassAssignment.staff_profile_id == target_sp.id,
+                StaffClassAssignment.class_group_id == class_id,
+            ).first()
+            if not existing_link:
+                db.add(StaffClassAssignment(
+                    school_id=school_id,
+                    staff_profile_id=target_sp.id,
+                    class_group_id=class_id,
+                ))
 
     @staticmethod
     def create_class(
@@ -235,9 +544,18 @@ class StudentService:
         school_id: int,
         actor_user_id: int,
         data: ClassGroupCreateRequest,
-        client_ip: Optional[str] = "127.0.0.1"
+        client_ip: Optional[str] = "127.0.0.1",
+        assigned_teacher_id: Optional[int] = None,
+        section_id: Optional[int] = None
     ) -> ClassGroup:
-        """Create a new class group within a school."""
+        """Create a new class group within a school and optionally assign a class teacher and section."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your school account or subscription is currently inactive or suspended. Adding classes is disabled."
+            )
+
         clean_name = data.name.strip()
         existing = db.query(ClassGroup).filter(
             ClassGroup.school_id == school_id,
@@ -249,27 +567,564 @@ class StudentService:
                 detail=f"Class '{clean_name}' already exists in your school."
             )
 
+        resolved_sec_id = section_id if section_id is not None else getattr(data, "section_id", None)
+        if resolved_sec_id:
+            sec = db.query(SchoolSection).filter(
+                SchoolSection.id == resolved_sec_id,
+                SchoolSection.school_id == school_id
+            ).first()
+            if not sec:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Selected academic section does not exist in your school."
+                )
+        else:
+            resolved_sec_id = None
+
+        teacher_user: Optional[User] = None
+        if assigned_teacher_id and assigned_teacher_id > 0:
+            teacher_user = StudentService._resolve_active_school_teacher(db, school_id, assigned_teacher_id)
+
         class_group = ClassGroup(
             school_id=school_id,
             name=clean_name,
-            grade_level=data.grade_level.strip() if data.grade_level else None
+            grade_level=data.grade_level.strip() if data.grade_level else None,
+            section_id=resolved_sec_id
         )
         db.add(class_group)
         db.flush()
 
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="CLASS_CREATED",
-            target_type="ClassGroup",
-            target_id=str(class_group.id),
-            ip_address=client_ip,
-            details_json=json.dumps({"name": class_group.name, "grade_level": class_group.grade_level})
-        )
-        db.add(audit)
+        if teacher_user is not None:
+            StudentService._apply_primary_class_teacher(db, school_id, class_group.id, teacher_user)
+
         db.commit()
         db.refresh(class_group)
         return class_group
+
+    @staticmethod
+    def update_class(
+        db: Session,
+        school_id: int,
+        class_id: int,
+        name: str,
+        grade_level: Optional[str] = None,
+        assigned_teacher_id: Optional[int] = None,
+        section_id: Optional[int] = None
+    ) -> ClassGroup:
+        """Update an existing class group name, grade level, section, and assigned class teacher."""
+        class_group = db.query(ClassGroup).filter(
+            ClassGroup.id == class_id,
+            ClassGroup.school_id == school_id
+        ).first()
+        if not class_group:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Class not found."
+            )
+
+        clean_name = name.strip()
+        if not clean_name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Class name cannot be empty."
+            )
+
+        existing = db.query(ClassGroup).filter(
+            ClassGroup.school_id == school_id,
+            ClassGroup.name.ilike(clean_name),
+            ClassGroup.id != class_id
+        ).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Another class named '{clean_name}' already exists in your school."
+            )
+
+        class_group.name = clean_name
+        class_group.grade_level = grade_level.strip() if grade_level else None
+
+        if section_id is not None:
+            if section_id <= 0:
+                class_group.section_id = None
+            else:
+                sec = db.query(SchoolSection).filter(
+                    SchoolSection.id == section_id,
+                    SchoolSection.school_id == school_id
+                ).first()
+                if not sec:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Selected academic section does not exist in your school."
+                    )
+                class_group.section_id = sec.id
+
+        if assigned_teacher_id is not None:
+            teacher_user = (
+                StudentService._resolve_active_school_teacher(db, school_id, assigned_teacher_id)
+                if assigned_teacher_id > 0
+                else None
+            )
+            StudentService._apply_primary_class_teacher(
+                db, school_id, class_id, teacher_user, unassign_existing=True
+            )
+
+        db.commit()
+        db.refresh(class_group)
+        return class_group
+
+    @staticmethod
+    def list_sections(db: Session, school_id: int) -> List[dict]:
+        """List all academic sections for a school tenant with class counts and pupil counts (batched)."""
+        sections = db.query(SchoolSection).filter(
+            SchoolSection.school_id == school_id
+        ).order_by(SchoolSection.name.asc()).all()
+        if not sections:
+            return []
+
+        section_ids = [s.id for s in sections]
+        all_classes = (
+            db.query(ClassGroup)
+            .filter(
+                ClassGroup.school_id == school_id,
+                ClassGroup.section_id.in_(section_ids),
+            )
+            .order_by(ClassGroup.name.asc())
+            .all()
+        )
+        classes_by_section: dict[int, List[ClassGroup]] = {sid: [] for sid in section_ids}
+        all_class_ids: List[int] = []
+        for cg in all_classes:
+            if cg.section_id in classes_by_section:
+                classes_by_section[cg.section_id].append(cg)
+                all_class_ids.append(cg.id)
+
+        counts_by_class: dict[int, int] = {}
+        if all_class_ids:
+            count_rows = (
+                db.query(Student.class_group_id, func.count(Student.id))
+                .filter(
+                    Student.school_id == school_id,
+                    Student.class_group_id.in_(all_class_ids),
+                    Student.is_active == True,
+                )
+                .group_by(Student.class_group_id)
+                .all()
+            )
+            counts_by_class = {cid: cnt for cid, cnt in count_rows}
+
+        results = []
+        for s in sections:
+            assigned_classes = classes_by_section.get(s.id, [])
+            class_ids = [c.id for c in assigned_classes]
+            student_count = sum(counts_by_class.get(cid, 0) for cid in class_ids)
+            results.append({
+                "section": s,
+                "id": s.id,
+                "name": s.name,
+                "description": s.description,
+                "classes": assigned_classes,
+                "class_ids": class_ids,
+                "class_count": len(assigned_classes),
+                "student_count": student_count
+            })
+        return results
+
+    @staticmethod
+    def get_section(db: Session, school_id: int, section_id: int) -> Optional[SchoolSection]:
+        """Retrieve a specific section strictly enforcing tenant isolation."""
+        return db.query(SchoolSection).filter(
+            SchoolSection.id == section_id,
+            SchoolSection.school_id == school_id
+        ).first()
+
+    @staticmethod
+    def create_section(
+        db: Session,
+        school_id: int,
+        name: str,
+        description: Optional[str] = None,
+        class_ids: Optional[List[int]] = None
+    ) -> SchoolSection:
+        """Create a new academic section and optionally assign class groups."""
+        school = db.query(School).filter(School.id == school_id).first()
+        if school and not school.is_operational:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your school account or subscription is currently inactive or suspended. Adding sections is disabled."
+            )
+
+        clean_name = name.strip()
+        if not clean_name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Section name cannot be empty."
+            )
+
+        existing = db.query(SchoolSection).filter(
+            SchoolSection.school_id == school_id,
+            SchoolSection.name.ilike(clean_name)
+        ).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Section '{clean_name}' already exists in your school."
+            )
+
+        section = SchoolSection(
+            school_id=school_id,
+            name=clean_name,
+            description=description.strip() if description else None
+        )
+        db.add(section)
+        db.commit()
+        db.refresh(section)
+
+        if class_ids:
+            clean_class_ids = [cid for cid in class_ids if cid > 0]
+            if clean_class_ids:
+                db.query(ClassGroup).filter(
+                    ClassGroup.school_id == school_id,
+                    ClassGroup.id.in_(clean_class_ids)
+                ).update({"section_id": section.id}, synchronize_session=False)
+                db.commit()
+                db.refresh(section)
+
+        return section
+
+    @staticmethod
+    def update_section(
+        db: Session,
+        school_id: int,
+        section_id: int,
+        name: str,
+        description: Optional[str] = None,
+        class_ids: Optional[List[int]] = None
+    ) -> SchoolSection:
+        """Update an existing section name, description, and assigned classes."""
+        section = db.query(SchoolSection).filter(
+            SchoolSection.id == section_id,
+            SchoolSection.school_id == school_id
+        ).first()
+        if not section:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Section not found."
+            )
+
+        clean_name = name.strip()
+        if not clean_name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Section name cannot be empty."
+            )
+
+        existing = db.query(SchoolSection).filter(
+            SchoolSection.school_id == school_id,
+            SchoolSection.name.ilike(clean_name),
+            SchoolSection.id != section_id
+        ).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Another section named '{clean_name}' already exists in your school."
+            )
+
+        section.name = clean_name
+        section.description = description.strip() if description else None
+
+        if class_ids is not None:
+            # Unlink classes currently assigned to this section that are NOT in class_ids
+            db.query(ClassGroup).filter(
+                ClassGroup.school_id == school_id,
+                ClassGroup.section_id == section_id,
+                ~ClassGroup.id.in_(class_ids)
+            ).update({"section_id": None}, synchronize_session=False)
+
+            # Assign new classes
+            if class_ids:
+                db.query(ClassGroup).filter(
+                    ClassGroup.school_id == school_id,
+                    ClassGroup.id.in_(class_ids)
+                ).update({"section_id": section_id}, synchronize_session=False)
+
+        db.commit()
+        db.refresh(section)
+        return section
+
+    @staticmethod
+    def delete_section(
+        db: Session,
+        school_id: int,
+        section_id: int
+    ) -> Tuple[bool, str]:
+        """Safely delete an academic section, unlinking classes without deleting pupils or classes."""
+        section = db.query(SchoolSection).filter(
+            SchoolSection.id == section_id,
+            SchoolSection.school_id == school_id
+        ).first()
+        if not section:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Section not found."
+            )
+
+        section_name = section.name
+
+        # Unassign any classes belonging to this section
+        unlinked_count = db.query(ClassGroup).filter(
+            ClassGroup.school_id == school_id,
+            ClassGroup.section_id == section_id
+        ).update({"section_id": None}, synchronize_session=False)
+
+        db.delete(section)
+        db.commit()
+
+        msg = f"Section '{section_name}' deleted successfully."
+        if unlinked_count:
+            msg += f" {unlinked_count} class group(s) have been unlinked safely."
+        return True, msg
+
+    @staticmethod
+    def assign_classes_to_section(
+        db: Session,
+        school_id: int,
+        section_id: int,
+        class_ids: List[int]
+    ) -> SchoolSection:
+        """Assign or reassign a list of class IDs to a section."""
+        section = db.query(SchoolSection).filter(
+            SchoolSection.id == section_id,
+            SchoolSection.school_id == school_id
+        ).first()
+        if not section:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Section not found."
+            )
+
+        # Unassign classes currently linked to this section
+        db.query(ClassGroup).filter(
+            ClassGroup.school_id == school_id,
+            ClassGroup.section_id == section_id
+        ).update({"section_id": None}, synchronize_session=False)
+
+        # Assign specified classes
+        clean_ids = [cid for cid in class_ids if cid > 0]
+        if clean_ids:
+            db.query(ClassGroup).filter(
+                ClassGroup.school_id == school_id,
+                ClassGroup.id.in_(clean_ids)
+            ).update({"section_id": section.id}, synchronize_session=False)
+
+        db.commit()
+        db.refresh(section)
+        return section
+
+    @staticmethod
+    def delete_class(
+        db: Session,
+        school_id: int,
+        class_id: int
+    ) -> Tuple[bool, str]:
+        """Safely delete a class group, moving enrolled pupils to unassigned."""
+        class_group = db.query(ClassGroup).filter(
+            ClassGroup.id == class_id,
+            ClassGroup.school_id == school_id
+        ).first()
+        if not class_group:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Class not found."
+            )
+
+        class_name = class_group.name
+
+        # Reassign pupils to None (Unassigned)
+        enrolled_pupils = db.query(Student).filter(
+            Student.class_group_id == class_id,
+            Student.school_id == school_id
+        ).all()
+        pupil_ids = [pupil.id for pupil in enrolled_pupils]
+        for pupil in enrolled_pupils:
+            pupil.class_group_id = None
+
+        alerts_updated = _sync_student_alert_classes(db, school_id, pupil_ids, None)
+
+        # Unassign any staff
+        assigned_staff = db.query(StaffProfile).join(User).filter(
+            User.school_id == school_id,
+            StaffProfile.assigned_class_id == class_id
+        ).all()
+        for sp in assigned_staff:
+            sp.assigned_class_id = None
+
+        db.delete(class_group)
+        db.commit()
+
+        if alerts_updated:
+            from app.services.alert_stream import alert_stream_broker
+            alert_stream_broker.publish(school_id)
+
+        msg = f"Class '{class_name}' deleted successfully."
+        if enrolled_pupils:
+            msg += f" {len(enrolled_pupils)} pupil(s) have been moved to Unassigned."
+        return True, msg
+
+    @staticmethod
+    def get_classes_summary(db: Session, school_id: int) -> List[dict]:
+        """List all classes for a school with pupil count and assigned teachers."""
+        classes = (
+            db.query(ClassGroup)
+            .options(joinedload(ClassGroup.section))
+            .filter(ClassGroup.school_id == school_id)
+            .order_by(ClassGroup.name.asc())
+            .all()
+        )
+        if not classes:
+            return []
+
+        class_ids = [c.id for c in classes]
+
+        # 1. Batch pupil counts grouped by class_group_id
+        count_rows = (
+            db.query(Student.class_group_id, func.count(Student.id))
+            .filter(
+                Student.school_id == school_id,
+                Student.class_group_id.in_(class_ids),
+                Student.is_active == True,
+            )
+            .group_by(Student.class_group_id)
+            .all()
+        )
+        counts_by_class = {cid: cnt for cid, cnt in count_rows}
+
+        # 2. Batch teacher assignments (both StaffClassAssignment join table and legacy assigned_class_id)
+        class_user_ids: dict[int, set[int]] = {cid: set() for cid in class_ids}
+        all_user_ids: set[int] = set()
+
+        assign_rows = (
+            db.query(StaffClassAssignment.class_group_id, StaffProfile.user_id)
+            .join(StaffProfile, StaffClassAssignment.staff_profile_id == StaffProfile.id)
+            .filter(
+                StaffClassAssignment.school_id == school_id,
+                StaffClassAssignment.class_group_id.in_(class_ids),
+            )
+            .all()
+        )
+        for cid, uid in assign_rows:
+            if cid in class_user_ids:
+                class_user_ids[cid].add(uid)
+                all_user_ids.add(uid)
+
+        direct_rows = (
+            db.query(StaffProfile.assigned_class_id, StaffProfile.user_id)
+            .filter(StaffProfile.assigned_class_id.in_(class_ids))
+            .all()
+        )
+        for cid, uid in direct_rows:
+            if cid in class_user_ids:
+                class_user_ids[cid].add(uid)
+                all_user_ids.add(uid)
+
+        users_by_id: dict[int, User] = {}
+        if all_user_ids:
+            active_teachers = (
+                db.query(User)
+                .filter(
+                    User.school_id == school_id,
+                    User.id.in_(list(all_user_ids)),
+                    User.is_active == True,
+                )
+                .order_by(User.first_name, User.last_name)
+                .all()
+            )
+            users_by_id = {u.id: u for u in active_teachers}
+
+        results = []
+        for c in classes:
+            teachers = [
+                u for u in users_by_id.values()
+                if u.id in class_user_ids.get(c.id, ())
+            ]
+            results.append({
+                "class_group": c,
+                "id": c.id,
+                "name": c.name,
+                "grade_level": c.grade_level,
+                "section_id": c.section_id,
+                "section_name": c.section.name if c.section else None,
+                "section": c.section,
+                "student_count": counts_by_class.get(c.id, 0),
+                "teachers": teachers,
+                "primary_teacher": teachers[0] if teachers else None,
+            })
+        return results
+
+    @staticmethod
+    def get_class_detail(db: Session, school_id: int, class_id: int) -> Optional[dict]:
+        """Fetch complete class detail: class group info, teachers, enrolled pupils with guardians."""
+        class_group = (
+            db.query(ClassGroup)
+            .options(joinedload(ClassGroup.section))
+            .filter(
+                ClassGroup.id == class_id,
+                ClassGroup.school_id == school_id
+            )
+            .first()
+        )
+        if not class_group:
+            return None
+
+        students = (
+            db.query(Student)
+            .options(selectinload(Student.guardian_links))
+            .filter(
+                Student.school_id == school_id,
+                Student.class_group_id == class_id,
+                Student.is_active == True
+            )
+            .order_by(Student.first_name.asc(), Student.last_name.asc())
+            .all()
+        )
+
+        assigned_uids_table = [
+            r[0] for r in db.query(StaffProfile.user_id)
+            .join(StaffClassAssignment, StaffClassAssignment.staff_profile_id == StaffProfile.id)
+            .filter(
+                StaffClassAssignment.school_id == school_id,
+                StaffClassAssignment.class_group_id == class_id
+            ).all()
+        ]
+        assigned_uids_direct = [
+            r[0] for r in db.query(StaffProfile.user_id)
+            .filter(StaffProfile.assigned_class_id == class_id)
+            .all()
+        ]
+        all_uids = list(set(assigned_uids_table + assigned_uids_direct))
+        teachers = (
+            db.query(User)
+            .filter(
+                User.school_id == school_id,
+                User.id.in_(all_uids),
+                User.is_active == True
+            )
+            .order_by(User.first_name, User.last_name)
+            .all()
+        ) if all_uids else []
+
+        return {
+            "class_group": class_group,
+            "id": class_group.id,
+            "name": class_group.name,
+            "grade_level": class_group.grade_level,
+            "section_id": class_group.section_id,
+            "section_name": class_group.section.name if class_group.section else None,
+            "section": class_group.section,
+            "student_count": len(students),
+            "students": students,
+            "teachers": teachers,
+            "primary_teacher": teachers[0] if teachers else None
+        }
 
     @staticmethod
     def export_students_csv(db: Session, school_id: int) -> str:
@@ -515,23 +1370,6 @@ class StudentService:
             db.add(student)
             new_students.append(student)
 
-        db.flush()
-
-        # 7. Audit logging
-        audit = AuditLog(
-            school_id=school_id,
-            actor_user_id=actor_user_id,
-            event_type="STUDENTS_BULK_IMPORTED",
-            target_type="Student",
-            target_id=str(len(new_students)),
-            ip_address=client_ip,
-            details_json=json.dumps({
-                "count": len(new_students),
-                "new_classes_created": created_classes,
-                "admissions_sample": [s.admission_number for s in new_students[:20]]
-            })
-        )
-        db.add(audit)
         db.commit()
 
         success_msg = f"Successfully imported {len(new_students)} student(s)."

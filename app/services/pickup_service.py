@@ -2,17 +2,22 @@
 
 from datetime import date, datetime, timezone
 import json
+import logging
 from typing import Optional, List, Dict, Any, Union
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.exc import IntegrityError
 
 from app.models.attendance import ArrivalRecord, ArrivalStatus, PickupRecord, PickupVerificationOutcome
+from app.models.gate_alert import GateAlert
+from app.models.school import School
 from app.models.student import Student, StudentGuardian
 from app.models.user import User, ParentProfile
 from app.models.qr_pass import QRPass, QRPassStatus
-from app.models.audit import AuditLog
 from app.services.qr_service import QRService
+from app.timezone import today_lagos
+
+logger = logging.getLogger("school_pickup.pickup")
 
 
 class PickupService:
@@ -27,7 +32,7 @@ class PickupService:
         """
         Verify that a student has arrived today and is currently ON_CAMPUS awaiting pickup.
         """
-        today = date.today()
+        today = today_lagos()
         arrival = db.query(ArrivalRecord).filter(
             ArrivalRecord.school_id == school_id,
             ArrivalRecord.student_id == student_id,
@@ -97,12 +102,21 @@ class PickupService:
         # Ensure canonical integer student_id
         student_id = student.id
 
-        # 2. Verify collector parent profile and school association
-        collector_profile = db.query(ParentProfile).join(User).filter(
-            ParentProfile.id == parent_profile_id,
-            User.school_id == school_id
-        ).first()
-        if not collector_profile:
+        # 2. Verify collector parent profile and school association (eager-loaded)
+        collector_profile = (
+            db.query(ParentProfile)
+            .options(
+                joinedload(ParentProfile.user),
+                selectinload(ParentProfile.student_links),
+            )
+            .filter(ParentProfile.id == parent_profile_id)
+            .first()
+        )
+        if not collector_profile or not collector_profile.user:
+            raise HTTPException(status_code=404, detail="Collector profile not found.")
+
+        has_school_link = any(l.school_id == school_id for l in collector_profile.student_links)
+        if not has_school_link and collector_profile.user.school_id != school_id:
             raise HTTPException(status_code=403, detail="Collector is not registered in this school.")
 
         # 3. Check current guardian pickup authorization
@@ -123,14 +137,14 @@ class PickupService:
         arrival = PickupService.get_eligible_pickup_arrival(db, school_id, student_id)
 
         # 5. Consume QR pass if provided
+        qr_pass = None
         if qr_pass_id:
             qr_pass = db.query(QRPass).filter(
                 QRPass.id == qr_pass_id,
-                QRPass.school_id == school_id,
-                QRPass.student_id == student_id
+                QRPass.school_id == school_id
             ).first()
-            if not qr_pass:
-                raise HTTPException(status_code=400, detail="Invalid QR pass.")
+            if not qr_pass or student_id not in qr_pass.all_student_ids:
+                raise HTTPException(status_code=400, detail="Invalid QR pass or pass does not match this student.")
             QRService.consume_pass(db, qr_pass.id, staff_user_id)
 
         # 6. Atomic Database Update:
@@ -151,6 +165,41 @@ class PickupService:
         )
         db.add(pickup)
 
+        # Also release all additional siblings included in this multi-child pass (batched)
+        released_student_ids = [student.id]
+        sibling_ids = [sid for sid in (qr_pass.all_student_ids if (qr_pass and qr_pass.additional_student_ids) else []) if sid != student.id]
+        if sibling_ids:
+            try:
+                sib_arrivals = (
+                    db.query(ArrivalRecord)
+                    .options(joinedload(ArrivalRecord.pickup_record))
+                    .filter(
+                        ArrivalRecord.school_id == school_id,
+                        ArrivalRecord.student_id.in_(sibling_ids),
+                        ArrivalRecord.arrival_date == today_lagos(),
+                        ArrivalRecord.status == ArrivalStatus.ON_CAMPUS,
+                    )
+                    .all()
+                )
+                now_pk = datetime.now(timezone.utc)
+                for sib_arr in sib_arrivals:
+                    if not sib_arr.pickup_record:
+                        sib_arr.status = ArrivalStatus.PICKED_UP
+                        db.add(PickupRecord(
+                            school_id=school_id,
+                            student_id=sib_arr.student_id,
+                            arrival_id=sib_arr.id,
+                            collector_parent_id=collector_profile.id,
+                            pickup_time=now_pk,
+                            staff_id=staff_user_id,
+                            qr_pass_id=qr_pass_id,
+                            verification_outcome=PickupVerificationOutcome.VERIFIED_GUARDIAN,
+                            notes=notes,
+                        ))
+                        released_student_ids.append(sib_arr.student_id)
+            except Exception as ex:
+                logger.warning("Sibling pickup release skipped: %s", ex)
+
         try:
             db.flush()
         except IntegrityError:
@@ -160,32 +209,23 @@ class PickupService:
                 detail=f"Concurrent pickup conflict. Child {student.full_name} was already released."
             )
 
-        # 7. Audit Log
-        staff_user = db.query(User).filter(User.id == staff_user_id).first()
-        staff_name = staff_user.full_name if staff_user else f"Staff #{staff_user_id}"
+        # Mark classroom gate alerts as RELEASED in a single bulk UPDATE within this transaction
+        try:
+            db.query(GateAlert).filter(
+                GateAlert.school_id == school_id,
+                GateAlert.student_id.in_(released_student_ids),
+                GateAlert.status.in_(["PENDING", "DISPATCHED"]),
+            ).update(
+                {"status": "RELEASED", "released_at": datetime.now(timezone.utc)},
+                synchronize_session=False,
+            )
+        except Exception:
+            pass
 
-        audit_entry = AuditLog(
-            school_id=school_id,
-            actor_user_id=staff_user_id,
-            event_type="PICKUP_CONFIRMED",
-            target_type="Student",
-            target_id=str(student.id),
-            ip_address=client_ip or "127.0.0.1",
-            details_json=json.dumps({
-                "student_name": student.full_name,
-                "admission_number": student.admission_number,
-                "collector_name": collector_profile.user.full_name,
-                "collector_relationship": str(guardian_link.relationship_type),
-                "staff_name": staff_name,
-                "pickup_id": pickup.id,
-                "qr_pass_id": qr_pass_id,
-                "verification_outcome": PickupVerificationOutcome.VERIFIED_GUARDIAN.value,
-                "notes": notes
-            })
-        )
-        db.add(audit_entry)
         db.commit()
         db.refresh(pickup)
+        from app.services.alert_stream import alert_stream_broker
+        alert_stream_broker.publish(school_id)
         return pickup
 
     @staticmethod
@@ -301,28 +341,17 @@ class PickupService:
                 detail=f"Concurrent conflict for {student.full_name}."
             )
 
-        # High-visibility audit entry
-        audit_entry = AuditLog(
-            school_id=school_id,
-            actor_user_id=staff_user_id,
-            event_type="EMERGENCY_PICKUP_OVERRIDE",
-            target_type="Student",
-            target_id=str(student.id),
-            ip_address=client_ip or "127.0.0.1",
-            details_json=json.dumps({
-                "student_name": student.full_name,
-                "admission_number": student.admission_number,
-                "emergency_collector_name": collector_name,
-                "emergency_collector_phone": collector_phone,
-                "approver_admin_id": approver.id,
-                "approver_admin_name": approver.full_name,
-                "reason": reason,
-                "pickup_id": pickup.id
-            })
-        )
-        db.add(audit_entry)
+        # Mark classroom gate alerts as RELEASED
+        try:
+            from app.services.guardian_service import GuardianService
+            GuardianService.mark_alert_released(db, school_id, student.id)
+        except Exception:
+            pass
+
         db.commit()
         db.refresh(pickup)
+        from app.services.alert_stream import alert_stream_broker
+        alert_stream_broker.publish(school_id)
         return pickup
 
     @staticmethod
@@ -332,9 +361,14 @@ class PickupService:
         limit: int = 50
     ) -> List[PickupRecord]:
         """Fetch all pickups completed today in this school."""
-        today = date.today()
+        today = today_lagos()
         return (
             db.query(PickupRecord)
+            .options(
+                joinedload(PickupRecord.student).joinedload(Student.class_group),
+                joinedload(PickupRecord.collector).joinedload(ParentProfile.user),
+                joinedload(PickupRecord.staff)
+            )
             .join(ArrivalRecord)
             .filter(
                 PickupRecord.school_id == school_id,

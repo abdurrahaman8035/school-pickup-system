@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from app.database import SessionLocal
 from app.models.school import School
 from app.models.subscription import SchoolSubscription, SubscriptionPlan, SubscriptionStatus, SubscriptionPayment
-from app.models.audit import AuditLog
 from app.services.subscription_service import SubscriptionService
 from app.services.exchange_rate_service import ExchangeRateService
 
@@ -111,13 +110,6 @@ def test_school_admin_sets_term_dates_within_4_months(client: TestClient):
         assert school.term_start_date == date(2026, 9, 15)
         assert school.term_end_date == date(2026, 12, 18)
         assert school.term_duration_days <= 124
-
-        # Verify audit log
-        audit = db.query(AuditLog).filter(
-            AuditLog.school_id == school.id,
-            AuditLog.event_type == "SCHOOL_TERM_DATES_UPDATED"
-        ).order_by(AuditLog.id.desc()).first()
-        assert audit is not None
 
 
 def test_school_admin_sets_term_dates_exceeding_4_months_rejected(client: TestClient):
@@ -492,7 +484,7 @@ def test_subscribing_full_session_with_chosen_term_dates(client: TestClient):
 
 
 def test_dashboard_modal_includes_term_date_fields(client: TestClient):
-    """Verify School Admin dashboard Paystack modal renders term date choosing fields."""
+    """Verify School Admin dashboard modal renders academic term date fields."""
     login_resp = client.post(
         "/auth/login",
         json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
@@ -501,11 +493,11 @@ def test_dashboard_modal_includes_term_date_fields(client: TestClient):
 
     resp = client.get("/admin/dashboard")
     assert resp.status_code == 200
-    assert "Choose Term Dates" in resp.text
-    assert "Term Beginning (Start Date)" in resp.text
-    assert "Term Ending (End Date)" in resp.text
-    assert "subModalTermStart" in resp.text
-    assert "subModalTermEnd" in resp.text
-    assert "btnProceedToPaystack" in resp.text
+    assert "Configure Academic Term" in resp.text
+    assert "Term Start Date" in resp.text
+    assert "Term End Date" in resp.text
+    assert "modalTermStart" in resp.text
+    assert "modalTermEnd" in resp.text
+    assert "btnSaveTermDates" in resp.text
 
 

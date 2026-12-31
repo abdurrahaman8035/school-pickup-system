@@ -1,0 +1,73 @@
+{
+  "id": "/",
+  "name": "SafePik — School Drop-Off & Pickup Management",
+  "short_name": "SafePik",
+  "description": "Every Child. Safely Accounted For. Secure school drop-off, parent QR pickup pass verification, and real-time gate attendance.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#0f172a",
+  "theme_color": "#4f46e5",
+  "dir": "auto",
+  "lang": "en",
+  "categories": ["education", "security", "productivity", "utilities"],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/static/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/static/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Parent Dashboard",
+      "short_name": "My Children",
+      "description": "View children attendance status and generate QR passes",
+      "url": "/parent/dashboard",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Gate Pickup Scanner",
+      "short_name": "Pickup Scan",
+      "description": "Scan parent pickup QR passes at the school gate",
+      "url": "/staff/scanner/pickup",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Gate Drop-Off Scanner",
+      "short_name": "Drop-Off Scan",
+      "description": "Scan morning drop-off QR passes at the school gate",
+      "url": "/staff/scanner/dropoff",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Offline Center & Saved Passes",
+      "short_name": "Offline Passes",
+      "description": "Access saved QR passes and queued gate actions offline",
+      "url": "/offline",
+      "icons": [{ "src": "/static/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

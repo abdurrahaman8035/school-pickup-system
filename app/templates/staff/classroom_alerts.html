@@ -1,0 +1,713 @@
+{% extends "base.html" %}
+
+{% block title %}Classroom Dispatch Terminal &bull; {{ school.name }}{% endblock %}
+
+{% block extra_head %}
+<style>
+    .pulse-alert {
+        box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.7);
+        animation: alert-pulse 1.8s infinite;
+    }
+    @keyframes alert-pulse {
+        0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.5); }
+        70% { transform: scale(1.01); box-shadow: 0 0 0 8px rgba(220, 53, 69, 0); }
+        100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+    }
+    .status-badge-pending {
+        background-color: #fff3cd;
+        color: #856404;
+        border: 1px solid #ffeeba;
+    }
+    .status-badge-dispatched {
+        background-color: #cfe2ff;
+        color: #084298;
+        border: 1px solid #b6d4fe;
+    }
+    .status-badge-released {
+        background-color: #d1e7dd;
+        color: #0f5132;
+        border: 1px solid #badbcc;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-4">
+    <!-- Header Card -->
+    <div class="col-12">
+        <div class="card card-custom p-3 p-md-4 bg-white border">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                        <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 d-inline-flex align-items-center">
+                            <span class="pulse-dot pulse-dot-danger me-1"></span>Live Dispatch Terminal
+                        </span>
+                        {% if staff_assigned_class %}
+                        <span class="badge bg-primary text-white border border-primary d-inline-flex align-items-center">
+                            <i class="bi bi-mortarboard-fill me-1"></i>Your Classroom: {{ staff_assigned_class.name }}
+                        </span>
+                        {% endif %}
+                        {% if staff_assigned_classes and staff_assigned_classes|length > 1 %}
+                            {% for sc in staff_assigned_classes %}
+                                {% if not staff_assigned_class or sc.id != staff_assigned_class.id %}
+                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle d-inline-flex align-items-center">
+                                    <i class="bi bi-mortarboard me-1"></i>{{ sc.name }}
+                                </span>
+                                {% endif %}
+                            {% endfor %}
+                        {% endif %}
+                        <span class="badge bg-light text-muted border font-monospace">{{ school.code }}</span>
+                    </div>
+                    <h3 class="fw-bold mb-1 text-dark">Classroom Arrival Alerts</h3>
+                    <p class="text-muted mb-0 small">
+                        Real-time alerts triggered the instant a parent or guardian scans at the gate. Release students promptly to eliminate gate waiting queues.
+                    </p>
+                </div>
+                
+                <!-- Controls: Class Filter & Audio Feedback -->
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-1.5">
+                        <label for="classFilter" class="small fw-semibold text-muted text-nowrap mb-0">Class:</label>
+                        <select id="classFilter" class="form-select form-select-sm" style="min-width: 140px;" onchange="filterClass(this.value)">
+                            {% if staff_assigned_classes and staff_assigned_classes|length > 1 %}
+                            <option value="assigned" {% if filter_class_ids %}selected{% endif %}>My Assigned Classes ({{ staff_assigned_classes|length }})</option>
+                            {% endif %}
+                            <option value="all" {% if selected_class_id is none and not filter_class_ids %}selected{% endif %}>All Classes</option>
+                            {% for c in classes %}
+                            <option value="{{ c.id }}" {% if selected_class_id == c.id %}selected{% endif %}>
+                                {{ c.name }}{% if staff_assigned_class and staff_assigned_class.id == c.id %} (Your Class){% endif %}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <button type="button" class="btn btn-sm btn-outline-primary d-inline-flex align-items-center" id="btnToggleAudio" title="Toggle audio chime alert">
+                        <i class="bi bi-volume-up-fill me-1" id="audioIcon"></i> <span id="audioLabel">Sound: ON</span>
+                    </button>
+
+                    <a href="/staff/dashboard" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center">
+                        <i class="bi bi-chevron-left me-1"></i> Staff Hub
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Real-Time Metrics Counters -->
+    <div class="col-12 col-md-4">
+        <div class="card card-custom p-3 bg-warning bg-opacity-10 border border-warning border-opacity-25">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">Waiting in Class</div>
+                    <div class="h2 fw-bold text-warning mb-0" id="counterPending">
+                        {{ alerts | selectattr('status', 'equalto', 'PENDING') | list | length }}
+                    </div>
+                </div>
+                <div class="rounded-3 bg-warning bg-opacity-25 text-warning p-3">
+                    <i class="bi bi-bell-fill fs-3"></i>
+                </div>
+            </div>
+            <div class="small text-muted mt-2 pt-2 border-top border-warning border-opacity-25">
+                Send to gate immediately
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-4">
+        <div class="card card-custom p-3 bg-primary bg-opacity-10 border border-primary border-opacity-25">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">Dispatched to Gate</div>
+                    <div class="h2 fw-bold text-primary mb-0" id="counterDispatched">
+                        {{ alerts | selectattr('status', 'equalto', 'DISPATCHED') | list | length }}
+                    </div>
+                </div>
+                <div class="rounded-3 bg-primary bg-opacity-25 text-primary p-3">
+                    <i class="bi bi-person-walking fs-3"></i>
+                </div>
+            </div>
+            <div class="small text-muted mt-2 pt-2 border-top border-primary border-opacity-25">
+                Walking toward departure gate
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-md-4">
+        <div class="card card-custom p-3 bg-success bg-opacity-10 border border-success border-opacity-25">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <div class="text-muted small fw-bold text-uppercase">Safely Handed Over</div>
+                    <div class="h2 fw-bold text-success mb-0" id="counterReleased">
+                        {{ alerts | selectattr('status', 'equalto', 'RELEASED') | list | length }}
+                    </div>
+                </div>
+                <div class="rounded-3 bg-success bg-opacity-25 text-success p-3">
+                    <i class="bi bi-shield-check fs-3"></i>
+                </div>
+            </div>
+            <div class="small text-muted mt-2 pt-2 border-top border-success border-opacity-25">
+                Verified and released today
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Alerts Feed Section -->
+    <div class="col-12">
+        <div class="card card-custom p-3 p-md-4 bg-white border">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <h5 class="fw-bold mb-0 text-dark">Live Classroom Dispatch Queue</h5>
+                    <span class="badge bg-light text-muted border" id="livePollingStatus">
+                        <i class="bi bi-arrow-repeat spin-icon me-1 text-primary"></i>Live Polling
+                    </span>
+                </div>
+                <div class="d-flex align-items-center gap-2 small text-muted">
+                    <span id="lastUpdatedText">Checking for gate scans...</span>
+                    <button type="button" id="btnManualRefreshAlerts" class="btn btn-outline-secondary btn-sm py-0.5 px-2" title="Refresh alerts now">
+                        <i class="bi bi-arrow-clockwise"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Empty State Display -->
+            <div id="emptyAlertsView" class="text-center py-5 text-muted border rounded-3 bg-light {% if alerts %}d-none{% endif %}">
+                <div class="rounded-circle bg-white text-secondary p-3 d-inline-flex align-items-center justify-content-center shadow-sm mb-3" style="width: 64px; height: 64px;">
+                    <i class="bi bi-bell-slash fs-2 text-muted"></i>
+                </div>
+                <h6 class="fw-bold text-dark mb-1">No Active Gate Arrival Alerts</h6>
+                <p class="small text-muted mb-0 max-w-sm mx-auto">
+                    When a parent or guardian arrives and scans a pickup pass at the gate, their photo and child release request will appear here with an audio alert.
+                </p>
+            </div>
+
+            <!-- Alerts Grid Container -->
+            <div id="alertsContainer" class="row g-3 {% if not alerts %}d-none{% endif %}">
+                {% for a in alerts %}
+                <div class="col-12 col-md-6 col-lg-4 alert-card-item" id="alertCard-{{ a.id }}" data-id="{{ a.id }}" data-status="{{ a.status }}">
+                    <div class="card h-100 border shadow-sm p-3 position-relative {% if a.status == 'PENDING' %}border-warning bg-warning bg-opacity-10 pulse-alert{% elif a.status == 'DISPATCHED' %}border-primary bg-primary bg-opacity-10{% else %}border-light bg-light{% endif %}">
+                        <!-- Top status line -->
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            {% if a.status == 'PENDING' %}
+                            <span class="badge bg-warning text-dark px-2.5 py-1 rounded-pill small fw-bold">
+                                <i class="bi bi-bell-fill me-1"></i> Awaiting Dispatch
+                            </span>
+                            {% elif a.status == 'DISPATCHED' %}
+                            <span class="badge bg-primary text-white px-2.5 py-1 rounded-pill small">
+                                <i class="bi bi-person-walking me-1"></i> Dispatched to Gate
+                            </span>
+                            {% else %}
+                            <span class="badge bg-success text-white px-2.5 py-1 rounded-pill small">
+                                <i class="bi bi-check-circle-fill me-1"></i> Released
+                            </span>
+                            {% endif %}
+                            <span class="badge bg-white text-muted border font-monospace small">
+                                {{ (a.student.class_group.name if a.student.class_group else 'Unassigned') if a.student else (a.class_group.name if a.class_group else 'Class') }}
+                            </span>
+                        </div>
+
+                        <!-- Student Information -->
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            {% if a.student and a.student.photo_url %}
+                            <img src="{{ a.student.photo_url }}" alt="{{ a.student.full_name }}" class="rounded-circle border shadow-sm flex-shrink-0" style="width: 42px; height: 42px; object-fit: cover;">
+                            {% else %}
+                            <div class="rounded-circle bg-primary bg-opacity-20 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px;">
+                                {{ a.student.first_name[0] if a.student and a.student.first_name else 'S' }}
+                            </div>
+                            {% endif %}
+                            <div class="overflow-hidden">
+                                <h6 class="fw-bold mb-0 text-dark text-truncate">{{ a.student.full_name if a.student else 'Unknown Student' }}</h6>
+                                <div class="small text-muted font-monospace">{{ a.student.admission_number if a.student else '' }}</div>
+                            </div>
+                        </div>
+
+                        {% if a.status != 'RELEASED' %}
+                        <!-- Collector Identification with Photo -->
+                        <div class="bg-white p-2.5 rounded-3 border mb-3">
+                            <div class="small text-muted fw-bold text-uppercase mb-1.5" style="font-size: 0.72rem;">
+                                <i class="bi bi-person-badge text-primary me-1"></i>Collector at Gate:
+                            </div>
+                            <div class="d-flex align-items-center gap-2.5">
+                                <div class="flex-shrink-0">
+                                    {% if a.collector_photo_url %}
+                                    <img src="{{ a.collector_photo_url }}" alt="Collector" class="rounded-circle border border-2 border-primary shadow-sm" style="width: 46px; height: 46px; object-fit: cover;">
+                                    {% else %}
+                                    <div class="rounded-circle bg-secondary bg-opacity-25 text-secondary d-flex align-items-center justify-content-center shadow-sm" style="width: 46px; height: 46px;">
+                                        <i class="bi bi-person-bounding-box fs-4"></i>
+                                    </div>
+                                    {% endif %}
+                                </div>
+                                <div class="overflow-hidden">
+                                    <div class="fw-bold text-dark text-truncate small">{{ a.collector_name }}</div>
+                                    <span class="badge bg-light text-primary border" style="font-size: 0.72rem;">
+                                        {{ a.collector_relationship }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Parent Arrival Time -->
+                        <div class="d-flex justify-content-between align-items-center small text-muted mb-3">
+                            <span><i class="bi bi-clock me-1"></i>Arrived at Gate:</span>
+                            <span class="fw-semibold text-dark">{{ a.created_at | lagos_time('%I:%M:%S %p') if a.created_at }}</span>
+                        </div>
+                        {% else %}
+                        <!-- Handover Complete Info: Parent Waiting Info is Hidden, Arrival & Release Times Shown -->
+                        <div class="p-2.5 rounded-3 bg-white border mb-2 text-center">
+                            <div class="small text-muted" style="font-size: 0.78rem;">
+                                <i class="bi bi-person-check-fill text-success me-1"></i> Released to <strong class="text-dark">{{ a.collector_name }}</strong>
+                                <span class="badge bg-light text-secondary border ms-1" style="font-size: 0.72rem;">{{ a.collector_relationship }}</span>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center small text-muted mb-3">
+                            <span><i class="bi bi-clock me-1"></i>Parent Arrived:</span>
+                            <span class="fw-semibold text-dark">
+                                {{ a.created_at | lagos_time('%I:%M:%S %p') if a.created_at }}
+                                {% if a.released_at %}
+                                <span class="text-muted fw-normal"> &bull; Released {{ a.released_at | lagos_time('%I:%M:%S %p') }}</span>
+                                {% endif %}
+                            </span>
+                        </div>
+                        {% endif %}
+
+                        <!-- Action Button or State Display -->
+                        <div class="mt-auto">
+                            {% if a.status == 'PENDING' %}
+                            <button type="button" class="btn btn-warning w-100 fw-bold shadow-sm d-flex align-items-center justify-content-center gap-1.5" onclick="dispatchStudent({{ a.id }}, this)">
+                                <i class="bi bi-send-fill me-1.5"></i> Send Child to Gate Now
+                            </button>
+                            {% elif a.status == 'DISPATCHED' %}
+                            <div class="alert alert-info py-1.5 px-2 text-center small mb-0 rounded-3">
+                                <i class="bi bi-person-walking text-primary me-1"></i> Sent to gate &bull; Handover pending
+                            </div>
+                            {% else %}
+                            <div class="alert alert-success py-1.5 px-2 text-center small mb-0 rounded-3">
+                                <i class="bi bi-check2-circle text-success me-1"></i> Handover complete
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function() {
+    var baseTitle = document.title;
+    var audioEnabled = true;
+    var audioCtx = null;
+    var currentClassId = "{{ selected_class_id if selected_class_id is not none else ('all' if request.query_params.get('class_id') == 'all' else '') }}";
+    var knownAlertIds = new Set([
+        {% for a in alerts %}
+        {{ a.id }},
+        {% endfor %}
+    ]);
+
+    function unlockAudio() {
+        try {
+            if (!audioCtx) {
+                var AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) audioCtx = new AudioCtx();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        } catch (e) {}
+    }
+    document.addEventListener('pointerdown', unlockAudio, { once: true });
+    document.addEventListener('keydown', unlockAudio, { once: true });
+
+    // Audio chime synthesis
+    function playChime() {
+        if (!audioEnabled) return;
+        try {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+            var now = audioCtx.currentTime;
+
+            // Note 1: C5 (523.25 Hz)
+            var osc1 = audioCtx.createOscillator();
+            var gain1 = audioCtx.createGain();
+            osc1.type = 'triangle';
+            osc1.frequency.setValueAtTime(523.25, now);
+            gain1.gain.setValueAtTime(0.3, now);
+            gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+            osc1.connect(gain1);
+            gain1.connect(audioCtx.destination);
+            osc1.start(now);
+            osc1.stop(now + 0.3);
+
+            // Note 2: G5 (783.99 Hz)
+            var osc2 = audioCtx.createOscillator();
+            var gain2 = audioCtx.createGain();
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(783.99, now + 0.15);
+            gain2.gain.setValueAtTime(0.35, now + 0.15);
+            gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+            osc2.connect(gain2);
+            gain2.connect(audioCtx.destination);
+            osc2.start(now + 0.15);
+            osc2.stop(now + 0.6);
+        } catch(e) {
+            console.log("Audio alert not permitted or failed:", e);
+        }
+    }
+
+    // Toggle Audio Button
+    var btnToggleAudio = document.getElementById('btnToggleAudio');
+    var audioIcon = document.getElementById('audioIcon');
+    var audioLabel = document.getElementById('audioLabel');
+
+    btnToggleAudio.addEventListener('click', function() {
+        audioEnabled = !audioEnabled;
+        if (audioEnabled) {
+            audioIcon.className = 'bi bi-volume-up-fill me-1';
+            audioLabel.textContent = 'Sound: ON';
+            btnToggleAudio.className = 'btn btn-sm btn-outline-primary d-inline-flex align-items-center';
+            playChime();
+        } else {
+            audioIcon.className = 'bi bi-volume-mute-fill me-1';
+            audioLabel.textContent = 'Sound: OFF';
+            btnToggleAudio.className = 'btn btn-sm btn-outline-secondary d-inline-flex align-items-center';
+        }
+    });
+
+    // Class Filter Navigation
+    window.filterClass = function(classId) {
+        if (classId === 'assigned') {
+            window.location.href = '/staff/classroom-alerts';
+        } else if (classId && classId !== 'all') {
+            window.location.href = '/staff/classroom-alerts?class_id=' + encodeURIComponent(classId);
+        } else {
+            window.location.href = '/staff/classroom-alerts?class_id=all';
+        }
+    };
+
+    // Mark Alert as Dispatched
+    window.dispatchStudent = function(alertId, btn) {
+        if (!alertId) return;
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Dispatching...';
+        }
+
+        fetch('/staff/api/alerts/' + alertId + '/dispatch', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json'
+            }
+        })
+        .then(function(res) {
+            return res.json().then(function(data) {
+                return { ok: res.ok, data: data };
+            });
+        })
+        .then(function(res) {
+            if (!res.ok) {
+                alert('Dispatch error: ' + (res.data.detail || 'Could not dispatch child.'));
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="bi bi-send-fill me-1.5"></i> Send Child to Gate Now';
+                }
+                return;
+            }
+            // Trigger immediate poll update
+            pollLiveAlerts(true);
+        })
+        .catch(function(err) {
+            alert('Network error while dispatching student.');
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-send-fill me-1.5"></i> Send Child to Gate Now';
+            }
+        });
+    };
+
+    // Real-Time SSE Stream + Smart Polling Fallback (instant alerts without page refresh)
+    var isPollingAlerts = false;
+    var lastAlertsSignature = null;
+    var sseConnected = false;
+    var liveStream = null;
+    var fallbackTicks = 0;
+
+    function escHtml(val) {
+        if (val === null || val === undefined) return '';
+        return String(val)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function buildClassQuery() {
+        if (currentClassId && currentClassId !== 'all') {
+            return '?class_id=' + encodeURIComponent(currentClassId);
+        }
+        if (currentClassId === 'all') {
+            return '?class_id=all';
+        }
+        return '';
+    }
+
+    function setLiveStatusBadge(mode) {
+        var badge = document.getElementById('livePollingStatus');
+        if (!badge) return;
+        if (mode === 'stream') {
+            badge.innerHTML = '<i class="bi bi-broadcast me-1 text-success"></i>Instant Live';
+        } else {
+            badge.innerHTML = '<i class="bi bi-arrow-repeat spin-icon me-1 text-primary"></i>Live Polling';
+        }
+    }
+
+    function buildAlertsSignature(alerts) {
+        if (!alerts || !alerts.length) return '';
+        return alerts.map(function(a) {
+            return a.id + ':' + a.status + ':' + (a.dispatched_at || '') + ':' + (a.collector_name || '') + ':' + (a.collector_photo_url || '') + ':' + (a.class_group_id || '') + ':' + (a.class_name || '') + ':' + (a.student_photo_url || '');
+        }).join('|');
+    }
+
+    function applyAlertsPayload(data) {
+        var lastEl = document.getElementById('lastUpdatedText');
+        if (lastEl) {
+            lastEl.textContent = 'Last checked: ' + new Date().toLocaleTimeString('en-NG', { timeZone: 'Africa/Lagos' });
+        }
+        var alerts = (data && data.alerts) ? data.alerts : [];
+        var sig = buildAlertsSignature(alerts);
+        if (sig !== lastAlertsSignature) {
+            lastAlertsSignature = sig;
+            renderAlertsList(alerts);
+        }
+    }
+
+    function pollLiveAlerts(force) {
+        if ((!force && document.hidden) || isPollingAlerts) return;
+        isPollingAlerts = true;
+
+        var url = '/staff/api/live-alerts' + buildClassQuery();
+
+        fetch(url, {
+            headers: { 'Accept': 'application/json' }
+        })
+        .then(function(res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+        })
+        .then(function(data) {
+            applyAlertsPayload(data);
+        })
+        .catch(function(err) {
+            console.log("Live alerts poll error:", err);
+        })
+        .finally(function() {
+            isPollingAlerts = false;
+        });
+    }
+
+    function connectLiveStream() {
+        if (typeof window.EventSource === 'undefined') {
+            setLiveStatusBadge('polling');
+            return;
+        }
+        if (liveStream) {
+            try { liveStream.close(); } catch (e) {}
+            liveStream = null;
+        }
+        var streamUrl = '/staff/api/live-alerts/stream' + buildClassQuery();
+        liveStream = new EventSource(streamUrl);
+        liveStream.addEventListener('open', function() {
+            sseConnected = true;
+            setLiveStatusBadge('stream');
+        });
+        liveStream.addEventListener('alerts', function(event) {
+            sseConnected = true;
+            setLiveStatusBadge('stream');
+            try {
+                var data = JSON.parse(event.data);
+                applyAlertsPayload(data);
+            } catch (err) {
+                console.log('SSE parse error:', err);
+            }
+        });
+        liveStream.addEventListener('error', function() {
+            sseConnected = false;
+            setLiveStatusBadge('polling');
+        });
+    }
+
+    function renderAlertsList(alerts) {
+        var container = document.getElementById('alertsContainer');
+        var emptyView = document.getElementById('emptyAlertsView');
+        var counterPending = document.getElementById('counterPending');
+        var counterDispatched = document.getElementById('counterDispatched');
+        var counterReleased = document.getElementById('counterReleased');
+
+        var pendingCount = 0;
+        var dispatchedCount = 0;
+        var releasedCount = 0;
+        var hasNewPending = false;
+
+        alerts.forEach(function(a) {
+            if (a.status === 'PENDING') {
+                pendingCount++;
+                if (!knownAlertIds.has(a.id)) {
+                    hasNewPending = true;
+                    knownAlertIds.add(a.id);
+                }
+            } else if (a.status === 'DISPATCHED') {
+                dispatchedCount++;
+                knownAlertIds.add(a.id);
+            } else if (a.status === 'RELEASED') {
+                releasedCount++;
+                knownAlertIds.add(a.id);
+            }
+        });
+
+        counterPending.textContent = pendingCount;
+        counterDispatched.textContent = dispatchedCount;
+        counterReleased.textContent = releasedCount;
+        document.title = pendingCount > 0 ? ('(' + pendingCount + ') ' + baseTitle) : baseTitle;
+
+        if (hasNewPending) {
+            playChime();
+        }
+
+        if (!alerts || alerts.length === 0) {
+            container.classList.add('d-none');
+            emptyView.classList.remove('d-none');
+            container.innerHTML = '';
+            return;
+        }
+
+        emptyView.classList.add('d-none');
+        container.classList.remove('d-none');
+
+        // Render card markup
+        var html = '';
+        alerts.forEach(function(a) {
+            var isPending = a.status === 'PENDING';
+            var isDispatched = a.status === 'DISPATCHED';
+            var cardBorderClass = isPending ? 'border-warning bg-warning bg-opacity-10 pulse-alert' : (isDispatched ? 'border-primary bg-primary bg-opacity-10' : 'border-light bg-light');
+
+            var badgeStatusHtml = isPending
+                ? '<span class="badge bg-warning text-dark px-2.5 py-1 rounded-pill small fw-bold"><i class="bi bi-bell-fill me-1"></i> Awaiting Dispatch</span>'
+                : (isDispatched
+                    ? '<span class="badge bg-primary text-white px-2.5 py-1 rounded-pill small"><i class="bi bi-person-walking me-1"></i> Dispatched to Gate</span>'
+                    : '<span class="badge bg-success text-white px-2.5 py-1 rounded-pill small"><i class="bi bi-check-circle-fill me-1"></i> Released</span>');
+
+            var studentAvatarHtml = a.student_photo_url
+                ? '<img src="' + escHtml(a.student_photo_url) + '" alt="' + escHtml(a.student_name || 'Student') + '" class="rounded-circle border shadow-sm flex-shrink-0" style="width: 42px; height: 42px; object-fit: cover;">'
+                : '<div class="rounded-circle bg-primary bg-opacity-20 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px;">' +
+                    escHtml((a.student_name && a.student_name[0]) ? a.student_name[0].toUpperCase() : 'S') +
+                  '</div>';
+
+            var collectorPhotoHtml = a.collector_photo_url
+                ? '<img src="' + escHtml(a.collector_photo_url) + '" alt="Collector" class="rounded-circle border border-2 border-primary shadow-sm" style="width: 46px; height: 46px; object-fit: cover;">'
+                : '<div class="rounded-circle bg-secondary bg-opacity-25 text-secondary d-flex align-items-center justify-content-center shadow-sm" style="width: 46px; height: 46px;"><i class="bi bi-person-bounding-box fs-4"></i></div>';
+
+            var actionHtml = isPending
+                ? '<button type="button" class="btn btn-warning w-100 fw-bold shadow-sm d-flex align-items-center justify-content-center gap-1.5" onclick="dispatchStudent(' + a.id + ', this)"><i class="bi bi-send-fill me-1.5"></i> Send Child to Gate Now</button>'
+                : (isDispatched
+                    ? '<div class="alert alert-info py-1.5 px-2 text-center small mb-0 rounded-3"><i class="bi bi-person-walking text-primary me-1"></i> Sent to gate &bull; Handover pending</div>'
+                    : '<div class="alert alert-success py-1.5 px-2 text-center small mb-0 rounded-3"><i class="bi bi-check2-circle text-success me-1"></i> Handover complete</div>');
+
+            var timeStr = a.created_at_str || (a.created_at ? new Date(a.created_at).toLocaleTimeString('en-US', { timeZone: 'Africa/Lagos', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '');
+            var releasedSuffix = a.released_at_str ? ' <span class="text-muted fw-normal">&bull; Released ' + escHtml(a.released_at_str) + '</span>' : '';
+
+            var collectorHtml = '';
+            if (a.status !== 'RELEASED') {
+                collectorHtml = '<div class="bg-white p-2.5 rounded-3 border mb-3">' +
+                    '<div class="small text-muted fw-bold text-uppercase mb-1.5" style="font-size: 0.72rem;">' +
+                        '<i class="bi bi-person-badge text-primary me-1"></i>Collector at Gate:' +
+                    '</div>' +
+                    '<div class="d-flex align-items-center gap-2.5">' +
+                        '<div class="flex-shrink-0">' + collectorPhotoHtml + '</div>' +
+                        '<div class="overflow-hidden">' +
+                            '<div class="fw-bold text-dark text-truncate small">' + escHtml(a.collector_name || '') + '</div>' +
+                            '<span class="badge bg-light text-primary border" style="font-size: 0.72rem;">' + escHtml(a.collector_relationship || '') + '</span>' +
+                        '</div>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="d-flex justify-content-between align-items-center small text-muted mb-3">' +
+                    '<span><i class="bi bi-clock me-1"></i>Arrived at Gate:</span>' +
+                    '<span class="fw-semibold text-dark">' + escHtml(timeStr) + '</span>' +
+                '</div>';
+            } else {
+                collectorHtml = '<div class="p-2.5 rounded-3 bg-white border mb-2 text-center">' +
+                    '<div class="small text-muted" style="font-size: 0.78rem;">' +
+                        '<i class="bi bi-person-check-fill text-success me-1"></i> Released to <strong class="text-dark">' + escHtml(a.collector_name || '') + '</strong> ' +
+                        '<span class="badge bg-light text-secondary border ms-1" style="font-size: 0.72rem;">' + escHtml(a.collector_relationship || '') + '</span>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="d-flex justify-content-between align-items-center small text-muted mb-3">' +
+                    '<span><i class="bi bi-clock me-1"></i>Parent Arrived:</span>' +
+                    '<span class="fw-semibold text-dark">' + escHtml(timeStr) + releasedSuffix + '</span>' +
+                '</div>';
+            }
+
+            html += '<div class="col-12 col-md-6 col-lg-4 alert-card-item" id="alertCard-' + a.id + '" data-id="' + a.id + '" data-status="' + escHtml(a.status) + '">' +
+                '<div class="card h-100 border shadow-sm p-3 position-relative ' + cardBorderClass + '">' +
+                    '<div class="d-flex justify-content-between align-items-center mb-2">' +
+                        badgeStatusHtml +
+                        '<span class="badge bg-white text-muted border font-monospace small">' + escHtml(a.class_name || 'Class') + '</span>' +
+                    '</div>' +
+                    '<div class="d-flex align-items-center gap-2 mb-2">' +
+                        studentAvatarHtml +
+                        '<div class="overflow-hidden">' +
+                            '<h6 class="fw-bold mb-0 text-dark text-truncate">' + escHtml(a.student_name) + '</h6>' +
+                            '<div class="small text-muted font-monospace">' + escHtml(a.admission_number || '') + '</div>' +
+                        '</div>' +
+                    '</div>' +
+                    collectorHtml +
+                    '<div class="mt-auto">' + actionHtml + '</div>' +
+                '</div>' +
+            '</div>';
+        });
+
+        container.innerHTML = html;
+    }
+
+    // Start instant SSE stream immediately + fallback poll when disconnected or cross-worker
+    connectLiveStream();
+    pollLiveAlerts(true);
+    var btnManualRefresh = document.getElementById('btnManualRefreshAlerts');
+    if (btnManualRefresh) {
+        btnManualRefresh.addEventListener('click', function() {
+            pollLiveAlerts(true);
+            if (!liveStream || liveStream.readyState === 2) {
+                connectLiveStream();
+            }
+        });
+    }
+    setInterval(function() {
+        if (document.hidden) return;
+        fallbackTicks++;
+        if (!sseConnected || fallbackTicks % 4 === 0) {
+            pollLiveAlerts(false);
+        }
+    }, 3500);
+    document.addEventListener('visibilitychange', function() {
+        if (!document.hidden) {
+            pollLiveAlerts(true);
+            if (!liveStream || liveStream.readyState === 2) {
+                connectLiveStream();
+            }
+        }
+    });
+    window.addEventListener('beforeunload', function() {
+        if (liveStream) {
+            try { liveStream.close(); } catch (e) {}
+        }
+    });
+})();
+</script>
+{% endblock %}

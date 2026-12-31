@@ -1,91 +1,372 @@
 {% extends "base.html" %}
 
-{% block title %}{{ purpose }} Pass - {{ student.full_name }}{% endblock %}
+{% block title %}{{ purpose }} Pass - {% if students|length > 1 %}{{ students|map(attribute='full_name')|join(' & ') }}{% else %}{{ student.full_name }}{% endif %}{% endblock %}
+
+{% block extra_head %}
+<style>
+    /* Responsive QR Pass Container */
+    .qr-pass-card {
+        border-radius: 16px;
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .qr-container-responsive {
+        width: clamp(200px, 60vw, 240px);
+        height: clamp(200px, 60vw, 240px);
+        max-width: 100%;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #ffffff;
+        border: 2px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 8px;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+    }
+    .qr-container-responsive img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        image-rendering: -webkit-optimize-contrast;
+        image-rendering: crisp-edges;
+    }
+    /* Universal Mobile Fullscreen Mode (Native on iOS, Android, and Tablets) */
+    #passContainer.is-fullscreen {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        max-width: 100% !important;
+        z-index: 99999 !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: center !important;
+        align-items: center !important;
+        background: #ffffff !important;
+        padding: 1.5rem 1rem !important;
+        overflow-y: auto !important;
+    }
+    #passContainer.is-fullscreen .qr-container-responsive {
+        width: min(84vw, 55vh, 340px) !important;
+        height: min(84vw, 55vh, 340px) !important;
+        border-width: 3px !important;
+        padding: 12px !important;
+    }
+    #passContainer.is-fullscreen #btnFullscreen {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+    }
+    /* Extra Small Phone (<380px) and Landscape (<650px height) Optimizations */
+    @media (max-width: 380px) {
+        .qr-header-nav {
+            gap: 4px !important;
+        }
+        .qr-header-nav .btn-back {
+            font-size: 0.72rem !important;
+            padding: 0.25rem 0.5rem !important;
+        }
+        .qr-header-nav .purpose-badge {
+            font-size: 0.72rem !important;
+            padding: 0.35rem 0.65rem !important;
+        }
+        .qr-container-responsive {
+            width: clamp(180px, 56vw, 210px);
+            height: clamp(180px, 56vw, 210px);
+        }
+    }
+    @media (max-height: 700px) {
+        #passContainer {
+            padding: 0.75rem !important;
+        }
+        .qr-container-responsive {
+            width: clamp(175px, 48vh, 210px);
+            height: clamp(175px, 48vh, 210px);
+            margin-bottom: 0.4rem !important;
+        }
+        #adviceBox {
+            margin-bottom: 0.4rem !important;
+            padding: 0.35rem 0.5rem !important;
+        }
+        #timerBox {
+            margin-bottom: 0.4rem !important;
+        }
+    }
+
+    /* Success Celebration Styles */
+    @keyframes pulseRing {
+        0% {
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.45);
+            transform: scale(0.96);
+        }
+        70% {
+            box-shadow: 0 0 0 18px rgba(16, 185, 129, 0);
+            transform: scale(1.04);
+        }
+        100% {
+            box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+            transform: scale(1);
+        }
+    }
+    @keyframes popIn {
+        0% { transform: scale(0.5); opacity: 0; }
+        70% { transform: scale(1.15); }
+        100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes checkBounce {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-4px); }
+    }
+    .celebration-circle {
+        width: 76px;
+        height: 76px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0 auto;
+        animation: pulseRing 2.2s infinite ease-in-out, popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    .celebration-circle i {
+        font-size: 2.5rem;
+        line-height: 1;
+        animation: checkBounce 2s infinite ease-in-out;
+    }
+    .student-item-pill {
+        border-radius: 12px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+    }
+    .verification-receipt-box {
+        background: #f8fafc;
+        border: 1px dashed #cbd5e1;
+        border-radius: 12px;
+        padding: 0.75rem 0.85rem;
+    }
+</style>
+{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-12 col-md-8 col-lg-5 col-xl-4">
+    <div class="col-12 col-sm-10 col-md-8 col-lg-5 col-xl-4">
         <!-- Compact Pass Card (Fits Viewport Without Scrolling) -->
-        <div class="card card-custom p-3 bg-white text-center shadow-sm" id="passContainer">
-            <!-- Header with Purpose Badge & Fullscreen Button -->
-            <div class="d-flex justify-content-between align-items-center mb-2">
-                <a href="/parent/dashboard" class="btn btn-sm btn-outline-secondary rounded-pill py-1 px-2.5">
-                    <i class="bi bi-chevron-left me-1"></i> Dashboard
-                </a>
-                <div>
-                    {% if purpose == 'DROP_OFF' %}
-                        <span class="badge bg-success px-3 py-1.5 rounded-pill text-uppercase shadow-sm">
-                            <i class="bi bi-box-arrow-in-right me-1"></i> Drop-Off Pass
-                        </span>
+        <div class="card card-custom p-3 p-sm-3.5 bg-white text-center shadow-sm qr-pass-card" id="passContainer">
+            
+            <!-- Active QR Pass Display Section -->
+            <div id="activePassSection" class="{% if qr_pass.status.value == 'USED' or qr_pass.status == 'USED' %}d-none{% endif %}">
+                <!-- Header with Purpose Badge & Fullscreen Button -->
+                <div class="d-flex justify-content-between align-items-center mb-2 qr-header-nav gap-2">
+                    <a href="/parent/dashboard" class="btn btn-sm btn-outline-secondary rounded-pill py-1.5 px-2.5 d-inline-flex align-items-center btn-back shadow-sm">
+                        <i class="bi bi-chevron-left me-1"></i> Dashboard
+                    </a>
+                    <div>
+                        {% if purpose == 'DROP_OFF' %}
+                            <span class="badge bg-success px-3 py-1.5 rounded-pill text-uppercase shadow-sm fw-bold purpose-badge d-inline-flex align-items-center">
+                                <i class="bi bi-box-arrow-in-right me-1.5"></i> Drop-Off Pass
+                            </span>
+                        {% else %}
+                            <span class="badge bg-primary px-3 py-1.5 rounded-pill text-uppercase shadow-sm fw-bold purpose-badge d-inline-flex align-items-center">
+                                <i class="bi bi-shield-check me-1.5"></i> Pick-Up Pass
+                            </span>
+                        {% endif %}
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-dark rounded-circle p-0 d-inline-flex align-items-center justify-content-center shadow-sm" id="btnFullscreen" title="Toggle Fullscreen" style="width: 38px; height: 38px; min-width: 38px;">
+                        <i class="bi bi-arrows-fullscreen"></i>
+                    </button>
+                </div>
+
+                <!-- Selected Children Information: Show Children Names and Classes Clearly -->
+                <div class="mb-2" id="passChildrenInfo"
+                     data-pass-id="{{ qr_pass.id }}"
+                     data-student-names="{% if students|length > 1 %}{{ students|map(attribute='full_name')|join(' & ') }}{% else %}{{ student.full_name }}{% endif %}"
+                     data-class-name="{% if students|length > 1 %}Multi-Class ({{ students|length }} Children){% else %}{{ student.class_group.name if student.class_group else 'General' }}{% endif %}"
+                     data-admission-number="{% if students|length == 1 %}{{ student.admission_number if student.admission_number else '' }}{% endif %}"
+                     data-purpose="{{ purpose }}"
+                     data-school-name="{{ effective_school.name if effective_school else '' }}"
+                     data-expires-seconds="{{ seconds_remaining }}">
+                    {% if students|length > 1 %}
+                    <span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle rounded-pill px-2.5 py-0.5 fw-bold text-uppercase mb-1" style="font-size: 0.7rem;">
+                        <i class="bi bi-people-fill me-1"></i> Multi-Child Pass ({{ students|length }} Children)
+                    </span>
+                    <div class="d-flex flex-wrap justify-content-center gap-1.5" id="studentNameHeader" title="{{ students|map(attribute='full_name')|join(' & ') }}">
+                        {% for s in students %}
+                            <span class="badge bg-light text-dark border px-2.5 py-1 d-inline-flex align-items-center shadow-2xs">
+                                <i class="bi bi-person-fill text-primary me-1"></i>
+                                <strong>{{ s.full_name }}</strong>
+                                <span class="text-muted fw-normal ms-1">({{ s.class_group.name if s.class_group else "General" }})</span>
+                            </span>
+                        {% endfor %}
+                    </div>
                     {% else %}
-                        <span class="badge bg-primary px-3 py-1.5 rounded-pill text-uppercase shadow-sm">
-                            <i class="bi bi-shield-check me-1"></i> Pick-Up Pass
-                        </span>
+                    <div class="fw-bold text-dark fs-5 mb-0" id="studentNameHeader">
+                        {{ student.full_name }}
+                    </div>
+                    <div class="small text-muted font-monospace mt-0.5">
+                        {{ student.class_group.name if student.class_group else "General" }} &bull; {{ student.admission_number if student.admission_number else "" }}
+                    </div>
                     {% endif %}
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-dark rounded-circle py-1 px-2" id="btnFullscreen" title="Toggle Fullscreen">
-                    <i class="bi bi-arrows-fullscreen"></i>
-                </button>
-            </div>
 
-            <!-- Child Identity Information (Compact) -->
-            <h4 class="fw-bold mb-0 text-dark text-truncate">{{ student.full_name }}</h4>
-            <div class="text-muted small mb-2" style="font-size: 0.8rem;">
-                <span class="badge bg-light text-dark border font-monospace">{{ student.admission_number }}</span>
-                &bull; {{ student.class_group.name if student.class_group else "General" }} &bull; {{ student.school.name }}
-            </div>
-
-            <!-- High-Contrast QR Code Display Container (Sized to fit viewport without scrolling) -->
-            <div class="position-relative d-inline-block mx-auto mb-2 p-2 bg-white border border-2 rounded-3 shadow-sm" style="max-width: 240px;" id="qrContainer">
-                <img src="{{ qr_data_uri }}" alt="Parent QR Pass" class="img-fluid" id="qrImage" style="width: 205px; height: 205px; object-fit: contain;">
-                
-                <!-- Expired Overlay -->
-                <div id="expiredOverlay" class="position-absolute top-0 start-0 w-100 h-100 bg-white bg-opacity-95 rounded-3 d-none flex-column justify-content-center align-items-center p-3">
-                    <i class="bi bi-clock-history text-danger fs-1 mb-2"></i>
-                    <h5 class="fw-bold text-danger mb-1">Pass Expired</h5>
-                    <p class="text-muted small mb-3">QR passes expire after 2 minutes for child safety.</p>
-                    <a href="/parent/qr/generate?student_id={{ student.id }}&purpose={{ purpose }}" class="btn btn-primary btn-sm px-3 shadow-sm">
-                        <i class="bi bi-arrow-clockwise me-1"></i> Generate New Pass
-                    </a>
-                </div>
-
-                <!-- Used / Success Overlay -->
-                <div id="usedOverlay" class="position-absolute top-0 start-0 w-100 h-100 bg-white bg-opacity-95 rounded-3 d-none flex-column justify-content-center align-items-center p-3">
-                    <div class="rounded-circle bg-success text-white d-inline-flex align-items-center justify-content-center mb-2 shadow" style="width: 52px; height: 52px;">
-                        <i class="bi bi-check-lg fs-2"></i>
+                <!-- High-Contrast Single QR Code Display Container -->
+                <div class="position-relative d-inline-block mx-auto mb-2 p-2 bg-white border border-2 rounded-3 shadow-sm qr-container-responsive" style="max-width: 240px; min-height: 220px;" id="qrContainer">
+                    <img src="{{ qr_data_uri }}" alt="Parent QR Pass" class="img-fluid" id="qrImage" style="width: 205px; height: 205px; object-fit: contain;">
+                    
+                    <!-- Expired Overlay -->
+                    <div id="expiredOverlay" class="position-absolute top-0 start-0 w-100 h-100 bg-white bg-opacity-95 rounded-3 d-none flex-column justify-content-center align-items-center p-3" style="z-index: 10;">
+                        <i class="bi bi-clock-history text-danger fs-1 mb-2"></i>
+                        <h5 class="fw-bold text-danger mb-1">Pass Expired</h5>
+                        <p class="text-muted small mb-3">QR passes expire after 2 minutes for child safety.</p>
+                        <a href="/parent/qr/generate?student_ids={{ students|map(attribute='id')|join(',') }}&purpose={{ purpose }}" class="btn btn-primary btn-touch btn-sm px-3 shadow-sm w-100 d-inline-flex align-items-center justify-content-center" id="btnExpiredRegenerate">
+                            <i class="bi bi-arrow-clockwise me-1.5"></i> Generate New Pass
+                        </a>
                     </div>
-                    <h5 class="fw-bold text-success mb-1">
-                        {% if purpose == 'DROP_OFF' %}Arrival Recorded!{% else %}Pickup Confirmed!{% endif %}
-                    </h5>
-                    <p class="text-muted small mb-3">Staff successfully verified and processed this pass.</p>
-                    <a href="/parent/dashboard" class="btn btn-outline-success btn-sm px-3 shadow-sm">
-                        <i class="bi bi-arrow-left me-1"></i> Return to Dashboard
+                </div>
+
+                <!-- Offline Vault Ready Badge -->
+                <div class="mb-2 qr-offline-ready-badge d-none">
+                    <a href="/offline" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 text-decoration-none d-inline-flex align-items-center" style="font-size: 0.72rem;">
+                        <i class="bi bi-cloud-check-fill me-1"></i>
+                        <span>Saved for Offline Gate Use</span>
+                    </a>
+                </div>
+
+                <!-- Expiration Countdown Timer (Compact) -->
+                <div class="mb-2" id="timerBox">
+                    <div class="d-flex justify-content-between align-items-center mb-1 small">
+                        <span class="text-muted" style="font-size: 0.8rem;"><i class="bi bi-hourglass-split text-warning me-1"></i>Valid For:</span>
+                        <span class="fw-bold text-primary" id="countdownTimer">{{ seconds_remaining }}s</span>
+                    </div>
+                    <div class="progress" style="height: 6px; border-radius: 4px;">
+                        <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <!-- Screen Brightness & Keep-Awake Reminder (Compact One-Liner) -->
+                <div class="alert alert-light border py-1.5 px-2.5 small text-muted text-start mb-2.5 shadow-2xs" id="adviceBox" style="font-size: 0.78rem;">
+                    <i class="bi bi-brightness-high text-warning me-1"></i><strong>Display Tip:</strong> Turn screen brightness up to maximum so scanner reads easily.
+                </div>
+
+                <!-- Regenerate Control (Touch-Friendly) -->
+                <div class="d-grid" id="controlsBox">
+                    <a href="/parent/qr/generate?student_ids={{ students|map(attribute='id')|join(',') }}&purpose={{ purpose }}" class="btn btn-outline-primary btn-touch py-1.5 d-inline-flex align-items-center justify-content-center shadow-sm" id="btnRegeneratePass">
+                        <i class="bi bi-arrow-clockwise me-1.5"></i> Refresh / Regenerate Pass
                     </a>
                 </div>
             </div>
 
-            <!-- Expiration Countdown Timer (Compact) -->
-            <div class="mb-2" id="timerBox">
-                <div class="d-flex justify-content-between align-items-center mb-1 small">
-                    <span class="text-muted" style="font-size: 0.8rem;"><i class="bi bi-hourglass-split text-warning me-1"></i>Valid For:</span>
-                    <span class="fw-bold text-primary" id="countdownTimer">{{ seconds_remaining }}s</span>
+            <!-- Celebratory Success Screen (Displays when staff verifies pickup or arrival) -->
+            <div id="successSection" class="{% if qr_pass.status.value != 'USED' and qr_pass.status != 'USED' %}d-none{% endif %} text-center py-2">
+                <!-- Glowing Celebration Checkmark Ring -->
+                <div class="celebration-circle mb-3 shadow">
+                    <i class="bi bi-check2"></i>
                 </div>
-                <div class="progress" style="height: 5px;">
-                    <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width: 100%;"></div>
+
+                <!-- Purpose Pill -->
+                <div class="mb-2" id="successPurposeBadge">
+                    {% if purpose == 'DROP_OFF' %}
+                    <span class="badge bg-success bg-opacity-15 text-success border border-success-subtle rounded-pill px-3 py-1 fw-bold text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.5px;">
+                        <i class="bi bi-box-arrow-in-right me-1"></i> Drop-Off Verified
+                    </span>
+                    {% else %}
+                    <span class="badge bg-primary bg-opacity-15 text-primary border border-primary-subtle rounded-pill px-3 py-1 fw-bold text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.5px;">
+                        <i class="bi bi-shield-check me-1"></i> Pick-Up Verified
+                    </span>
+                    {% endif %}
+                </div>
+
+                <!-- Action Title & Subtitle -->
+                <h3 class="h4 fw-bold text-dark mb-1" id="successActionTitle">
+                    {% if purpose == 'DROP_OFF' %}Safe Arrival Confirmed!{% else %}Safe Release Confirmed!{% endif %}
+                </h3>
+                <p class="text-muted small mb-3" id="successActionSubtitle">
+                    {% if purpose == 'DROP_OFF' %}Student safely checked in at the school gate.{% else %}Handover authorized and verified by security.{% endif %}
+                </p>
+
+                <!-- Verified Students List -->
+                <div class="text-start mb-3">
+                    <label class="small text-muted fw-bold text-uppercase mb-1.5 d-block" style="font-size: 0.72rem; letter-spacing: 0.5px;">
+                        <i class="bi bi-person-check-fill text-success me-1"></i>
+                        {% if students|length > 1 %}Verified Children ({{ students|length }}){% else %}Verified Student{% endif %}
+                    </label>
+                    <div id="successStudentsList" class="d-flex flex-column gap-2">
+                        {% for st in students %}
+                        <div class="student-item-pill p-2 d-flex align-items-center gap-2 text-start">
+                            {% if st.photo_url %}
+                            <div class="rounded-circle overflow-hidden border border-2 border-success flex-shrink-0" style="width: 40px; height: 40px;">
+                                <img src="{{ st.photo_url }}" alt="{{ st.full_name }}" class="w-100 h-100" style="object-fit: cover;">
+                            </div>
+                            {% else %}
+                            <div class="rounded-circle bg-success bg-opacity-10 text-success border border-success-subtle fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 40px; height: 40px; font-size: 1.1rem;">
+                                {{ st.full_name[0] if st.full_name else 'S' }}
+                            </div>
+                            {% endif %}
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="fw-bold text-dark text-truncate" style="font-size: 0.92rem;">{{ st.full_name }}</div>
+                                <div class="small text-muted d-flex align-items-center gap-1 flex-wrap" style="font-size: 0.75rem;">
+                                    {% if st.admission_number %}
+                                    <span class="badge bg-light text-secondary border font-monospace px-1.5 py-0.5">{{ st.admission_number }}</span> &bull;
+                                    {% endif %}
+                                    <span class="text-secondary fw-medium">{{ st.class_group.name if st.class_group else "General" }}</span>
+                                </div>
+                            </div>
+                            <div class="flex-shrink-0">
+                                <span class="badge bg-success text-white rounded-pill px-2 py-0.5 shadow-2xs d-inline-flex align-items-center" style="font-size: 0.68rem;">
+                                    <i class="bi bi-check-lg me-1"></i> Recorded
+                                </span>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <!-- Gate Security Receipt -->
+                <div class="verification-receipt-box mb-3 text-start small text-muted">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="d-inline-flex align-items-center">
+                            <i class="bi bi-shield-lock-fill text-primary me-1.5"></i>
+                            <strong>Verified At Gate:</strong>
+                        </span>
+                        <span class="text-dark fw-bold" id="successVerifiedAt">
+                            {{ qr_pass.used_at | lagos_time('%I:%M %p') if qr_pass.used_at else 'Just now' }}
+                        </span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="d-inline-flex align-items-center">
+                            <i class="bi bi-patch-check-fill text-success me-1.5"></i>
+                            <strong>Security Seal:</strong>
+                        </span>
+                        <span class="badge bg-success-subtle text-success border border-success-subtle">
+                            Pass #{{ qr_pass.id }}
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Auto-Redirect Section -->
+                <div class="mb-3" id="successRedirectSection">
+                    <div class="d-flex justify-content-between align-items-center mb-1.5 small">
+                        <span class="text-muted d-inline-flex align-items-center">
+                            <span class="spinner-grow spinner-grow-sm text-success me-1.5" role="status" style="width: 10px; height: 10px;"></span>
+                            Redirecting to dashboard...
+                        </span>
+                        <span class="fw-bold text-success font-monospace" id="successCountdownLabel">3s</span>
+                    </div>
+                    <div class="progress" style="height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden;">
+                        <div id="successRedirectBar" class="progress-bar bg-success progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%; transition: width 0.1s linear;"></div>
+                    </div>
+                </div>
+
+                <!-- Instant Action Button -->
+                <div class="d-grid">
+                    <a href="/parent/dashboard?message={% if purpose == 'DROP_OFF' %}Student+arrival+safely+recorded+at+the+gate%21{% else %}Student+release+successfully+confirmed+at+the+gate%21{% endif %}" class="btn btn-primary btn-touch rounded-pill fw-bold shadow-sm d-inline-flex align-items-center justify-content-center" id="btnSuccessReturn">
+                        <span>Return to Dashboard Now</span>
+                        <i class="bi bi-arrow-right ms-2"></i>
+                    </a>
                 </div>
             </div>
 
-            <!-- Screen Brightness & Keep-Awake Reminder (Compact One-Liner) -->
-            <div class="alert alert-light border py-1.5 px-2.5 small text-muted text-start mb-2" id="adviceBox" style="font-size: 0.78rem;">
-                <i class="bi bi-brightness-high text-warning me-1"></i><strong>Display Tip:</strong> Turn screen brightness up to maximum so scanner reads easily.
-            </div>
-
-            <!-- Regenerate Control (Compact) -->
-            <div class="d-grid" id="controlsBox">
-                <a href="/parent/qr/generate?student_id={{ student.id }}&purpose={{ purpose }}" class="btn btn-outline-primary btn-sm py-1.5">
-                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh / Regenerate Pass
-                </a>
-            </div>
         </div>
     </div>
 </div>
@@ -97,14 +378,17 @@
         var passId = {{ qr_pass.id }};
         var totalSeconds = {{ seconds_remaining }};
         var remaining = totalSeconds;
+        var isUsedInitially = {% if qr_pass.status.value == 'USED' or qr_pass.status == 'USED' %}true{% else %}false{% endif %};
+
         var timerDisplay = document.getElementById('countdownTimer');
         var progressBar = document.getElementById('progressBar');
         var expiredOverlay = document.getElementById('expiredOverlay');
-        var usedOverlay = document.getElementById('usedOverlay');
         var timerBox = document.getElementById('timerBox');
         var adviceBox = document.getElementById('adviceBox');
         var passContainer = document.getElementById('passContainer');
         var btnFullscreen = document.getElementById('btnFullscreen');
+        var activePassSection = document.getElementById('activePassSection');
+        var successSection = document.getElementById('successSection');
 
         // Wake Lock API: Prevent screen sleep while displaying QR code
         var wakeLock = null;
@@ -124,21 +408,49 @@
             }
         });
 
-        // Fullscreen toggle
+        // Universal Fullscreen toggle: Supports iOS Safari, Android, and Desktop
         if (btnFullscreen) {
             btnFullscreen.addEventListener('click', function() {
-                if (!document.fullscreenElement) {
+                var isCurrentlyFullscreen = passContainer.classList.contains('is-fullscreen') || !!document.fullscreenElement;
+                if (!isCurrentlyFullscreen) {
+                    passContainer.classList.add('is-fullscreen');
+                    btnFullscreen.innerHTML = '<i class="bi bi-fullscreen-exit"></i>';
                     if (passContainer.requestFullscreen) {
-                        passContainer.requestFullscreen();
+                        passContainer.requestFullscreen().catch(function() {});
                     } else if (passContainer.webkitRequestFullscreen) {
                         passContainer.webkitRequestFullscreen();
                     }
                 } else {
-                    if (document.exitFullscreen) {
-                        document.exitFullscreen();
+                    passContainer.classList.remove('is-fullscreen');
+                    btnFullscreen.innerHTML = '<i class="bi bi-arrows-fullscreen"></i>';
+                    if (document.fullscreenElement && document.exitFullscreen) {
+                        document.exitFullscreen().catch(function() {});
                     }
                 }
             });
+        }
+
+        function updateTimerDisplay() {
+            if (remaining <= 0) {
+                if (timerDisplay) timerDisplay.textContent = '0s';
+                if (progressBar) progressBar.style.width = '0%';
+                if (expiredOverlay) {
+                    expiredOverlay.classList.remove('d-none');
+                    expiredOverlay.classList.add('d-flex');
+                }
+                if (timerBox) timerBox.classList.add('opacity-50');
+            } else {
+                if (timerDisplay) timerDisplay.textContent = remaining + 's';
+                var pct = (remaining / totalSeconds) * 100;
+                if (progressBar) progressBar.style.width = pct + '%';
+                if (remaining <= 30) {
+                    if (progressBar) progressBar.className = 'progress-bar bg-danger progress-bar-striped progress-bar-animated';
+                    if (timerDisplay) timerDisplay.className = 'fw-bold fs-6 text-danger';
+                } else {
+                    if (progressBar) progressBar.className = 'progress-bar progress-bar-striped progress-bar-animated bg-primary';
+                    if (timerDisplay) timerDisplay.className = 'fw-bold text-primary';
+                }
+            }
         }
 
         // Live Countdown Timer
@@ -147,51 +459,160 @@
             if (remaining <= 0) {
                 clearInterval(countdownInterval);
                 clearInterval(pollInterval);
-                timerDisplay.textContent = '0s';
-                progressBar.style.width = '0%';
-                if (usedOverlay.classList.contains('d-none')) {
-                    expiredOverlay.classList.remove('d-none');
-                    expiredOverlay.classList.add('d-flex');
-                    timerBox.classList.add('opacity-50');
-                }
-            } else {
-                timerDisplay.textContent = remaining + 's';
-                var pct = (remaining / totalSeconds) * 100;
-                progressBar.style.width = pct + '%';
-                if (remaining <= 30) {
-                    progressBar.className = 'progress-bar bg-danger';
-                    timerDisplay.className = 'fw-bold fs-6 text-danger';
-                }
             }
+            updateTimerDisplay();
         }, 1000);
 
-        // Live Poll Status Endpoint: Automatically update UI when staff scans and confirms pass
-        var pollInterval = setInterval(function() {
-            if (remaining <= 0) return;
+        var hasTriggeredSuccess = false;
+
+        function triggerSuccessTransition(data) {
+            if (hasTriggeredSuccess) return;
+            hasTriggeredSuccess = true;
+
+            clearInterval(countdownInterval);
+            clearInterval(pollInterval);
+
+            // Cleanly exit fullscreen mode if user had expanded pass
+            if (passContainer && passContainer.classList.contains('is-fullscreen')) {
+                passContainer.classList.remove('is-fullscreen');
+                if (btnFullscreen) btnFullscreen.innerHTML = '<i class="bi bi-arrows-fullscreen"></i>';
+                if (document.fullscreenElement && document.exitFullscreen) {
+                    document.exitFullscreen().catch(function() {});
+                }
+            }
+
+            // Haptic celebration pulse on supported mobile devices
+            if (navigator.vibrate) {
+                try {
+                    navigator.vibrate([100, 50, 100]);
+                } catch(e) {}
+            }
+
+            if (activePassSection) activePassSection.classList.add('d-none');
+            if (successSection) successSection.classList.remove('d-none');
+
+            var redirectUrl = (data && data.redirect_url) ? data.redirect_url : '/parent/dashboard?message=' + encodeURIComponent('{% if purpose == "DROP_OFF" %}Student arrival safely recorded at the gate!{% else %}Student release successfully confirmed at the gate!{% endif %}');
+            var btnReturn = document.getElementById('btnSuccessReturn');
+            if (btnReturn) btnReturn.href = redirectUrl;
+
+            if (data && data.used_at_formatted) {
+                var elTime = document.getElementById('successVerifiedAt');
+                if (elTime) elTime.textContent = data.used_at_formatted;
+            }
+
+            if (data && data.purpose) {
+                var isDrop = (data.purpose === 'DROP_OFF' || data.purpose === 'Drop-Off');
+                var elTitle = document.getElementById('successActionTitle');
+                var elSubtitle = document.getElementById('successActionSubtitle');
+                var elBadge = document.getElementById('successPurposeBadge');
+                if (elTitle) elTitle.textContent = isDrop ? 'Safe Arrival Confirmed!' : 'Safe Release Confirmed!';
+                if (elSubtitle) elSubtitle.textContent = isDrop ? 'Student safely checked in at the school gate.' : 'Handover authorized and verified by security.';
+                if (elBadge) {
+                    elBadge.innerHTML = isDrop ? 
+                        '<span class="badge bg-success bg-opacity-15 text-success border border-success-subtle rounded-pill px-3 py-1 fw-bold text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.5px;"><i class="bi bi-box-arrow-in-right me-1"></i> Drop-Off Verified</span>' :
+                        '<span class="badge bg-primary bg-opacity-15 text-primary border border-primary-subtle rounded-pill px-3 py-1 fw-bold text-uppercase" style="font-size: 0.75rem; letter-spacing: 0.5px;"><i class="bi bi-shield-check me-1"></i> Pick-Up Verified</span>';
+                }
+            }
+
+            if (data && data.students && data.students.length > 0) {
+                var listContainer = document.getElementById('successStudentsList');
+                if (listContainer) {
+                    listContainer.innerHTML = '';
+                    data.students.forEach(function(st) {
+                        var div = document.createElement('div');
+                        div.className = 'student-item-pill p-2 d-flex align-items-center gap-2 text-start';
+                        var avatarHtml = '';
+                        if (st.photo_url) {
+                            avatarHtml = '<div class="rounded-circle overflow-hidden border border-2 border-success flex-shrink-0" style="width: 40px; height: 40px;"><img src="' + st.photo_url + '" alt="' + st.name + '" class="w-100 h-100" style="object-fit: cover;"></div>';
+                        } else {
+                            var initial = st.name ? st.name.charAt(0) : 'S';
+                            avatarHtml = '<div class="rounded-circle bg-success bg-opacity-10 text-success border border-success-subtle fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 40px; height: 40px; font-size: 1.1rem;">' + initial + '</div>';
+                        }
+                        var admBadge = st.admission ? '<span class="badge bg-light text-secondary border font-monospace px-1.5 py-0.5">' + st.admission + '</span> &bull; ' : '';
+                        div.innerHTML = avatarHtml +
+                            '<div class="flex-grow-1 min-w-0">' +
+                                '<div class="fw-bold text-dark text-truncate" style="font-size: 0.92rem;">' + st.name + '</div>' +
+                                '<div class="small text-muted d-flex align-items-center gap-1 flex-wrap" style="font-size: 0.75rem;">' +
+                                    admBadge +
+                                    '<span class="text-secondary fw-medium">' + (st.class || 'General') + '</span>' +
+                                '</div>' +
+                            '</div>' +
+                            '<div class="flex-shrink-0">' +
+                                '<span class="badge bg-success text-white rounded-pill px-2 py-0.5 shadow-2xs d-inline-flex align-items-center" style="font-size: 0.68rem;"><i class="bi bi-check-lg me-1"></i> Recorded</span>' +
+                            '</div>';
+                        listContainer.appendChild(div);
+                    });
+                }
+            }
+
+            // Start 3.5s smooth countdown for auto-redirect
+            var totalMs = 3500;
+            var remainingMs = totalMs;
+            var intervalMs = 100;
+            var successCountdownLabel = document.getElementById('successCountdownLabel');
+            var successRedirectBar = document.getElementById('successRedirectBar');
+
+            var redirectTimer = setInterval(function() {
+                remainingMs -= intervalMs;
+                if (remainingMs <= 0) {
+                    clearInterval(redirectTimer);
+                    if (successRedirectBar) successRedirectBar.style.width = '0%';
+                    if (successCountdownLabel) successCountdownLabel.textContent = '0s';
+                    window.location.href = redirectUrl;
+                    return;
+                }
+                var secondsLeft = Math.ceil(remainingMs / 1000);
+                if (successCountdownLabel) {
+                    successCountdownLabel.textContent = secondsLeft + 's';
+                }
+                if (successRedirectBar) {
+                    var pct = (remainingMs / totalMs) * 100;
+                    successRedirectBar.style.width = pct + '%';
+                }
+            }, intervalMs);
+        }
+
+        // If pass is already marked used when opened
+        if (isUsedInitially) {
+            triggerSuccessTransition({
+                redirect_url: '/parent/dashboard?message=' + encodeURIComponent('{% if purpose == "DROP_OFF" %}Student arrival safely recorded at the gate!{% else %}Student release successfully confirmed at the gate!{% endif %}'),
+                used_at_formatted: '{{ qr_pass.used_at | lagos_time("%I:%M %p") if qr_pass.used_at else "Just now" }}'
+            });
+        }
+
+        // Live Poll Status Endpoint: Automatically update UI when staff scans and confirms this pass
+        var isPollingStatus = false;
+        function pollQrStatus(force) {
+            if (remaining <= 0 || hasTriggeredSuccess || (!force && document.hidden) || isPollingStatus) return;
+            isPollingStatus = true;
             fetch('/parent/qr/' + passId + '/status')
                 .then(function(res) { return res.json(); })
                 .then(function(data) {
                     if (data.status === 'USED') {
-                        clearInterval(countdownInterval);
-                        clearInterval(pollInterval);
-                        expiredOverlay.classList.add('d-none');
-                        expiredOverlay.classList.remove('d-flex');
-                        usedOverlay.classList.remove('d-none');
-                        usedOverlay.classList.add('d-flex');
-                        timerBox.classList.add('d-none');
-                        adviceBox.classList.add('d-none');
+                        triggerSuccessTransition(data);
                     } else if (data.status === 'EXPIRED' || data.status === 'REVOKED') {
                         clearInterval(countdownInterval);
                         clearInterval(pollInterval);
-                        expiredOverlay.classList.remove('d-none');
-                        expiredOverlay.classList.add('d-flex');
-                        timerBox.classList.add('opacity-50');
+                        if (expiredOverlay) {
+                            expiredOverlay.classList.remove('d-none');
+                            expiredOverlay.classList.add('d-flex');
+                        }
+                        if (timerBox) timerBox.classList.add('opacity-50');
                     }
                 })
                 .catch(function(err) {
                     console.log('Pass status poll error:', err);
+                })
+                .finally(function() {
+                    isPollingStatus = false;
                 });
-        }, 3000);
+        }
+        var pollInterval = setInterval(pollQrStatus, 2000);
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) {
+                pollQrStatus(true);
+            }
+        });
     })();
 </script>
 {% endblock %}

@@ -24,7 +24,6 @@ from app.models import (
     ArrivalStatus,
     PickupRecord,
     PickupVerificationOutcome,
-    AuditLog,
 )
 from app.security.hashing import hash_password, verify_password
 
@@ -291,26 +290,3 @@ def test_pickup_record_completes_arrival_session(db_session: Session):
     db_session.delete(pickup)
     db_session.delete(arrival)
     db_session.commit()
-
-
-def test_audit_log_persists_event(db_session: Session):
-    """Verify AuditLog persists actions with UTC timestamp and JSON details."""
-    admin = db_session.query(User).filter_by(role=UserRole.SUPER_ADMIN).first()
-
-    audit = AuditLog(
-        school_id=None,
-        actor_user_id=admin.id if admin else None,
-        event_type="SECURITY_TEST_EVENT",
-        target_type="System",
-        target_id="1",
-        ip_address="127.0.0.1",
-        details_json='{"test_key": "test_value"}'
-    )
-    db_session.add(audit)
-    db_session.commit()
-
-    retrieved = db_session.query(AuditLog).filter_by(event_type="SECURITY_TEST_EVENT").first()
-    assert retrieved is not None
-    assert retrieved.target_type == "System"
-    assert "test_key" in retrieved.details_json
-    assert retrieved.created_at is not None

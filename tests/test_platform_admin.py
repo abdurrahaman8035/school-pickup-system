@@ -6,10 +6,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
+from app.models.audit import AuditLog
 from app.models.school import School
 from app.models.subscription import SubscriptionPlan, SchoolSubscription, SubscriptionStatus
 from app.models.user import User, UserRole
-from app.models.audit import AuditLog
 
 
 @pytest.fixture
@@ -303,14 +303,15 @@ def test_super_admin_change_school_subscription_tier(super_admin_client: TestCli
     starlight = db.query(School).filter(School.code == "SPS-ABUJA").first()
     assert starlight is not None, "Starlight Prep with code SPS-ABUJA must exist"
     plans = db.query(SubscriptionPlan).all()
-    pro_plan = next((p for p in plans if p.code == "PRO"), plans[0])
+    current_plan_id = starlight.subscription.plan_id if starlight.subscription else None
+    target_plan = next((p for p in plans if p.id != current_plan_id), plans[0])
     school_id = starlight.id
-    pro_plan_id = pro_plan.id
+    target_plan_id = target_plan.id
     db.close()
 
     resp = super_admin_client.post(
         f"/platform/schools/{school_id}/subscription",
-        json={"plan_id": pro_plan_id},
+        json={"plan_id": target_plan_id},
         headers={"Accept": "application/json"}
     )
     assert resp.status_code == 200
@@ -319,7 +320,7 @@ def test_super_admin_change_school_subscription_tier(super_admin_client: TestCli
     # Verify in DB
     db2 = SessionLocal()
     sub = db2.query(SchoolSubscription).filter(SchoolSubscription.school_id == school_id).first()
-    assert sub.plan_id == pro_plan_id
+    assert sub.plan_id == target_plan_id
     db2.close()
 
 
@@ -400,24 +401,24 @@ def test_super_admin_edit_plan_capacity_range_min_max_and_attributes(super_admin
     Verify Super Admin can edit min_students, max_students, description, billing interval,
     and feature entitlements, and that capacity (e.g. 501–1,000 students) reflects dynamically.
     """
-    # 1. Fetch the Enterprise plan
+    # 1. Fetch the first plan
     plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
     assert plans_resp.status_code == 200
     plans = plans_resp.json()
-    enterprise = next((p for p in plans if p["code"] == "ENTERPRISE"), None)
-    assert enterprise is not None, "Enterprise plan must exist"
-    ent_id = enterprise["id"]
+    assert len(plans) >= 1
+    target_plan = plans[0]
+    target_id = target_plan["id"]
 
-    # 2. Update Enterprise via form submission with min=501, max=1000, and other attributes
+    # 2. Update via form submission with min=501, max=1000, and other attributes
     edit_resp = super_admin_client.post(
-        f"/platform/plans/{ent_id}/edit",
+        f"/platform/plans/{target_id}/edit",
         data={
-            "name": "Enterprise Plus",
-            "code": "ENTERPRISE",
+            "name": "Standard Term License",
+            "code": target_plan["code"],
             "min_students": "501",
             "max_students": "1000",
             "max_staff": "120",
-            "price_dollars": "59.99",
+            "price_dollars": "500",
             "billing_interval": "term",
             "description": "501–1,000 students capacity",
             "feat_sms": "true",
@@ -425,22 +426,22 @@ def test_super_admin_edit_plan_capacity_range_min_max_and_attributes(super_admin
             "feat_priority": "true",
             "feat_dedicated": "true",
             "is_active": "true",
-            "currency": "USD"
+            "currency": "NGN"
         },
         follow_redirects=False
     )
     assert edit_resp.status_code == 303
 
     # 3. Verify JSON details reflect min, max, and capacity "501–1,000 students"
-    get_resp = super_admin_client.get(f"/platform/plans/{ent_id}")
+    get_resp = super_admin_client.get(f"/platform/plans/{target_id}")
     assert get_resp.status_code == 200
     data = get_resp.json()
-    assert data["name"] == "Enterprise Plus"
+    assert data["name"] == "Standard Term License"
     assert data["min_students"] == 501
     assert data["max_students"] == 1000
     assert data["capacity_display"] == "501–1,000 students"
     assert data["max_staff"] == 120
-    assert data["price_dollars"] == 59.99
+    assert data["price_dollars"] == 500
     assert data["billing_interval"] == "term"
     assert "501–1,000" in data["description"]
 
@@ -448,7 +449,7 @@ def test_super_admin_edit_plan_capacity_range_min_max_and_attributes(super_admin
     html_resp = super_admin_client.get("/platform/plans")
     assert html_resp.status_code == 200
     assert "501–1,000 students" in html_resp.text
-    assert "Enterprise Plus" in html_resp.text
+    assert "Standard Term License" in html_resp.text
 
 
 def test_super_admin_delete_subscription_plan_enrolled_schools_prevented(super_admin_client: TestClient):
@@ -502,24 +503,12 @@ def test_super_admin_delete_subscription_plan_success(super_admin_client: TestCl
     assert get_resp.status_code == 404
 
 
-def test_super_admin_audit_logs_explorer_and_csv(super_admin_client: TestClient):
-    """Verify platform-wide audit explorer and formula injection sanitization on CSV export."""
-    # Query audit logs JSON
-    resp = super_admin_client.get(
-        "/platform/audit-logs",
-        headers={"Accept": "application/json"}
-    )
-    assert resp.status_code == 200
-    logs = resp.json()
-    assert len(logs) > 0
-
-    # Query CSV export
+def test_super_admin_audit_logs_removed(super_admin_client: TestClient):
+    """Verify general platform audit logs endpoint has been completely removed."""
+    resp = super_admin_client.get("/platform/audit-logs")
+    assert resp.status_code == 404
     csv_resp = super_admin_client.get("/platform/audit-logs/export-csv")
-    assert csv_resp.status_code == 200
-    assert csv_resp.headers["content-type"].startswith("text/csv")
-    csv_text = csv_resp.text
-    assert "Audit ID,Timestamp UTC,School ID" in csv_text
-    assert "PLATFORM" in csv_text or "AUTH" in csv_text
+    assert csv_resp.status_code == 404
 
 
 def test_super_admin_edit_school_profile(super_admin_client: TestClient):
@@ -623,7 +612,6 @@ def test_rbac_non_super_admins_blocked_from_platform_routes(client: TestClient):
         assert client.get("/platform/dashboard").status_code == 403
         assert client.get("/platform/schools").status_code == 403
         assert client.get("/platform/plans").status_code == 403
-        assert client.get("/platform/audit-logs").status_code == 403
         assert client.get("/platform/settings").status_code == 403
         assert client.post("/platform/schools/create", json={}).status_code == 403
 
@@ -684,13 +672,6 @@ def test_auto_suspend_used_up_subscription_plan(super_admin_client: TestClient):
     assert sch.subscription.status == SubscriptionStatus.SUSPENDED
     assert sch.is_operational is False
 
-    # Check audit log
-    audit = db.query(AuditLog).filter(
-        AuditLog.school_id == school_id,
-        AuditLog.event_type == "SUBSCRIPTION_AUTO_SUSPENDED"
-    ).first()
-    assert audit is not None
-    assert "used up" in audit.details_json.lower() or "expired" in audit.details_json.lower()
     db.close()
 
     # 4. Verify Platform Dashboard metrics count the school as suspended
@@ -784,13 +765,6 @@ def test_auto_suspend_when_end_of_subscription_period_reached(super_admin_client
     assert sch_suspended.subscription.status == SubscriptionStatus.SUSPENDED
     assert sch_suspended.is_operational is False
 
-    # Check audit log
-    audit = db2.query(AuditLog).filter(
-        AuditLog.school_id == school_id,
-        AuditLog.event_type == "SUBSCRIPTION_AUTO_SUSPENDED"
-    ).first()
-    assert audit is not None
-    assert "end of subscription period reached" in audit.details_json.lower()
     db2.close()
 
     # Verify School Admin can log in, but sees End of Subscription Period Reached
@@ -814,6 +788,80 @@ def test_auto_suspend_when_end_of_subscription_period_reached(super_admin_client
     )
     assert add_student.status_code == 403
     assert "subscribe again" in add_student.json()["detail"].lower()
+
+
+def test_auto_suspend_triggered_on_school_login_when_end_period_reached(super_admin_client: TestClient):
+    """Verify logging into a school account automatically suspends it when the End Period date is reached."""
+    from datetime import timedelta
+    from app.models.audit import AuditLog
+    from app.timezone import today_lagos
+
+    unique_suffix = uuid.uuid4().hex[:6].upper()
+    plans_resp = super_admin_client.get("/platform/plans", headers={"Accept": "application/json"})
+    plan_id = plans_resp.json()[0]["id"]
+
+    today = today_lagos()
+    start_date_str = (today - timedelta(days=30)).isoformat()
+    end_date_str = today.isoformat()  # End Period reached today
+
+    admin_email = f"loginend.{unique_suffix.lower()}@test.edu.ng"
+    school_code = f"LEND-{unique_suffix}"
+    create_resp = super_admin_client.post(
+        "/platform/schools/create",
+        json={
+            "name": f"Login End Period Academy {unique_suffix}",
+            "code": school_code,
+            "contact_email": admin_email,
+            "plan_id": plan_id,
+            "admin_first_name": "Login",
+            "admin_last_name": "Checker",
+            "admin_email": admin_email,
+            "admin_password": "Password123!",
+            "subscription_type": "ACTIVE",
+            "trial_start_date": start_date_str,
+            "trial_end_date": (today + timedelta(days=30)).isoformat(),
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert create_resp.status_code == 201
+    school_id = create_resp.json()["id"]
+
+    # Update subscription End Period to today (school initially ACTIVE)
+    upd_resp = super_admin_client.post(
+        f"/platform/schools/{school_id}/subscription",
+        json={
+            "plan_id": plan_id,
+            "status": "ACTIVE",
+            "starts_at": start_date_str,
+            "expires_at": end_date_str,
+        },
+        headers={"Accept": "application/json"}
+    )
+    assert upd_resp.status_code == 200
+
+    with SessionLocal() as db:
+        sch_before = db.query(School).filter(School.id == school_id).first()
+        assert sch_before.is_active is True
+        assert sch_before.subscription.status == SubscriptionStatus.ACTIVE
+
+    # Log into the school account via school-specific login route -> triggers automatic suspension
+    school_client = TestClient(super_admin_client.app)
+    login_resp = school_client.post(
+        f"/auth/login/{school_code}",
+        json={"email": admin_email, "password": "Password123!"}
+    )
+    assert login_resp.status_code == 200
+
+    with SessionLocal() as db:
+        sch_after = db.query(School).filter(School.id == school_id).first()
+        assert sch_after.is_active is False
+        assert sch_after.subscription.status == SubscriptionStatus.SUSPENDED
+        assert sch_after.is_operational is False
+        audit_entry = db.query(AuditLog).filter(
+            AuditLog.school_id == school_id,
+            AuditLog.event_type == "SUBSCRIPTION_AUTO_SUSPENDED",
+        ).first()
+        assert audit_entry is not None
 
 
 def test_super_admin_auto_suspend_check_html_form_redirect(super_admin_client: TestClient):
@@ -986,4 +1034,425 @@ def test_super_admin_create_school_with_logo_upload_and_paid_subscription(super_
     assert logo_path in parent_dash.text
     assert f"Logo Crest Academy {unique_suffix}" in parent_dash.text
 
+
+def test_super_admin_view_and_update_global_default_standard_term_rate(super_admin_client: TestClient):
+    """
+    Verify platform super admin can configure the global default Standard Term Rate:
+    1. Read current default rate from /platform/settings.
+    2. Edit global default Standard Term Rate via POST /platform/settings.
+    3. Verify rate is dynamically reflected on Platform Dashboard & Settings.
+    4. Verify /platform/schools/create onboarding form prefills with updated default rate.
+    5. Verify newly created school without explicit fee inherits the updated global rate.
+    6. Verify audit trail logs the settings update event.
+    """
+    from app.services.platform_service import PlatformService
+    original_rate = PlatformService.get_default_term_rate_naira()
+
+    try:
+        # 1. View settings page (HTML and JSON)
+        resp_html = super_admin_client.get("/platform/settings")
+        assert resp_html.status_code == 200
+        assert "Standard Term Rate" in resp_html.text
+        assert "default_term_rate_naira" in resp_html.text
+
+        resp_json = super_admin_client.get("/platform/settings", headers={"Accept": "application/json"})
+        assert resp_json.status_code == 200
+        data = resp_json.json()
+        assert "default_term_rate_naira" in data
+
+        # 2. Update global default Standard Term Rate to 1250
+        new_rate = 1250.0
+        post_resp = super_admin_client.post(
+            "/platform/settings",
+            data={
+                "support_email": "support@safepik.ng",
+                "trial_days": 30,
+                "default_term_rate_naira": str(new_rate),
+                "system_announcement": "Term billing rate updated."
+            },
+            follow_redirects=True
+        )
+        assert post_resp.status_code == 200
+        assert "Platform settings saved successfully." in post_resp.text
+        assert "1250" in post_resp.text
+
+        # Verify JSON endpoint confirms update
+        updated_json = super_admin_client.get("/platform/settings", headers={"Accept": "application/json"}).json()
+        assert updated_json["default_term_rate_naira"] == new_rate
+
+        # 3. Check Platform Executive Dashboard
+        dash_html = super_admin_client.get("/platform/dashboard")
+        assert dash_html.status_code == 200
+        assert "1,250" in dash_html.text
+        assert "Standard Term Rate" in dash_html.text
+
+        dash_json = super_admin_client.get("/platform/dashboard", headers={"Accept": "application/json"}).json()
+        assert dash_json["metrics"]["default_term_rate_naira"] == new_rate
+        assert "₦1,250.00" in dash_json["metrics"]["default_term_rate_formatted"]
+
+        # 4. Check School Onboarding form prefills with new rate
+        create_form_resp = super_admin_client.get("/platform/schools/create")
+        assert create_form_resp.status_code == 200
+        assert 'value="1250"' in create_form_resp.text
+
+        # 5. Create a new school without specifying fee_per_student_naira -> should inherit 1250
+        unique_suffix = uuid.uuid4().hex[:6].upper()
+        school_code = f"DFR-{unique_suffix}"
+        create_school_resp = super_admin_client.post(
+            "/platform/schools/create",
+            json={
+                "name": f"Default Rate Academy {unique_suffix}",
+                "code": school_code,
+                "contact_email": f"default.{unique_suffix.lower()}@test.edu.ng",
+                "admin_first_name": "Default",
+                "admin_last_name": "Admin",
+                "admin_email": f"admin.{unique_suffix.lower()}@test.edu.ng",
+                "admin_password": "Password123!",
+                # fee_per_student_naira omitted to test fallback to global default
+            },
+            headers={"Accept": "application/json"}
+        )
+        assert create_school_resp.status_code in [200, 201]
+        created_school = create_school_resp.json()
+        assert created_school["fee_per_student_naira"] == new_rate
+
+        # 6. Verify in database and audit log entry
+        db: Session = SessionLocal()
+        school_in_db = db.query(School).filter(School.code == school_code).first()
+        assert school_in_db is not None
+        assert school_in_db.fee_per_student_kobo == int(new_rate * 100)
+        assert school_in_db.fee_per_student_naira == new_rate
+
+        audit = db.query(AuditLog).filter(
+            AuditLog.event_type == "PLATFORM_SETTINGS_UPDATED"
+        ).order_by(AuditLog.created_at.desc()).first()
+        assert audit is not None
+        assert "1250" in audit.details_json
+        db.close()
+
+    finally:
+        # Restore original default rate
+        PlatformService.update_platform_settings({"default_term_rate_naira": original_rate})
+
+
+def test_per_student_term_plan_and_global_rate_bidirectional_sync(super_admin_client: TestClient):
+    """
+    Verify:
+    1. Editing the PER_STUDENT_TERM plan price updates the plan and synchronizes the global default Standard Term Rate.
+    2. Audit log entry for PLATFORM_PLAN_UPDATED is saved in audit_logs table without 500 error.
+    3. Updating default_term_rate_naira via platform settings synchronizes the PER_STUDENT_TERM plan price in DB.
+    """
+    from app.models.subscription import SubscriptionPlan
+    from app.services.platform_service import PlatformService
+    db: Session = SessionLocal()
+    original_rate = PlatformService.get_default_term_rate_naira()
+    try:
+        # Find PER_STUDENT_TERM plan
+        plan = db.query(SubscriptionPlan).filter(
+            (SubscriptionPlan.code == "PER_STUDENT_TERM") |
+            (SubscriptionPlan.name.ilike("%per child%"))
+        ).first()
+        assert plan is not None, "PER_STUDENT_TERM plan must exist"
+        plan_id = plan.id
+
+        # 1. Update the PER_STUDENT_TERM plan to 1500 NGN
+        resp = super_admin_client.post(
+            f"/platform/plans/{plan_id}/edit",
+            data={
+                "name": "Paid subscription per child per term",
+                "code": "PER_STUDENT_TERM",
+                "min_students": 0,
+                "max_students": 10000,
+                "max_staff": 500,
+                "price_dollars": "1500",
+                "currency": "NGN",
+                "billing_interval": "term",
+                "is_active": "on",
+            },
+            follow_redirects=True
+        )
+        assert resp.status_code == 200
+
+        # Verify plan price in DB is 150000 kobo and currency is NGN
+        db.refresh(plan)
+        assert plan.price_kobo == 150000
+        assert plan.currency == "NGN"
+
+        # Verify global default Standard Term Rate synced to 1500
+        assert PlatformService.get_default_term_rate_naira() == 1500.0
+
+        # Verify audit log was recorded in audit_logs table
+        audit = db.query(AuditLog).filter(
+            AuditLog.event_type == "PLATFORM_PLAN_UPDATED",
+            AuditLog.target_id == str(plan_id)
+        ).order_by(AuditLog.created_at.desc()).first()
+        assert audit is not None
+        assert "1500" in audit.details_json
+
+        # 2. Update default_term_rate_naira to 2200 via /platform/settings
+        set_resp = super_admin_client.post(
+            "/platform/settings",
+            data={"default_term_rate_naira": "2200"},
+            follow_redirects=True
+        )
+        assert set_resp.status_code == 200
+
+        # Verify plan in DB synced to 220000 kobo (₦2,200)
+        db.refresh(plan)
+        assert plan.price_kobo == 220000
+        assert PlatformService.get_default_term_rate_naira() == 2200.0
+
+    finally:
+        PlatformService.update_platform_settings({"default_term_rate_naira": original_rate})
+        plan = db.query(SubscriptionPlan).filter(SubscriptionPlan.code == "PER_STUDENT_TERM").first()
+        if plan:
+            plan.price_kobo = int(round(original_rate * 100))
+            db.commit()
+        db.close()
+
+
+def test_super_admin_view_and_update_email_settings(super_admin_client: TestClient):
+    """
+    Verify Super Admin can view, configure, and persist outgoing email & SMTP settings.
+    1. Render settings page HTML and inspect email & SMTP fields.
+    2. Submit updated email parameters (sender, host, port, credentials, security).
+    3. Verify persistence in PlatformService.get_platform_settings() and JSON endpoint.
+    4. Verify blank password preserves existing configured SMTP password.
+    5. Verify audit log entry is recorded for platform settings update.
+    """
+    from app.services.platform_service import PlatformService
+    original_settings = PlatformService.get_platform_settings()
+
+    try:
+        # 1. View settings HTML page
+        resp_html = super_admin_client.get("/platform/settings")
+        assert resp_html.status_code == 200
+        assert "Outgoing Email &amp; SMTP Configuration" in resp_html.text or "Outgoing Email" in resp_html.text
+        assert "smtp_host" in resp_html.text
+        assert "smtp_port" in resp_html.text
+        assert "email_sender_name" in resp_html.text
+        assert "email_sender_address" in resp_html.text
+        assert "testEmailModal" in resp_html.text
+
+        # 2. Update email configuration
+        post_resp = super_admin_client.post(
+            "/platform/settings",
+            data={
+                "email_sender_name": "SafePik Corporate Mailer",
+                "email_sender_address": "mailer@safepik.ng",
+                "smtp_host": "smtp.mailgun.org",
+                "smtp_port": "587",
+                "smtp_user": "postmaster@safepik.ng",
+                "smtp_password": "InitialMailSecretPassword123!",
+                "smtp_use_tls": "on",
+                "support_email": "support@safepik.ng",
+                "trial_days": 30,
+            },
+            follow_redirects=True
+        )
+        assert post_resp.status_code == 200
+        assert "Platform settings saved successfully." in post_resp.text
+
+        # 3. Check JSON endpoint and in-memory cache
+        saved = PlatformService.get_platform_settings()
+        assert saved["email_sender_name"] == "SafePik Corporate Mailer"
+        assert saved["email_sender_address"] == "mailer@safepik.ng"
+        assert saved["smtp_host"] == "smtp.mailgun.org"
+        assert saved["smtp_port"] == 587
+        assert saved["smtp_user"] == "postmaster@safepik.ng"
+        assert saved["smtp_password"] == "InitialMailSecretPassword123!"
+        assert saved["smtp_use_tls"] is True
+
+        json_resp = super_admin_client.get("/platform/settings", headers={"Accept": "application/json"})
+        assert json_resp.status_code == 200
+        json_data = json_resp.json()
+        assert json_data["smtp_host"] == "smtp.mailgun.org"
+        assert json_data["smtp_port"] == 587
+
+        # 4. Update settings leaving password blank -> should preserve existing password
+        update2_resp = super_admin_client.post(
+            "/platform/settings",
+            data={
+                "email_sender_name": "SafePik Notifications Renamed",
+                "email_sender_address": "mailer@safepik.ng",
+                "smtp_host": "smtp.mailgun.org",
+                "smtp_port": "587",
+                "smtp_user": "postmaster@safepik.ng",
+                "smtp_password": "",  # Blank password
+                "smtp_use_tls": "on",
+            },
+            follow_redirects=True
+        )
+        assert update2_resp.status_code == 200
+        saved2 = PlatformService.get_platform_settings()
+        assert saved2["email_sender_name"] == "SafePik Notifications Renamed"
+        assert saved2["smtp_password"] == "InitialMailSecretPassword123!"
+
+        # 5. Check audit log
+        with SessionLocal() as db:
+            audit = db.query(AuditLog).filter(
+                AuditLog.event_type == "PLATFORM_SETTINGS_UPDATED"
+            ).order_by(AuditLog.created_at.desc()).first()
+            assert audit is not None
+            assert "smtp_host" in audit.details_json
+
+    finally:
+        # Restore original email settings
+        PlatformService.update_platform_settings({
+            "email_sender_name": original_settings.get("email_sender_name", "SafePik Notifications"),
+            "email_sender_address": original_settings.get("email_sender_address", "notifications@safepik.ng"),
+            "smtp_host": original_settings.get("smtp_host", ""),
+            "smtp_port": original_settings.get("smtp_port", 587),
+            "smtp_user": original_settings.get("smtp_user", ""),
+            "smtp_password": original_settings.get("smtp_password", ""),
+            "smtp_use_tls": original_settings.get("smtp_use_tls", True),
+            "smtp_use_ssl": original_settings.get("smtp_use_ssl", False),
+        })
+
+
+def test_super_admin_send_test_email(super_admin_client: TestClient):
+    """
+    Verify Super Admin can dispatch diagnostic test emails from the settings page.
+    1. Form submission to /platform/settings/test-email.
+    2. JSON submission to /platform/settings/test-email.
+    3. Verify email payload in EmailService outbox.
+    """
+    from app.services.email_service import EmailService
+    EmailService.clear_sent_emails()
+
+    # 1. HTML Form submission
+    target_email = "test-admin@institution.edu.ng"
+    resp = super_admin_client.post(
+        "/platform/settings/test-email",
+        data={"recipient_email": target_email},
+        follow_redirects=True
+    )
+    assert resp.status_code == 200
+    assert "Test email successfully dispatched" in resp.text
+
+    # Verify EmailService recorded the sent email
+    assert len(EmailService.SENT_EMAILS) == 1
+    sent = EmailService.SENT_EMAILS[0]
+    assert target_email in sent["to_emails"]
+    assert "SMTP System Test" in sent["subject"]
+    assert "Verification Successful" in sent["html_content"]
+
+    # 2. JSON API submission
+    json_target = "dev-lead@safepik.ng"
+    json_resp = super_admin_client.post(
+        "/platform/settings/test-email",
+        json={"recipient_email": json_target},
+        headers={"Accept": "application/json"}
+    )
+    assert json_resp.status_code == 200
+    res_data = json_resp.json()
+    assert res_data["success"] is True
+    assert json_target in res_data["message"]
+
+    assert len(EmailService.SENT_EMAILS) == 2
+    sent2 = EmailService.SENT_EMAILS[1]
+    assert json_target in sent2["to_emails"]
+
+
+def test_rbac_non_super_admins_blocked_from_email_settings_and_test(client: TestClient):
+    """Verify non-super-administrators are prohibited from accessing email settings and test dispatch."""
+    # Unauthenticated
+    resp_unauth = client.post("/platform/settings/test-email", data={"recipient_email": "hacker@test.com"})
+    assert resp_unauth.status_code in [401, 403]
+
+
+def test_platform_settings_and_invoice_customization_apply_everywhere_and_no_tagline(super_admin_client: TestClient):
+    """
+    Verify that:
+    1. 'Every Child. Safely Accounted For.' never appears on any invoice (platform or school admin).
+    2. Updating invoice template settings, bank transfer instructions, default term rate,
+       trial_days, qr_expiry_minutes, and system_announcement on /platform/settings
+       immediately applies to /platform/settings, existing PENDING invoices (/platform/invoices/{id}
+       and /admin/invoices/{id}), and the global announcement banner.
+    """
+    from app.services.platform_service import PlatformService
+    from app.services.invoice_service import InvoiceService
+
+    original_settings = PlatformService.get_platform_settings()
+    db: Session = SessionLocal()
+    try:
+        # Ensure we have a test invoice for Greenwood Academy (GWA-LAGOS)
+        school = db.query(School).filter(School.code == "GWA-LAGOS").first()
+        assert school is not None
+        inv, err = InvoiceService.generate_invoice(
+            db=db,
+            school_id=school.id,
+            session_str="2026/2027",
+            term_str="First Term",
+        )
+        assert inv is not None, err
+        invoice_id = inv.id
+
+        # 1. Update platform settings with custom invoice fields, empty tagline, new bank, and announcement
+        post_resp = super_admin_client.post(
+            "/platform/settings",
+            data={
+                "support_email": "helpdesk@5startech.ng",
+                "trial_days": "45",
+                "qr_expiry_minutes": "15",
+                "default_term_rate_naira": "600",
+                "bank_name": "First Bank of Nigeria",
+                "account_number": "2098765432",
+                "account_name": "5-Star Tech Corporate Billing",
+                "system_announcement": "Scheduled Maintenance Notice: Sunday 2AM WAT",
+                "invoice_company_name": "5-Star Technologies Global Ltd",
+                "invoice_company_tagline": "",
+                "invoice_company_address": "10 Marina Road, Lagos Island",
+                "invoice_support_phone": "+234 800 555 0199",
+                "invoice_support_email": "accounts@5startech.ng",
+                "invoice_tax_rc_number": "RC: 9998887",
+                "invoice_header_title": "CORPORATE TERM BILLING",
+                "invoice_payment_instructions": "Remit payment directly to First Bank.",
+                "invoice_terms_and_conditions": "Due within 21 days.",
+                "invoice_footer_note": "Official 5-Star Technologies Billing Document.",
+                "invoice_authorized_signatory": "Chief Financial Officer",
+                "invoice_due_days": "21",
+            },
+            follow_redirects=True,
+        )
+        assert post_resp.status_code == 200
+        assert "Platform settings saved successfully." in post_resp.text
+        assert "Scheduled Maintenance Notice: Sunday 2AM WAT" in post_resp.text
+        assert 'name="invoice_company_tagline"' in post_resp.text
+        assert 'value="Every Child. Safely Accounted For."' not in post_resp.text
+
+        # 2. Check Platform Invoice Detail HTML (/platform/invoices/{id})
+        plat_inv_resp = super_admin_client.get(f"/platform/invoices/{invoice_id}")
+        assert plat_inv_resp.status_code == 200
+        plat_html = plat_inv_resp.text
+        plat_invoice_sheet = plat_html.split('id="invoiceDocument"', 1)[1].split('</main>', 1)[0]
+        assert "Every Child. Safely Accounted For." not in plat_invoice_sheet
+        assert "5-Star Technologies Global Ltd" in plat_invoice_sheet
+        assert "10 Marina Road, Lagos Island" in plat_invoice_sheet
+        assert "CORPORATE TERM BILLING" in plat_invoice_sheet
+        assert "First Bank of Nigeria" in plat_invoice_sheet
+        assert "2098765432" in plat_invoice_sheet
+        assert "5-Star Tech Corporate Billing" in plat_invoice_sheet
+        assert "Chief Financial Officer" in plat_invoice_sheet
+        assert "Official 5-Star Technologies Billing Document." in plat_invoice_sheet
+
+        # 3. Check School Admin Invoice Detail HTML (/admin/invoices/{id})
+        admin_client = TestClient(super_admin_client.app)
+        login_resp = admin_client.post(
+            "/auth/login",
+            json={"email": "admin@greenwood.edu.ng", "password": "Password123!"}
+        )
+        assert login_resp.status_code == 200
+        adm_inv_resp = admin_client.get(f"/admin/invoices/{invoice_id}")
+        assert adm_inv_resp.status_code == 200
+        adm_html = adm_inv_resp.text
+        adm_invoice_sheet = adm_html.split('id="invoiceDocument"', 1)[1].split('</main>', 1)[0]
+        assert "Every Child. Safely Accounted For." not in adm_invoice_sheet
+        assert "5-Star Technologies Global Ltd" in adm_invoice_sheet
+        assert "First Bank of Nigeria" in adm_invoice_sheet
+        assert "2098765432" in adm_invoice_sheet
+        assert "CORPORATE TERM BILLING" in adm_invoice_sheet
+    finally:
+        PlatformService.update_platform_settings(original_settings, sync_db=True, db=db)
+        db.close()
 

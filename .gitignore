@@ -44,3 +44,5 @@ uploads/
 *.txt
 !requirements.txt
 
+.neon
+node_modules/

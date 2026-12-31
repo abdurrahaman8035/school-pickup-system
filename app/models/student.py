@@ -10,7 +10,7 @@ from app.models.base import Base, TimestampMixin
 
 if TYPE_CHECKING:
     from app.models.school import School
-    from app.models.user import ParentProfile
+    from app.models.user import ParentProfile, StaffClassAssignment
     from app.models.qr_pass import QRPass
     from app.models.attendance import ArrivalRecord, PickupRecord
 
@@ -24,6 +24,29 @@ class GuardianRelationshipType(str, Enum):
     DESIGNATED_DRIVER = "DESIGNATED_DRIVER"
     EMERGENCY_CONTACT = "EMERGENCY_CONTACT"
     OTHER = "OTHER"
+
+
+class SchoolSection(Base, TimestampMixin):
+    """Academic section or division grouping within a school (e.g. Early Years, Nursery, Primary, Secondary)."""
+
+    __tablename__ = "school_sections"
+    __table_args__ = (
+        UniqueConstraint("school_id", "name", name="uq_school_section_name"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    school_id: Mapped[int] = mapped_column(
+        ForeignKey("schools.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    # Relationships
+    school: Mapped["School"] = relationship("School", back_populates="sections")
+    classes: Mapped[List["ClassGroup"]] = relationship("ClassGroup", back_populates="section")
+
+    def __repr__(self) -> str:
+        return f"<SchoolSection id={self.id} school_id={self.school_id} name='{self.name}'>"
 
 
 class ClassGroup(Base, TimestampMixin):
@@ -40,10 +63,17 @@ class ClassGroup(Base, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     grade_level: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    section_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("school_sections.id", ondelete="SET NULL"), index=True, nullable=True
+    )
 
     # Relationships
     school: Mapped["School"] = relationship("School", back_populates="class_groups")
     students: Mapped[List["Student"]] = relationship("Student", back_populates="class_group")
+    section: Mapped[Optional["SchoolSection"]] = relationship("SchoolSection", back_populates="classes")
+    teacher_assignments: Mapped[List["StaffClassAssignment"]] = relationship(
+        "StaffClassAssignment", back_populates="class_group", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"<ClassGroup id={self.id} school_id={self.school_id} name='{self.name}'>"
@@ -90,6 +120,10 @@ class Student(Base, TimestampMixin):
     @property
     def full_name(self) -> str:
         return f"{self.first_name} {self.last_name}".strip()
+
+    @property
+    def guardians(self) -> List["StudentGuardian"]:
+        return self.guardian_links
 
     def __repr__(self) -> str:
         return f"<Student id={self.id} school_id={self.school_id} admission='{self.admission_number}'>"

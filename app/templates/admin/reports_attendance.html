@@ -2,6 +2,25 @@
 
 {% block title %}Attendance Reports &bull; {{ current_user.school.name }}{% endblock %}
 
+{% block extra_head %}
+<style>
+    .student-profile-link:hover span {
+        color: var(--brand-primary) !important;
+        text-decoration: underline !important;
+    }
+    .student-profile-link:hover i {
+        color: var(--brand-primary) !important;
+    }
+    .stat-card-link {
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .stat-card-link:hover .stat-card {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="row g-3 mb-4">
     <!-- Header -->
@@ -21,11 +40,11 @@
                     </p>
                 </div>
                 <div class="d-flex gap-2">
-                    <a href="/admin/reports/attendance/export/csv?start_date={{ start_date }}&end_date={{ end_date }}" class="btn btn-outline-success btn-sm d-inline-flex align-items-center shadow-sm">
+                    <a href="/admin/reports/attendance/export/csv?start_date={{ start_date }}&end_date={{ end_date }}{% if selected_class_id %}&class_id={{ selected_class_id }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}" class="btn btn-outline-success btn-sm d-inline-flex align-items-center shadow-sm">
                         <i class="bi bi-file-earmark-excel me-1.5"></i> Export CSV
                     </a>
                     <a href="/admin/dashboard" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center">
-                        &larr; Admin Dashboard
+                        <i class="bi bi-chevron-left me-1"></i> Admin Dashboard
                     </a>
                 </div>
             </div>
@@ -44,7 +63,7 @@
                     <label class="form-label small fw-semibold text-muted text-uppercase mb-1">To Date:</label>
                     <input type="date" name="end_date" class="form-control form-control-sm" value="{{ end_date }}">
                 </div>
-                <div class="col-8 col-md-4">
+                <div class="col-6 col-md-3">
                     <label class="form-label small fw-semibold text-muted text-uppercase mb-1">Filter Class:</label>
                     <select name="class_id" class="form-select form-select-sm">
                         <option value="">All Classes</option>
@@ -53,8 +72,16 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-4 col-md-2">
-                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                <div class="col-6 col-md-2">
+                    <label class="form-label small fw-semibold text-muted text-uppercase mb-1">Campus Status:</label>
+                    <select name="status" class="form-select form-select-sm" id="formStatusSelect">
+                        <option value="" {% if not selected_status %}selected{% endif %}>All Statuses</option>
+                        <option value="ON_CAMPUS" {% if selected_status == 'ON_CAMPUS' %}selected{% endif %}>On Campus</option>
+                        <option value="OTHERWISE" {% if selected_status in ['OTHERWISE', 'PICKED_UP', 'DEPARTED'] %}selected{% endif %}>Otherwise (Departed)</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-1">
+                    <button type="submit" class="btn btn-primary btn-sm w-100 d-inline-flex align-items-center justify-content-center">
                         <i class="bi bi-funnel me-1"></i> Filter
                     </button>
                 </div>
@@ -62,24 +89,30 @@
         </div>
     </div>
 
-    <!-- Metrics -->
+    <!-- Metrics (Clickable Quick Filters) -->
     <div class="col-4">
-        <div class="stat-card text-center">
-            <div class="small text-muted text-uppercase fw-semibold">Total Arrivals</div>
-            <div class="h2 fw-bold text-success mb-0 mt-1">{{ report.total_arrivals }}</div>
-        </div>
+        <a href="/admin/reports/attendance?start_date={{ start_date }}&end_date={{ end_date }}{% if selected_class_id %}&class_id={{ selected_class_id }}{% endif %}" class="text-decoration-none d-block h-100 stat-card-link" title="View all gate arrivals">
+            <div class="stat-card text-center h-100 {% if not selected_status %}border-primary border-2 shadow-sm{% endif %}">
+                <div class="small text-muted text-uppercase fw-semibold">Total Arrivals</div>
+                <div class="h2 fw-bold text-success mb-0 mt-1">{{ report.total_arrivals }}</div>
+            </div>
+        </a>
     </div>
     <div class="col-4">
-        <div class="stat-card text-center">
-            <div class="small text-muted text-uppercase fw-semibold">On Campus Now</div>
-            <div class="h2 fw-bold text-primary mb-0 mt-1">{{ report.on_campus_count }}</div>
-        </div>
+        <a href="/admin/reports/attendance?start_date={{ start_date }}&end_date={{ end_date }}{% if selected_class_id %}&class_id={{ selected_class_id }}{% endif %}&status=ON_CAMPUS" class="text-decoration-none d-block h-100 stat-card-link" title="Filter to students currently on campus">
+            <div class="stat-card text-center h-100 {% if selected_status == 'ON_CAMPUS' %}border-primary border-2 shadow-sm bg-primary bg-opacity-10{% endif %}">
+                <div class="small text-muted text-uppercase fw-semibold">On Campus Now</div>
+                <div class="h2 fw-bold text-primary mb-0 mt-1">{{ report.on_campus_count }}</div>
+            </div>
+        </a>
     </div>
     <div class="col-4">
-        <div class="stat-card text-center">
-            <div class="small text-muted text-uppercase fw-semibold">Completed Departures</div>
-            <div class="h2 fw-bold text-info mb-0 mt-1">{{ report.picked_up_count }}</div>
-        </div>
+        <a href="/admin/reports/attendance?start_date={{ start_date }}&end_date={{ end_date }}{% if selected_class_id %}&class_id={{ selected_class_id }}{% endif %}&status=OTHERWISE" class="text-decoration-none d-block h-100 stat-card-link" title="Filter to students who have departed / otherwise">
+            <div class="stat-card text-center h-100 {% if selected_status in ['OTHERWISE', 'PICKED_UP', 'DEPARTED'] %}border-info border-2 shadow-sm bg-info bg-opacity-10{% endif %}">
+                <div class="small text-muted text-uppercase fw-semibold">Completed Departures</div>
+                <div class="h2 fw-bold text-info mb-0 mt-1">{{ report.picked_up_count }}</div>
+            </div>
+        </a>
     </div>
 
     <!-- Records Table -->
@@ -96,16 +129,26 @@
             {% if report.records %}
                 <div class="p-3 bg-light border-bottom">
                     <div class="row g-2 align-items-center">
-                        <div class="col-12 col-md-7">
+                        <div class="col-12 col-md-5">
                             <div class="input-group">
                                 <span class="input-group-text bg-white border-end-0 text-muted"><i class="bi bi-search"></i></span>
-                                <input type="text" id="attendanceSearchInput" class="form-control border-start-0 ps-0 bg-white" placeholder="Filter by student name, admission #, class, staff, notes as you type..." autocomplete="off">
+                                <input type="text" id="attendanceSearchInput" class="form-control border-start-0 ps-0 bg-white" placeholder="Search student name, admission #, class, staff, guardian..." autocomplete="off">
                                 <button class="btn btn-white bg-white border border-start-0 text-muted d-none" type="button" id="clearAttendanceSearch" title="Clear search">
                                     <i class="bi bi-x-circle"></i>
                                 </button>
                             </div>
                         </div>
-                        <div class="col-12 col-md-5 text-md-end text-muted small">
+                        <div class="col-7 col-md-4">
+                            <div class="d-flex align-items-center gap-1.5">
+                                <label for="liveStatusFilter" class="small fw-semibold text-muted text-nowrap mb-0">Status:</label>
+                                <select id="liveStatusFilter" class="form-select form-select-sm bg-white">
+                                    <option value="all">All Campus Statuses</option>
+                                    <option value="on_campus" {% if selected_status == 'ON_CAMPUS' %}selected{% endif %}>On Campus</option>
+                                    <option value="otherwise" {% if selected_status in ['OTHERWISE', 'PICKED_UP', 'DEPARTED'] %}selected{% endif %}>Otherwise (Departed)</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-5 col-md-3 text-end text-muted small">
                             <span>Instant live table filtering</span>
                         </div>
                     </div>
@@ -121,27 +164,58 @@
                                 <th>Staff Member</th>
                                 <th>Status</th>
                                 <th>Method</th>
-                                <th>Notes</th>
+                                <th>Guardian(s)</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for r in report.records %}
+                            {% set row_status = (r.status.value if r.status.value is defined else r.status)|string %}
+                            {% set active_guardians = [] %}
+                            {% set guardian_search_parts = [] %}
+                            {% for link in (r.student.guardian_links if r.student else []) %}
+                                {% if link.is_active and link.parent and link.parent.user %}
+                                    {% set _ = active_guardians.append(link) %}
+                                    {% set _ = guardian_search_parts.append(link.parent.user.full_name ~ ' ' ~ (link.parent.user.phone_number or '')) %}
+                                {% endif %}
+                            {% endfor %}
                             <tr class="attendance-item-row"
                                 data-student="{{ (r.student.full_name or '')|lower }}"
                                 data-admission="{{ (r.student.admission_number or '')|lower }}"
                                 data-class="{{ ((r.student.class_group.name if r.student.class_group else '') or '')|lower }}"
                                 data-staff="{{ ((r.staff.full_name if r.staff else 'system') or '')|lower }}"
-                                data-notes="{{ (r.notes or '')|lower }}">
+                                data-guardians="{{ guardian_search_parts|join(' ')|lower }}"
+                                data-status="{{ 'on_campus' if (row_status == 'ON_CAMPUS') else 'otherwise' }}"
+                                data-raw-status="{{ row_status|lower }}">
                                 <td class="small text-muted">{{ r.arrival_date }}</td>
                                 <td>
-                                    <div class="fw-bold text-dark">{{ r.student.full_name }}</div>
-                                    <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.72rem;">{{ r.student.admission_number }}</span>
+                                    <div class="d-flex align-items-center gap-2">
+                                        {% if r.student.photo_url %}
+                                        <a href="/admin/students/{{ r.student_id }}" title="View profile & guardian contact details">
+                                            <img src="{{ r.student.photo_url }}" alt="{{ r.student.full_name }}" class="rounded-circle border shadow-sm flex-shrink-0" style="width: 34px; height: 34px; object-fit: cover;">
+                                        </a>
+                                        {% else %}
+                                        <a href="/admin/students/{{ r.student_id }}" class="text-decoration-none" title="View profile & guardian contact details">
+                                            <div class="rounded-circle bg-primary bg-opacity-10 text-primary fw-bold d-flex align-items-center justify-content-center flex-shrink-0" style="width: 34px; height: 34px; font-size: 0.8rem;">
+                                                {{ r.student.first_name[0] if r.student.first_name else 'S' }}
+                                            </div>
+                                        </a>
+                                        {% endif %}
+                                        <div>
+                                            <a href="/admin/students/{{ r.student_id }}" class="fw-bold text-dark text-decoration-none student-profile-link hover-primary d-inline-flex align-items-center gap-1" title="View profile & contact guardians">
+                                                <span>{{ r.student.full_name }}</span>
+                                                <i class="bi bi-box-arrow-up-right text-muted" style="font-size: 0.7rem;"></i>
+                                            </a>
+                                            <div>
+                                                <span class="badge bg-light text-muted border font-monospace" style="font-size: 0.72rem;">{{ r.student.admission_number }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td><span class="badge bg-secondary-subtle text-secondary border">{{ r.student.class_group.name if r.student.class_group else "-" }}</span></td>
-                                <td class="small fw-semibold text-dark">{{ r.arrival_time.strftime('%H:%M:%S') }}</td>
+                                <td class="small fw-semibold text-dark text-nowrap">{{ r.arrival_time | lagos_time('%I:%M:%S %p') }}</td>
                                 <td class="small text-dark">{{ r.staff.full_name if r.staff else "System" }}</td>
                                 <td>
-                                    {% if r.status.value == 'ON_CAMPUS' or r.status == 'ON_CAMPUS' %}
+                                    {% if row_status == 'ON_CAMPUS' %}
                                         <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
                                             <span class="pulse-dot pulse-dot-success"></span>On Campus
                                         </span>
@@ -156,14 +230,47 @@
                                         <span class="badge bg-warning-subtle text-warning border border-warning-subtle px-2 py-1"><i class="bi bi-pencil me-1"></i>Manual</span>
                                     {% endif %}
                                 </td>
-                                <td class="small text-muted">{{ r.notes or "—" }}</td>
+                                <td class="small">
+                                    {% if active_guardians %}
+                                        <div class="d-flex flex-column gap-1">
+                                            {% for link in active_guardians[:2] %}
+                                            {% set rel_val = link.relationship_type.value if link.relationship_type.value is defined else link.relationship_type %}
+                                            <div class="d-flex align-items-center gap-1 flex-wrap">
+                                                <a href="/admin/students/{{ r.student_id }}#guardians"
+                                                   class="badge bg-primary-subtle text-primary border border-primary-subtle text-decoration-none d-inline-flex align-items-center gap-1"
+                                                   title="View guardian profile &amp; contact details">
+                                                    <i class="bi bi-person-lines-fill"></i>
+                                                    <span>{{ link.parent.user.full_name }}</span>
+                                                    <span class="opacity-75">({{ rel_val | replace('_', ' ') | title }})</span>
+                                                </a>
+                                                {% if link.parent.user.phone_number %}
+                                                <a href="tel:{{ link.parent.user.phone_number }}"
+                                                   class="badge bg-light text-dark border text-decoration-none"
+                                                   title="Call {{ link.parent.user.full_name }} ({{ link.parent.user.phone_number }})">
+                                                    <i class="bi bi-telephone-fill text-success"></i>
+                                                </a>
+                                                {% endif %}
+                                            </div>
+                                            {% endfor %}
+                                            {% if active_guardians|length > 2 %}
+                                            <a href="/admin/students/{{ r.student_id }}#guardians" class="small text-primary text-decoration-none">
+                                                +{{ active_guardians|length - 2 }} more guardian{{ 's' if (active_guardians|length - 2) != 1 else '' }}
+                                            </a>
+                                            {% endif %}
+                                        </div>
+                                    {% else %}
+                                        <a href="/admin/students/{{ r.student_id }}#guardians" class="badge bg-light text-muted border text-decoration-none" title="Link a guardian on student profile">
+                                            <i class="bi bi-person-plus me-1"></i>Link Guardian
+                                        </a>
+                                    {% endif %}
+                                </td>
                             </tr>
                             {% endfor %}
                             <tr id="noLiveAttendanceMatchRow" class="d-none">
                                 <td colspan="8" class="text-center py-5 text-muted">
                                     <i class="bi bi-search fs-2 d-block mb-2 text-secondary opacity-50"></i>
                                     <div class="fw-semibold text-dark">No attendance records match your filter criteria</div>
-                                    <div class="small text-muted mt-1">Try typing a different name or resetting the search.</div>
+                                    <div class="small text-muted mt-1">Try resetting the status filter or search query.</div>
                                     <button type="button" class="btn btn-outline-primary btn-sm mt-3" onclick="resetAttendanceFilters()">
                                         <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Filter
                                     </button>
@@ -187,6 +294,7 @@
 <script>
     (function() {
         const searchInput = document.getElementById('attendanceSearchInput');
+        const statusSelect = document.getElementById('liveStatusFilter');
         const clearBtn = document.getElementById('clearAttendanceSearch');
         const countBadge = document.getElementById('attendanceCountBadge');
         const noMatchRow = document.getElementById('noLiveAttendanceMatchRow');
@@ -195,6 +303,7 @@
 
         function filterAttendanceLive() {
             const query = (searchInput ? searchInput.value : '').trim().toLowerCase();
+            const statusFilter = statusSelect ? statusSelect.value : 'all';
 
             if (clearBtn) {
                 clearBtn.classList.toggle('d-none', query.length === 0);
@@ -207,11 +316,13 @@
                 const admission = row.getAttribute('data-admission') || '';
                 const classGroup = row.getAttribute('data-class') || '';
                 const staff = row.getAttribute('data-staff') || '';
-                const notes = row.getAttribute('data-notes') || '';
+                const guardians = row.getAttribute('data-guardians') || '';
+                const rowStatus = row.getAttribute('data-status') || '';
 
-                const matches = !query || student.includes(query) || admission.includes(query) || classGroup.includes(query) || staff.includes(query) || notes.includes(query);
+                const matchesQuery = !query || student.includes(query) || admission.includes(query) || classGroup.includes(query) || staff.includes(query) || guardians.includes(query);
+                const matchesStatus = (statusFilter === 'all') || (rowStatus === statusFilter);
 
-                if (matches) {
+                if (matchesQuery && matchesStatus) {
                     row.classList.remove('d-none');
                     visibleCount++;
                 } else {
@@ -220,7 +331,7 @@
             });
 
             if (countBadge) {
-                if (query) {
+                if (query || statusFilter !== 'all') {
                     countBadge.textContent = visibleCount + ' of ' + totalCount + ' records';
                 } else {
                     countBadge.textContent = totalCount + ' record' + (totalCount !== 1 ? 's' : '');
@@ -238,6 +349,10 @@
             searchInput.addEventListener('search', filterAttendanceLive);
         }
 
+        if (statusSelect) {
+            statusSelect.addEventListener('change', filterAttendanceLive);
+        }
+
         if (clearBtn) {
             clearBtn.addEventListener('click', function() {
                 searchInput.value = '';
@@ -249,8 +364,11 @@
         window.resetAttendanceFilters = function() {
             if (searchInput) {
                 searchInput.value = '';
-                filterAttendanceLive();
             }
+            if (statusSelect) {
+                statusSelect.value = 'all';
+            }
+            filterAttendanceLive();
         };
     })();
 </script>

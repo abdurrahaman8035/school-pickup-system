@@ -10,7 +10,6 @@ from app.models.student import Student, StudentGuardian
 from app.models.user import User, ParentProfile
 from app.models.attendance import ArrivalRecord, ArrivalStatus, PickupRecord, PickupVerificationOutcome
 from app.models.qr_pass import QRPass, QRPassStatus
-from app.models.audit import AuditLog
 
 
 def test_pickup_requires_student_on_campus(client: TestClient):
@@ -53,7 +52,7 @@ def test_authorized_guardian_pickup_success(client: TestClient):
     """
     CRITICAL RELEASE WORKFLOW:
     Staff verifies and releases an ON_CAMPUS student to an authorized guardian.
-    Arrival is completed, QR pass is consumed, and immutable audit log is committed.
+    Arrival is completed, QR pass is consumed, and Verified Pickup Record is committed.
     """
     db: Session = SessionLocal()
     chioma = db.query(Student).filter(Student.admission_number == "GWA/2026/001").first()
@@ -136,12 +135,12 @@ def test_authorized_guardian_pickup_success(client: TestClient):
         pass_status = upd_pass.status.value if hasattr(upd_pass.status, "value") else str(upd_pass.status)
         assert pass_status == "USED"
 
-        # Audit log committed
-        audit = db.query(AuditLog).filter(
-            AuditLog.event_type == "PICKUP_CONFIRMED",
-            AuditLog.target_id == str(chioma_id)
-        ).order_by(AuditLog.id.desc()).first()
-        assert audit is not None
+        # Verified Pickup & Release record committed
+        pickup_rec = db.query(PickupRecord).filter(
+            PickupRecord.student_id == chioma_id,
+        ).order_by(PickupRecord.id.desc()).first()
+        assert pickup_rec is not None
+        assert pickup_rec.verification_outcome == PickupVerificationOutcome.VERIFIED_GUARDIAN
     finally:
         db.close()
 
@@ -228,14 +227,14 @@ def test_emergency_override_pickup_workflow(client: TestClient):
     assert odata["verification_outcome"] == "EMERGENCY_OVERRIDE"
     assert "Pastor Ezekiel Okon" in odata["collector_name"]
 
-    # Verify audit log
+    # Verify PickupRecord (Verified Pickup & Release Audit)
     db = SessionLocal()
     try:
-        audit = db.query(AuditLog).filter(
-            AuditLog.event_type == "EMERGENCY_PICKUP_OVERRIDE",
-            AuditLog.target_id == str(femi_id)
-        ).order_by(AuditLog.id.desc()).first()
-        assert audit is not None
-        assert "Pastor Ezekiel Okon" in audit.details_json
+        pickup_rec = db.query(PickupRecord).filter(
+            PickupRecord.student_id == femi_id,
+        ).order_by(PickupRecord.id.desc()).first()
+        assert pickup_rec is not None
+        assert pickup_rec.verification_outcome == PickupVerificationOutcome.EMERGENCY_OVERRIDE
+        assert "Pastor Ezekiel Okon" in pickup_rec.notes
     finally:
         db.close()

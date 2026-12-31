@@ -6,19 +6,24 @@
 <!-- HTML5-QRCode Scanner Library -->
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <style>
+    .scanner-card {
+        border-radius: 16px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    }
     #reader {
         width: 100%;
-        max-width: 380px;
-        height: min(44vh, 280px);
-        min-height: 200px;
+        max-width: min(390px, 94vw);
+        height: clamp(190px, 35vh, 270px);
+        min-height: 190px;
         margin: 0 auto;
-        border-radius: 12px;
+        border-radius: 14px;
         overflow: hidden;
-        background: #111;
+        background: #0f172a;
         position: relative;
+        box-shadow: 0 3px 12px rgba(0, 0, 0, 0.25);
     }
     #reader video {
-        border-radius: 12px;
+        border-radius: 14px;
         object-fit: cover;
         width: 100% !important;
         height: 100% !important;
@@ -28,24 +33,55 @@
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
-        width: 170px;
-        height: 170px;
-        border: 2px dashed rgba(255, 255, 255, 0.75);
+        width: clamp(150px, 45vw, 190px);
+        height: clamp(150px, 45vw, 190px);
+        border: 2px dashed rgba(255, 255, 255, 0.85);
         border-radius: 16px;
         pointer-events: none;
-        box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.38);
     }
     .scan-guide-line {
         position: absolute;
         width: 100%;
         height: 2px;
-        background: #0d6efd;
-        animation: scanline 2s infinite linear;
+        background: #38bdf8;
+        box-shadow: 0 0 8px #38bdf8;
+        animation: scanline 2.2s infinite ease-in-out;
     }
     @keyframes scanline {
-        0% { top: 0%; }
-        50% { top: 100%; }
-        100% { top: 0%; }
+        0% { top: 4%; opacity: 0.3; }
+        50% { top: 96%; opacity: 1; }
+        100% { top: 4%; opacity: 0.3; }
+    }
+    /* Touch target for scanner controls */
+    .scanner-touch-control {
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    /* Mobile Small Screen (<380px) and Landscape (<680px) Rules */
+    @media (max-width: 380px) {
+        .scanner-header-bar {
+            gap: 4px !important;
+        }
+        .scanner-header-bar .btn {
+            font-size: 0.74rem !important;
+            padding: 0.25rem 0.5rem !important;
+        }
+        .scanner-header-bar .badge {
+            font-size: 0.72rem !important;
+            padding: 0.35rem 0.65rem !important;
+        }
+    }
+    @media (max-height: 680px) {
+        .scanner-card {
+            padding: 0.75rem 1rem !important;
+        }
+        #reader {
+            height: clamp(170px, 32vh, 230px) !important;
+            min-height: 170px !important;
+        }
     }
 </style>
 {% endblock %}
@@ -54,22 +90,22 @@
 <div class="row justify-content-center">
     <div class="col-12 col-md-9 col-lg-7 col-xl-6">
         <!-- Compact Scanner Card: Fits Entirely in Viewport Without Scrolling -->
-        <div class="card card-custom p-3 bg-white shadow-sm mb-2">
+        <div class="card card-custom p-3 p-sm-3.5 bg-white shadow-sm mb-2 scanner-card">
             <!-- Mode Header & Switcher Bar -->
-            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
-                <a href="/staff/dashboard" class="btn btn-sm btn-outline-secondary rounded-pill py-1 px-2.5">
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1.5 scanner-header-bar">
+                <a href="/staff/dashboard" class="btn btn-sm btn-outline-secondary rounded-pill py-1.5 px-2.5 d-inline-flex align-items-center shadow-2xs">
                     <i class="bi bi-chevron-left me-1"></i> Hub
                 </a>
-                <span class="badge bg-{{ accent_color }} px-3 py-1.5 rounded-pill text-uppercase">
-                    <i class="bi {{ badge_icon }} me-1"></i> {{ expected_purpose }} Mode
+                <span class="badge bg-{{ accent_color }} px-3 py-1.5 rounded-pill text-uppercase fw-bold shadow-2xs d-inline-flex align-items-center">
+                    <i class="bi {{ badge_icon }} me-1.5"></i> {{ expected_purpose }} Mode
                 </span>
                 <div>
                     {% if mode == 'dropoff' %}
-                        <a href="/staff/scanner/pickup" class="btn btn-sm btn-outline-primary rounded-pill py-1 px-2.5">
+                        <a href="/staff/scanner/pickup" class="btn btn-sm btn-outline-primary rounded-pill py-1.5 px-2.5 d-inline-flex align-items-center shadow-2xs">
                             Switch to Pickup &rarr;
                         </a>
                     {% else %}
-                        <a href="/staff/scanner/dropoff" class="btn btn-sm btn-outline-success rounded-pill py-1 px-2.5">
+                        <a href="/staff/scanner/dropoff" class="btn btn-sm btn-outline-success rounded-pill py-1.5 px-2.5 d-inline-flex align-items-center shadow-2xs">
                             Switch to Drop-Off &rarr;
                         </a>
                     {% endif %}
@@ -92,28 +128,35 @@
                 </div>
             </div>
 
-            <!-- Camera Controls: Device Selector & Toggle Button -->
-            <div class="row g-2 mb-2 align-items-center">
-                <div class="col-8">
-                    <select id="cameraSelection" class="form-select form-select-sm py-1">
-                        <option value="">Detecting cameras...</option>
-                    </select>
+            <!-- Camera Controls & Viewport Section (Hidden during collector verification) -->
+            <div id="scannerViewportSection">
+                <div class="row g-2 mb-2 align-items-center">
+                    <div class="col-7 col-sm-8">
+                        <select id="cameraSelection" class="form-select form-select-sm py-1.5 scanner-touch-control">
+                            <option value="">Detecting cameras...</option>
+                        </select>
+                    </div>
+                    <div class="col-3 col-sm-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary w-100 scanner-touch-control py-1" id="btnFlipCamera" title="Flip / Switch Camera">
+                            <i class="bi bi-arrow-repeat fs-6"></i>
+                        </button>
+                    </div>
+                    <div class="col-2 col-sm-2">
+                        <button type="button" class="btn btn-sm btn-outline-dark w-100 scanner-touch-control py-1" id="btnToggleCamera" title="Start or Stop Camera">
+                            <i class="bi bi-camera-video-off"></i>
+                        </button>
+                    </div>
                 </div>
-                <div class="col-4">
-                    <button type="button" class="btn btn-sm btn-outline-dark w-100 py-1" id="btnToggleCamera">
-                        <i class="bi bi-camera-video-off me-1"></i> Stop
-                    </button>
+
+                <!-- Video Viewport / Scanner Box (Camera fits without scrolling) -->
+                <div class="position-relative mb-2 d-flex justify-content-center align-items-center">
+                    <div id="reader"></div>
                 </div>
-            </div>
 
-            <!-- Video Viewport / Scanner Box (Camera fits without scrolling) -->
-            <div class="position-relative mb-2 d-flex justify-content-center align-items-center">
-                <div id="reader"></div>
-            </div>
-
-            <!-- Audio Cues Enabled Note -->
-            <div class="text-center text-muted small mb-2" style="font-size: 0.78rem;">
-                <i class="bi bi-volume-up text-primary me-1"></i> Audio & visual scan confirmation enabled
+                <!-- Audio Cues Enabled Note -->
+                <div class="text-center text-muted small mb-2" style="font-size: 0.78rem;">
+                    <i class="bi bi-volume-up text-primary me-1"></i> Audio, vibration &amp; visual scan confirmation enabled
+                </div>
             </div>
 
             <!-- Scanning Status Display Container -->
@@ -125,7 +168,7 @@
             </div>
 
             <!-- Error Result Display Card -->
-            <div id="errorCard" class="card border-danger bg-danger bg-opacity-10 p-3 mb-3 d-none">
+            <div id="errorCard" class="card border-danger bg-danger bg-opacity-10 p-3 mb-2 d-none">
                 <div class="d-flex align-items-center mb-2">
                     <i class="bi bi-x-circle-fill text-danger fs-3 me-2"></i>
                     <div>
@@ -134,101 +177,144 @@
                     </div>
                 </div>
                 <p class="text-dark small mb-3" id="errorDetail">The presented QR pass is invalid, expired, or belongs to another school.</p>
-                <button type="button" class="btn btn-outline-danger btn-sm w-100" id="btnResumeScanError">
-                    <i class="bi bi-arrow-repeat me-1"></i> Scan Next Pass
+                <button type="button" class="btn btn-outline-danger btn-touch btn-sm w-100" id="btnResumeScanError">
+                    <i class="bi bi-arrow-repeat me-1.5"></i> Scan Next Pass
                 </button>
             </div>
 
             <!-- Validation Success: Drop-Off Card -->
-            <div id="dropoffCard" class="card border-success bg-white shadow-sm p-3 mb-3 d-none">
-                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                    <span class="badge bg-success rounded-pill px-3 py-1">Drop-Off Pass Validated</span>
-                    <span class="text-muted small" id="dropoffTime"></span>
+            <div id="dropoffCard" class="card border-success bg-white shadow-sm p-3 mb-2 d-none">
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2 flex-wrap gap-1">
+                    <span class="badge bg-success rounded-pill px-3 py-1.5 fw-bold d-inline-flex align-items-center">
+                        <i class="bi bi-box-arrow-in-right me-1"></i> Drop-Off Pass Validated
+                    </span>
+                    <span class="text-muted small font-monospace" id="dropoffTime"></span>
                 </div>
-                <div class="d-flex align-items-center mb-3">
-                    <div class="rounded-circle bg-success-subtle text-success p-3 me-3">
+                <div class="d-flex align-items-center gap-3 mb-2.5">
+                    <div class="rounded-circle bg-success bg-opacity-10 text-success p-2.5 flex-shrink-0 d-flex align-items-center justify-content-center" style="width: 50px; height: 50px;">
                         <i class="bi bi-person-check fs-2"></i>
                     </div>
-                    <div>
-                        <h4 class="fw-bold mb-0 text-dark" id="dropoffStudentName"></h4>
+                    <div class="overflow-hidden">
+                        <h5 class="fw-bold mb-0 text-dark text-truncate" id="dropoffStudentName"></h5>
                         <div class="text-muted small">
-                            <span id="dropoffAdmission"></span> &bull; <span id="dropoffClass"></span>
+                            <span id="dropoffAdmission" class="font-monospace"></span> &bull; <span id="dropoffClass" class="badge bg-light text-secondary border"></span>
                         </div>
                     </div>
                 </div>
-                <div class="bg-light p-2 rounded small mb-3">
-                    <strong>Presented by Guardian:</strong> <span id="dropoffParentName"></span> (<span id="dropoffRelationship"></span>)
+                <div class="bg-light p-2.5 rounded-3 mb-3 d-flex align-items-center gap-2.5 border">
+                    <div id="dropoffParentPhotoContainer" class="flex-shrink-0">
+                        <img id="dropoffParentPhoto" src="" alt="Guardian Photo" class="rounded-circle border border-2 border-white shadow-sm d-none" style="width: 52px; height: 52px; object-fit: cover;">
+                        <div id="dropoffParentAvatar" class="rounded-circle bg-secondary bg-opacity-25 text-secondary d-flex align-items-center justify-content-center" style="width: 52px; height: 52px;">
+                            <i class="bi bi-person-bounding-box fs-3"></i>
+                        </div>
+                    </div>
+                    <div class="overflow-hidden">
+                        <div class="text-uppercase text-muted fw-bold" style="font-size: 0.7rem;">Presented by Guardian:</div>
+                        <div class="fw-bold text-dark text-truncate" id="dropoffParentName"></div>
+                        <div class="text-muted small" id="dropoffRelationship"></div>
+                    </div>
                 </div>
                 <div class="d-grid gap-2">
-                    <button type="button" class="btn btn-success btn-touch shadow-sm" id="btnConfirmArrival">
-                        <i class="bi bi-check2-circle me-1"></i> Confirm Student Arrival
+                    <button type="button" class="btn btn-success btn-touch shadow-sm fw-bold d-flex align-items-center justify-content-center" id="btnConfirmArrival">
+                        <i class="bi bi-check2-circle me-1.5"></i> Confirm Student Arrival
                     </button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCancelDropoff">
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-1.5 d-flex align-items-center justify-content-center" id="btnCancelDropoff">
                         Cancel / Scan Next
                     </button>
                 </div>
             </div>
 
             <!-- Validation Success: Pick-Up Verification Card -->
-            <div id="pickupCard" class="card border-primary bg-white shadow-sm p-3 mb-3 d-none">
-                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
-                    <span class="badge bg-primary rounded-pill px-3 py-1">Identity Verification Required</span>
-                    <span class="text-muted small" id="pickupTime"></span>
+            <div id="pickupCard" class="card border-primary bg-white shadow-sm p-3 mb-2 d-none">
+                <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-2 flex-wrap gap-1">
+                    <span class="badge bg-primary rounded-pill px-3 py-1.5 fw-bold d-inline-flex align-items-center">
+                        <i class="bi bi-shield-check me-1"></i> Identity Verification Required
+                    </span>
+                    <span class="text-muted small font-monospace" id="pickupTime"></span>
                 </div>
                 
                 <!-- Student Header -->
-                <div class="mb-3">
-                    <div class="small text-muted text-uppercase fw-semibold">Student to Release:</div>
-                    <h4 class="fw-bold mb-0 text-dark" id="pickupStudentName"></h4>
-                    <div class="text-muted small">
-                        <span id="pickupAdmission"></span> &bull; <span id="pickupClass"></span>
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <div class="overflow-hidden">
+                        <div class="small text-muted text-uppercase fw-semibold" style="font-size: 0.7rem;">Student to Release:</div>
+                        <h5 class="fw-bold mb-0 text-dark text-truncate" id="pickupStudentName"></h5>
+                    </div>
+                    <div class="text-end flex-shrink-0">
+                        <span id="pickupClass" class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle font-monospace"></span>
+                        <div class="text-muted small font-monospace" style="font-size: 0.75rem;" id="pickupAdmission"></div>
                     </div>
                 </div>
 
                 <!-- Authorized Collector Identity Details -->
-                <div class="card border-info bg-info bg-opacity-10 p-3 mb-3">
-                    <div class="small text-primary text-uppercase fw-bold mb-1">
-                        <i class="bi bi-person-badge me-1"></i> Authorized Collector Record:
+                <div class="card border-info bg-info bg-opacity-10 p-2.5 mb-2">
+                    <div class="d-flex justify-content-between align-items-center mb-1.5">
+                        <div class="small text-primary text-uppercase fw-bold" style="font-size: 0.72rem;">
+                            <i class="bi bi-person-badge me-1"></i> Authorized Collector Record:
+                        </div>
+                        <span class="badge bg-success" id="badgePickupAuth" style="font-size: 0.72rem;">
+                            <i class="bi bi-check-circle me-1"></i> Authorized
+                        </span>
                     </div>
-                    <div class="fs-5 fw-bold text-dark" id="pickupCollectorName"></div>
-                    <div class="text-muted small mb-2">
-                        Relationship: <strong id="pickupRelationship"></strong> &bull; Phone: <span id="pickupPhone"></span>
+                    <div class="d-flex align-items-center gap-2.5">
+                        <div id="pickupCollectorPhotoContainer" class="flex-shrink-0">
+                            <img id="pickupCollectorPhoto" src="" alt="Collector Photo" class="rounded-circle border border-2 border-primary shadow-sm d-none" style="width: 60px; height: 60px; object-fit: cover;">
+                            <div id="pickupCollectorAvatar" class="rounded-circle bg-primary bg-opacity-25 text-primary d-flex align-items-center justify-content-center shadow-sm" style="width: 60px; height: 60px;">
+                                <i class="bi bi-person-bounding-box fs-2"></i>
+                            </div>
+                        </div>
+                        <div class="overflow-hidden">
+                            <div class="fs-6 fw-bold text-dark text-truncate" id="pickupCollectorName"></div>
+                            <div class="text-muted small">
+                                Relationship: <strong id="pickupRelationship" class="text-dark"></strong>
+                            </div>
+                            <div class="text-muted small" style="font-size: 0.78rem;">
+                                Phone: <span id="pickupPhone"></span>
+                            </div>
+                        </div>
                     </div>
-                    <div class="badge bg-success w-auto align-self-start mb-2" id="badgePickupAuth">
-                        <i class="bi bi-check-circle me-1"></i> Authorized for Student Release
-                    </div>
-                    <div class="alert alert-warning border small text-dark p-2 mb-0 d-none" id="pickupRestrictionsBox">
+                    <div class="alert alert-warning border small text-dark p-1.5 mt-2 mb-0 d-none" id="pickupRestrictionsBox" style="font-size: 0.75rem;">
                         <i class="bi bi-exclamation-diamond-fill text-warning me-1"></i>
                         <span id="pickupRestrictionsNote"></span>
                     </div>
                 </div>
 
-                <!-- Mandatory Identity Verification Warning -->
-                <div class="alert alert-warning border small text-dark mb-3">
-                    <i class="bi bi-shield-exclamation text-danger fs-5 me-1"></i>
-                    <strong>Visual Inspection:</strong> Staff must physically examine the collector in person and confirm their identity matches the guardian record above before clicking release.
+                <!-- Teacher Alert Notification Banner (Compact) -->
+                <div id="pickupTeacherAlertBanner" class="alert alert-info py-1.5 px-2.5 small mb-2 d-none" style="font-size: 0.78rem;">
+                    <div class="d-flex align-items-center">
+                        <i class="bi bi-bell-fill text-primary me-2 flex-shrink-0"></i>
+                        <div>
+                            <strong class="text-primary">Classroom Teacher Alerted:</strong>
+                            <span id="pickupTeacherAlertText" class="text-dark">Sent instantly to classroom.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Mandatory Identity Verification Warning (Compact) -->
+                <div class="alert alert-warning border py-1.5 px-2.5 small text-dark mb-2.5" style="font-size: 0.78rem;">
+                    <i class="bi bi-shield-exclamation text-danger me-1"></i>
+                    <strong>Visual Inspection:</strong> Confirm collector's face matches the authorized photo before releasing.
                 </div>
 
                 <!-- Release Actions -->
                 <div class="d-grid gap-2">
-                    <button type="button" class="btn btn-primary btn-touch shadow-sm" id="btnConfirmPickup">
-                        <i class="bi bi-shield-fill-check me-1"></i> Confirm & Release Student
+                    <button type="button" class="btn btn-primary btn-touch shadow-sm fw-bold d-flex align-items-center justify-content-center" id="btnConfirmPickup">
+                        <i class="bi bi-shield-fill-check me-1.5"></i> Confirm & Release Student
                     </button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCancelPickup">
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-1.5 d-flex align-items-center justify-content-center" id="btnCancelPickup">
                         Cancel / Scan Next
                     </button>
                 </div>
             </div>
 
             <!-- Confirmation Success Overlay -->
-            <div id="confirmedCard" class="card border-success bg-success bg-opacity-10 p-4 text-center mb-3 d-none">
-                <div class="rounded-circle bg-success text-white d-inline-flex align-items-center justify-content-center mx-auto mb-2" style="width: 56px; height: 56px;">
+            <div id="confirmedCard" class="card border-success bg-success bg-opacity-10 p-4 text-center mb-2 d-none">
+                <div class="rounded-circle bg-success text-white d-inline-flex align-items-center justify-content-center mx-auto mb-2 shadow-sm" style="width: 56px; height: 56px;">
                     <i class="bi bi-check-lg fs-2"></i>
                 </div>
                 <h5 class="fw-bold text-success mb-1" id="confirmedTitle">Transaction Recorded!</h5>
-                <p class="text-dark small mb-3" id="confirmedMessage">The gate transaction was committed and logged to the permanent audit trail.</p>
-                <button type="button" class="btn btn-success btn-sm px-4 mx-auto" id="btnScanNextSuccess">
-                    <i class="bi bi-arrow-repeat me-1"></i> Scan Next Student
+                <p class="text-dark small mb-3" id="confirmedMessage">The gate transaction was committed and verified.</p>
+                <button type="button" class="btn btn-success btn-touch btn-sm px-4 mx-auto d-inline-flex align-items-center justify-content-center" id="btnScanNextSuccess">
+                    <i class="bi bi-arrow-repeat me-1.5"></i> Scan Next Student
                 </button>
             </div>
         </div>
@@ -335,19 +421,27 @@
                 html5QrCode = new Html5Qrcode("reader");
             }
             hideAllCards();
+            var viewport = document.getElementById('scannerViewportSection');
+            if (viewport) {
+                viewport.classList.remove('d-none');
+            }
+
+            var qrBoxSize = Math.min(250, Math.floor(Math.min(window.innerWidth || 360, window.innerHeight || 600) * 0.6));
+            if (qrBoxSize < 170) qrBoxSize = 170;
 
             html5QrCode.start(
                 cameraId,
                 {
-                    fps: 10,
-                    qrbox: { width: 250, height: 250 }
+                    fps: 12,
+                    qrbox: { width: qrBoxSize, height: qrBoxSize }
                 },
                 onScanSuccess,
                 onScanError
             ).then(function() {
                 isScanning = true;
-                btnToggleCamera.innerHTML = '<i class="bi bi-camera-video-off me-1"></i> Stop';
-                btnToggleCamera.className = 'btn btn-sm btn-outline-dark w-100';
+                btnToggleCamera.innerHTML = '<i class="bi bi-camera-video-off"></i>';
+                btnToggleCamera.className = 'btn btn-sm btn-outline-dark w-100 scanner-touch-control';
+                btnToggleCamera.title = 'Stop Camera';
             }).catch(function(err) {
                 showCameraError('Camera Start Failed', err.message || 'Unable to access camera track.');
             });
@@ -357,8 +451,9 @@
             if (html5QrCode && isScanning) {
                 html5QrCode.stop().then(function() {
                     isScanning = false;
-                    btnToggleCamera.innerHTML = '<i class="bi bi-camera-video me-1"></i> Start';
-                    btnToggleCamera.className = 'btn btn-sm btn-success w-100';
+                    btnToggleCamera.innerHTML = '<i class="bi bi-camera-video"></i>';
+                    btnToggleCamera.className = 'btn btn-sm btn-success w-100 scanner-touch-control';
+                    btnToggleCamera.title = 'Start Camera';
                 }).catch(function(err) {
                     console.log('Stop camera error:', err);
                 });
@@ -375,6 +470,24 @@
             }
         });
 
+        var btnFlipCamera = document.getElementById('btnFlipCamera');
+        if (btnFlipCamera) {
+            btnFlipCamera.addEventListener('click', function() {
+                if (!cameraSelect.options.length) return;
+                var currentIdx = cameraSelect.selectedIndex;
+                var nextIdx = (currentIdx + 1) % cameraSelect.options.length;
+                cameraSelect.selectedIndex = nextIdx;
+                currentCameraId = cameraSelect.value;
+                if (isScanning && html5QrCode) {
+                    html5QrCode.stop().then(function() {
+                        startScanner(currentCameraId);
+                    }).catch(function() {
+                        startScanner(currentCameraId);
+                    });
+                }
+            });
+        }
+
         btnToggleCamera.addEventListener('click', function() {
             if (isScanning) {
                 stopScanner();
@@ -390,6 +503,9 @@
                 try {
                     html5QrCode.pause();
                 } catch(e) {}
+            }
+            if (navigator.vibrate) {
+                navigator.vibrate([80, 40, 80]);
             }
             playSuccessSound();
             validatePayload(decodedText);
@@ -453,7 +569,13 @@
 
         // Render validated results according to mode
         function renderValidationResult(data) {
-            var nowStr = new Date().toLocaleTimeString();
+            var nowStr = new Date().toLocaleTimeString('en-NG', { timeZone: 'Africa/Lagos' });
+
+            // Hide camera viewfinder so staff can visually inspect the collector/student details without distraction
+            var viewport = document.getElementById('scannerViewportSection');
+            if (viewport) {
+                viewport.classList.add('d-none');
+            }
 
             if (data.purpose === 'DROP_OFF') {
                 document.getElementById('dropoffStudentName').textContent = data.student_name;
@@ -462,6 +584,19 @@
                 document.getElementById('dropoffParentName').textContent = data.parent_name;
                 document.getElementById('dropoffRelationship').textContent = data.relationship;
                 document.getElementById('dropoffTime').textContent = nowStr;
+
+                var dropPhoto = document.getElementById('dropoffParentPhoto');
+                var dropAvatar = document.getElementById('dropoffParentAvatar');
+                if (data.parent_photo_url) {
+                    dropPhoto.src = data.parent_photo_url;
+                    dropPhoto.classList.remove('d-none');
+                    dropAvatar.classList.add('d-none');
+                } else {
+                    dropPhoto.src = '';
+                    dropPhoto.classList.add('d-none');
+                    dropAvatar.classList.remove('d-none');
+                }
+
                 dropoffCard.classList.remove('d-none');
             } else if (data.purpose === 'PICKUP') {
                 document.getElementById('pickupStudentName').textContent = data.student_name;
@@ -471,6 +606,27 @@
                 document.getElementById('pickupRelationship').textContent = data.relationship;
                 document.getElementById('pickupPhone').textContent = data.parent_phone || 'None recorded';
                 document.getElementById('pickupTime').textContent = nowStr;
+
+                var pickPhoto = document.getElementById('pickupCollectorPhoto');
+                var pickAvatar = document.getElementById('pickupCollectorAvatar');
+                if (data.parent_photo_url) {
+                    pickPhoto.src = data.parent_photo_url;
+                    pickPhoto.classList.remove('d-none');
+                    pickAvatar.classList.add('d-none');
+                } else {
+                    pickPhoto.src = '';
+                    pickPhoto.classList.add('d-none');
+                    pickAvatar.classList.remove('d-none');
+                }
+
+                var alertBanner = document.getElementById('pickupTeacherAlertBanner');
+                var alertText = document.getElementById('pickupTeacherAlertText');
+                if (data.alert_dispatched) {
+                    alertText.textContent = data.alert_message || 'Classroom teacher alerted to release student to gate without delay.';
+                    alertBanner.classList.remove('d-none');
+                } else {
+                    alertBanner.classList.add('d-none');
+                }
 
                 var restrBox = document.getElementById('pickupRestrictionsBox');
                 if (data.restrictions_note) {
@@ -522,7 +678,25 @@
             .catch(function(err) {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="bi bi-check2-circle me-1"></i> Confirm Student Arrival';
-                alert('Connection error while recording arrival.');
+                if (window.SafePikPWA && typeof window.SafePikPWA.enqueueAction === 'function') {
+                    window.SafePikPWA.enqueueAction({
+                        url: '/staff/arrivals/confirm',
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            student_id: activeValidationResult.student_id,
+                            qr_pass_id: activeValidationResult.qr_pass_id,
+                            notes: 'Gate Arrival verified via parent QR pass (Offline Queue)'
+                        }),
+                        label: 'Arrival: ' + (activeValidationResult.student_name || activeValidationResult.student_id)
+                    });
+                    hideAllCards();
+                    document.getElementById('confirmedTitle').textContent = 'Arrival Saved Offline!';
+                    document.getElementById('confirmedMessage').textContent = 'Student ' + activeValidationResult.student_name + ' queued in Offline Gate Queue and will auto-sync when online.';
+                    confirmedCard.classList.remove('d-none');
+                } else {
+                    alert('Connection error while recording arrival.');
+                }
             });
         });
 
@@ -566,7 +740,26 @@
             .catch(function(err) {
                 btn.disabled = false;
                 btn.innerHTML = '<i class="bi bi-shield-fill-check me-1"></i> Confirm & Release Student';
-                alert('Connection error while recording pickup.');
+                if (window.SafePikPWA && typeof window.SafePikPWA.enqueueAction === 'function') {
+                    window.SafePikPWA.enqueueAction({
+                        url: '/staff/pickups/confirm',
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                        body: JSON.stringify({
+                            student_id: activeValidationResult.student_id,
+                            parent_profile_id: activeValidationResult.parent_id,
+                            qr_pass_id: activeValidationResult.qr_pass_id,
+                            notes: 'Gate Departure verified via parent QR pass (Offline Queue)'
+                        }),
+                        label: 'Pickup: ' + (activeValidationResult.student_name || activeValidationResult.student_id)
+                    });
+                    hideAllCards();
+                    document.getElementById('confirmedTitle').textContent = 'Pickup Saved Offline!';
+                    document.getElementById('confirmedMessage').textContent = 'Student ' + activeValidationResult.student_name + ' release queued in Offline Gate Queue and will auto-sync when online.';
+                    confirmedCard.classList.remove('d-none');
+                } else {
+                    alert('Connection error while recording pickup.');
+                }
             });
         });
 
@@ -574,10 +767,17 @@
         function resumeScanning() {
             hideAllCards();
             activeValidationResult = null;
+            var viewport = document.getElementById('scannerViewportSection');
+            if (viewport) {
+                viewport.classList.remove('d-none');
+            }
             if (html5QrCode && isScanning) {
                 try {
                     html5QrCode.resume();
-                } catch(e) {}
+                } catch(e) {
+                    console.log('Resume error, restarting camera:', e);
+                    if (currentCameraId) startScanner(currentCameraId);
+                }
             }
         }
 
